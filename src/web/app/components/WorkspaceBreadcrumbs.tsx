@@ -20,9 +20,9 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
     <nav
       aria-label="Workspace breadcrumb"
       data-testid="workspace-breadcrumbs"
-      className="no-print -mt-1 sm:-mt-2"
+      className="no-print min-w-0"
     >
-      <ol className="flex flex-wrap items-center gap-1 sm:gap-1.5 text-xs text-[var(--text-muted)]">
+      <ol className="flex items-center gap-1 sm:gap-1.5 text-xs sm:text-[13px] text-[var(--text-muted)] overflow-hidden whitespace-nowrap">
         {segments.map((segment, index) => {
           const isLast = index === segments.length - 1 || Boolean(segment.current);
           const isTenantClickable = segment.kind === 'tenant' && Boolean(onClickTenant);
@@ -32,11 +32,13 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
           return (
             <li
               key={segment.id}
-              className="inline-flex items-center gap-1 sm:gap-1.5 min-w-0 max-w-full"
+              className={`${
+                isLast ? 'inline-flex shrink-0' : 'hidden sm:inline-flex min-w-0'
+              } items-center gap-1 sm:gap-1.5 max-w-full`}
             >
               {index > 0 && (
                 <ChevronRight
-                  className="w-3.5 h-3.5 text-[var(--text-muted)] opacity-60 shrink-0"
+                  className="hidden sm:inline-block w-3.5 h-3.5 text-[var(--text-muted)] opacity-60 shrink-0"
                   aria-hidden="true"
                 />
               )}
@@ -45,7 +47,7 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
                 <span
                   aria-current="page"
                   data-testid="breadcrumb-current"
-                  className="font-semibold text-[var(--text-primary)] truncate"
+                  className="font-semibold text-[var(--text-primary)] truncate max-w-[170px] sm:max-w-none"
                 >
                   {segment.label}
                 </span>
@@ -54,7 +56,7 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
                   type="button"
                   data-testid="breadcrumb-tenant"
                   onClick={onClickTenant}
-                  className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--brand)] transition-colors cursor-pointer truncate max-w-[200px] sm:max-w-[260px]"
+                  className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--brand)] transition-colors cursor-pointer truncate max-w-[180px] xl:max-w-[260px]"
                   title={segment.label}
                 >
                   <Building2 className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
@@ -65,7 +67,7 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
                   type="button"
                   data-testid="breadcrumb-group"
                   onClick={() => onClickGroup?.(segment.groupId!)}
-                  className="font-medium text-[var(--text-secondary)] hover:text-[var(--brand)] transition-colors cursor-pointer truncate"
+                  className="font-medium text-[var(--text-secondary)] hover:text-[var(--brand)] transition-colors cursor-pointer truncate max-w-[130px] xl:max-w-[190px]"
                   title={`Quick jump within ${segment.label}`}
                 >
                   {segment.label}
@@ -73,7 +75,7 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
               ) : (
                 <span
                   data-testid={`breadcrumb-${segment.kind}`}
-                  className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] truncate max-w-[200px] sm:max-w-[260px]"
+                  className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] truncate max-w-[180px] xl:max-w-[260px]"
                 >
                   {segment.kind === 'tenant' && (
                     <Building2 className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />

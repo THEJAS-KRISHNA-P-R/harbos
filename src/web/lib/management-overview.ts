@@ -84,12 +84,12 @@ export function buildHarbourExecutiveSummary(
   let openLotsCount = 0;
 
   for (const lot of lots) {
-    totalGramsLanded += BigInt(lot.net_weight_grams);
+    totalGramsLanded += BigInt(lot.net_grams);
     if (lot.status === 'REJECTED_S21') {
       qualityRejectedLots += 1;
     } else {
       qualityClearedLots += 1;
-      if (lot.remaining_boxes > 0 && lot.status !== 'SOLD_OUT') {
+      if (lot.available_boxes > 0 && lot.status !== 'SOLD_OUT') {
         openLotsCount += 1;
       }
     }

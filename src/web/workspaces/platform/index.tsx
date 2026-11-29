@@ -43,6 +43,10 @@ import {
   type EntryRow,
 } from '@web/lib/api.ts';
 import { ROLE_DASHBOARD_DIRECTORY } from '@web/lib/tenant-onboarding.ts';
+import {
+  buildTenantFleetSummary,
+  filterTenantsByQuery,
+} from '@web/lib/management-overview.ts';
 import { BulkActionToolbar } from '@web/app/components/BulkActionToolbar.tsx';
 import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import { AdminSessionHistoryCard } from '@web/app/components/AdminSessionHistoryCard.tsx';
@@ -79,6 +83,13 @@ interface GovernanceMigrationsResponse {
   journalBalanceAudit: JournalBalanceAuditItem[];
 }
 
+export type PlatformControlTab =
+  | 'governance'
+  | 'security'
+  | 'policies'
+  | 'scalability'
+  | 'sql-migrations';
+
 export const PlatformWorkspace: React.FC<{
   data: BootstrapData;
   token: string;
@@ -87,7 +98,7 @@ export const PlatformWorkspace: React.FC<{
   onSwitchTenant?: (tenantId: string, targetWorkspace?: WorkspaceId) => Promise<void>;
   onSwitchRoleDashboard?: (role: Role) => Promise<void>;
   onOpenOnboarding?: () => void;
-  initialTab?: 'scalability' | 'governance' | 'sql-migrations';
+  initialTab?: PlatformControlTab;
 }> = ({
   data,
   token,
@@ -99,11 +110,11 @@ export const PlatformWorkspace: React.FC<{
   initialTab = 'governance',
 }) => {
   const { t } = useI18n();
-  const [activeTab, setActiveTab] = useState<
-    'scalability' | 'governance' | 'sql-migrations'
-  >(initialTab);
+  const [activeTab, setActiveTab] = useState<PlatformControlTab>(initialTab);
   const [switchingTenantId, setSwitchingTenantId] = useState<string | null>(null);
   const [switchingRole, setSwitchingRole] = useState<Role | null>(null);
+  const [tenantSearchQuery, setTenantSearchQuery] = useState('');
+  const [showQuickProvision, setShowQuickProvision] = useState(false);
 
   const [newSlug, setNewSlug] = useState('neendakara-harbour');
   const [newNameEn, setNewNameEn] = useState('Neendakara Fishing Harbour (HMS)');
@@ -451,8 +462,18 @@ export const PlatformWorkspace: React.FC<{
     [data.allTenants]
   );
 
+  const fleetSummary = useMemo(
+    () => buildTenantFleetSummary(data.allTenants, data.tenant?.tenant_id),
+    [data.allTenants, data.tenant?.tenant_id]
+  );
+
+  const filteredTenants = useMemo(
+    () => filterTenantsByQuery(data.allTenants, tenantSearchQuery),
+    [data.allTenants, tenantSearchQuery]
+  );
+
   const tenantSelection = useBulkSelection({
-    rows: data.allTenants,
+    rows: filteredTenants,
     getRowId: getTenantRowId,
     archiveScopeKey: 'platform.tenants',
   });
@@ -560,58 +581,81 @@ export const PlatformWorkspace: React.FC<{
   }
 
   return (
-    <div className="flex flex-col gap-4 sm:gap-5">
+    <div className="flex flex-col gap-5">
+      {/* Executive Control Plane Header + Structured Tabs */}
       <div className="flex flex-col gap-3">
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-base sm:text-xl font-bold text-[var(--text-primary)] tracking-tight truncate">
+            <h1 className="text-lg sm:text-2xl font-bold text-[var(--text-primary)] tracking-[-0.02em] truncate">
               {t('platform.title')}
             </h1>
-            <p className="text-xs text-[var(--text-muted)] truncate">
+            <p className="text-xs text-[var(--text-muted)] mt-0.5 truncate">
               Active tenant:{' '}
               <span className="font-semibold text-[var(--text-secondary)]">
                 {data.tenant?.name_en ?? 'Munambam'}
               </span>{' '}
-              · {data.allTenants.length} provisioned harbour
-              {data.allTenants.length === 1 ? '' : 's'}
+              · {fleetSummary.totalTenants} provisioned harbour
+              {fleetSummary.totalTenants === 1 ? '' : 's'} · {fleetSummary.strictFloorCount} strict floor ·{' '}
+              {fleetSummary.warnFloorCount} advisory floor
             </p>
           </div>
-          {onOpenOnboarding && (
+          <div className="flex items-center gap-2 shrink-0">
             <Button
-              variant="primary"
+              variant="outline"
               size="sm"
-              data-testid="platform-onboard-harbour-btn"
-              icon={<Building2 className="w-4 h-4" />}
-              onClick={onOpenOnboarding}
+              data-testid="platform-toggle-quick-provision-btn"
+              icon={<PlusCircle className="w-3.5 h-3.5" />}
+              onClick={() => {
+                setActiveTab('governance');
+                setShowQuickProvision((prev) => !prev);
+              }}
             >
-              Onboard New Harbour
+              {showQuickProvision ? 'Hide Quick Form' : 'Quick Provision'}
             </Button>
-          )}
+            {onOpenOnboarding && (
+              <Button
+                variant="primary"
+                size="sm"
+                data-testid="platform-onboard-harbour-btn"
+                icon={<Building2 className="w-3.5 h-3.5" />}
+                onClick={onOpenOnboarding}
+              >
+                Onboard New Harbour
+              </Button>
+            )}
+          </div>
         </div>
-        <div className="w-full sm:w-auto self-start min-w-0">
-          <Tabs
-            items={[
-              {
-                id: 'governance',
-                label: 'Tenants & Dashboards',
-                badge: data.allTenants.length,
-              },
-              {
-                id: 'scalability',
-                label: t('platform.tabObservability'),
-              },
-              {
-                id: 'sql-migrations',
-                label: t('platform.tabMigrations'),
-                badge: appliedCount,
-              },
-            ]}
-            activeId={activeTab}
-            onChange={(id) =>
-              setActiveTab(id as 'scalability' | 'governance' | 'sql-migrations')
-            }
-          />
-        </div>
+
+        <Tabs
+          items={[
+            {
+              id: 'governance',
+              label: 'Tenants & Fleet',
+              badge: data.allTenants.length,
+            },
+            {
+              id: 'security',
+              label: 'Access & Security',
+              badge: ROLE_DASHBOARD_DIRECTORY.length,
+            },
+            {
+              id: 'policies',
+              label: 'Policies & Ledger',
+              badge: data.policies.length,
+            },
+            {
+              id: 'scalability',
+              label: t('platform.tabObservability'),
+            },
+            {
+              id: 'sql-migrations',
+              label: t('platform.tabMigrations'),
+              badge: appliedCount,
+            },
+          ]}
+          activeId={activeTab}
+          onChange={(id) => setActiveTab(id as PlatformControlTab)}
+        />
       </div>
 
       {feedback && (
@@ -868,51 +912,111 @@ export const PlatformWorkspace: React.FC<{
         </div>
       )}
 
-      {/* TAB 2: TENANTS, ROLE DASHBOARDS, POLICIES & LEDGER ENTRIES */}
+      {/* TAB: TENANTS & FLEET CONTROL PLANE */}
       {activeTab === 'governance' && (
         <div className="flex flex-col gap-5">
-          {/* Provisioned Tenants Registry */}
+          {showQuickProvision && (
+            <Card
+              title="Quick Bare Tenant Provision"
+              subtitle="Creates an isolated tenant record with a default statutory policy — use Guided Onboarding for full operators and starter species"
+            >
+              <form onSubmit={handleProvisionTenant} className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+                <Input
+                  label="Harbour / Market Name"
+                  value={newNameEn}
+                  onChange={(e) => setNewNameEn(e.target.value)}
+                />
+                <Input
+                  label="Tenant Slug"
+                  mono
+                  value={newSlug}
+                  onChange={(e) => setNewSlug(e.target.value)}
+                />
+                <Select
+                  label="Statutory Regime Preset"
+                  value={newPreset}
+                  onChange={(e) => setNewPreset(e.target.value as CentreType)}
+                  options={[
+                    { value: 'KERALA_HARBOUR', label: 'Kerala Harbour (20/20/40/20)' },
+                    { value: 'KERALA_LANDING_CENTRE', label: 'Kerala Landing Centre (20/20/40/20)' },
+                    { value: 'KERALA_MARKET', label: 'Kerala Fish Market (20/20/30/30)' },
+                    { value: 'INDIA_COOP', label: 'India Co-op Federation' },
+                  ]}
+                />
+                <Button
+                  type="submit"
+                  variant="primary"
+                  loading={submitting}
+                  icon={<PlusCircle className="w-3.5 h-3.5" />}
+                  className="w-full"
+                >
+                  Provision Tenant
+                </Button>
+              </form>
+            </Card>
+          )}
+
           <Card
             title={t('platform.tenantsRegistryTitle')}
-            subtitle="Switch between isolated harbour tenants or onboard a new harbour with operators and starter species"
+            subtitle="Switch operational context across isolated harbour tenants or onboard a new site"
             actions={
-              tenantSelection.archivedInDatasetCount > 0 ? (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  data-testid="restore-archived-tenants-btn"
-                  icon={<ArchiveRestore className="w-3.5 h-3.5" />}
-                  onClick={() => {
-                    const restored = tenantSelection.restoreArchived();
-                    if (restored > 0) {
-                      setFeedback({
-                        tone: 'info',
-                        title: `Restored ${restored} archived ${
-                          restored === 1 ? 'tenant' : 'tenants'
-                        }`,
-                        msg: 'All provisioned harbour tenants are visible again.',
-                      });
-                    }
-                  }}
-                >
-                  Restore {tenantSelection.archivedInDatasetCount} archived
-                </Button>
-              ) : undefined
+              <div className="flex flex-wrap items-center gap-2">
+                {tenantSelection.archivedInDatasetCount > 0 && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    data-testid="restore-archived-tenants-btn"
+                    icon={<ArchiveRestore className="w-3.5 h-3.5" />}
+                    onClick={() => {
+                      const restored = tenantSelection.restoreArchived();
+                      if (restored > 0) {
+                        setFeedback({
+                          tone: 'info',
+                          title: `Restored ${restored} archived ${
+                            restored === 1 ? 'tenant' : 'tenants'
+                          }`,
+                          msg: 'All provisioned harbour tenants are visible again.',
+                        });
+                      }
+                    }}
+                  >
+                    Restore {tenantSelection.archivedInDatasetCount} archived
+                  </Button>
+                )}
+                <span className="text-xs font-mono-code text-[var(--text-muted)]">
+                  {tenantSelection.visibleRows.length} / {data.allTenants.length} shown
+                </span>
+              </div>
             }
           >
-            <DataTable
-              caption="Provisioned Harbour & Market Tenants"
-              columns={tenantColumns}
-              rows={tenantSelection.visibleRows}
-              getRowKey={getTenantRowId}
-              selectedRowKeys={tenantSelection.selectedIds}
-              onToggleRowSelection={tenantSelection.toggleRow}
-              onToggleSelectAll={tenantSelection.toggleSelectAll}
-              selectionAriaLabel="Select tenant"
-            />
+            <div className="flex flex-col gap-4">
+              <div className="max-w-sm">
+                <Input
+                  label="Filter harbours"
+                  type="search"
+                  placeholder="Search by harbour name, slug, tenant ID, or policy…"
+                  value={tenantSearchQuery}
+                  onChange={(e) => setTenantSearchQuery(e.target.value)}
+                />
+              </div>
+              <DataTable
+                caption="Provisioned Harbour & Market Tenants"
+                columns={tenantColumns}
+                rows={tenantSelection.visibleRows}
+                getRowKey={getTenantRowId}
+                selectedRowKeys={tenantSelection.selectedIds}
+                onToggleRowSelection={tenantSelection.toggleRow}
+                onToggleSelectAll={tenantSelection.toggleSelectAll}
+                selectionAriaLabel="Select tenant"
+              />
+            </div>
           </Card>
+        </div>
+      )}
 
-          {/* Cross-Harbour Operator Session Security & Unusual-Region Monitor */}
+      {/* TAB: ACCESS & SECURITY (Session Monitor + Role Workspace Matrix) */}
+      {activeTab === 'security' && (
+        <div className="flex flex-col gap-5">
           <AdminSessionHistoryCard
             token={token}
             scopeLabel="All Provisioned Harbours (Super Admin)"
@@ -921,112 +1025,64 @@ export const PlatformWorkspace: React.FC<{
             maxVisible={10}
           />
 
-          {/* Role-Specific User Dashboards Launcher */}
           <Card
-            title="Role-Specific User Dashboards"
-            subtitle={`Launch any operational dashboard scoped to ${data.tenant?.name_en ?? 'the active harbour'}`}
+            title="Role-Specific Operator Workspaces"
+            subtitle={`Launch any operational role view scoped to ${data.tenant?.name_en ?? 'the active harbour'}`}
             actions={
               <span className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-muted)]">
                 <Users className="w-3.5 h-3.5" />
-                {ROLE_DASHBOARD_DIRECTORY.length} dashboards
+                {ROLE_DASHBOARD_DIRECTORY.length} roles
               </span>
             }
           >
-            <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+            <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-px bg-[var(--border-hair)] border border-[var(--border-hair)] rounded-[var(--radius-control)] overflow-hidden">
               {ROLE_DASHBOARD_DIRECTORY.map((item) => (
                 <div
                   key={item.role}
-                  className="p-3.5 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col justify-between gap-3"
+                  className="p-3.5 bg-[var(--bg-surface)] flex items-center justify-between gap-3 hover:bg-[var(--bg-tint)]/60 transition-colors"
                 >
-                  <div className="flex flex-col gap-1">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)]">
-                        {item.category}
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-2">
+                      <span className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
+                        {item.label}
                       </span>
-                      <span className="text-[10px] font-mono-code text-[var(--text-muted)]">
+                      <span className="text-[11px] font-mono-code text-[var(--text-muted)] shrink-0">
                         /w/{item.workspaceId}
                       </span>
                     </div>
-                    <div className="text-sm font-bold text-[var(--text-primary)]">
-                      {item.label}
-                    </div>
-                    <p className="text-xs text-[var(--text-secondary)] leading-relaxed">
+                    <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-1">
                       {item.summary}
                     </p>
                   </div>
                   {onSwitchRoleDashboard && (
                     <Button
-                      variant="secondary"
+                      variant="outline"
                       size="sm"
                       loading={switchingRole === item.role}
                       icon={<ArrowUpRight className="w-3.5 h-3.5" />}
                       onClick={() => void handleRoleAction(item.role)}
-                      className="w-full"
+                      className="shrink-0"
                     >
-                      {item.keyAction}
+                      Open
                     </Button>
                   )}
                 </div>
               ))}
             </div>
           </Card>
+        </div>
+      )}
 
-          <div className="grid grid-cols-1 xl:grid-cols-2 gap-5">
-            <Card
-              title="Quick Tenant Provision"
-              subtitle="Creates a bare tenant record with statutory policy (use Guided Onboarding above for full operator & masterdata setup)"
-            >
-              <form onSubmit={handleProvisionTenant} className="flex flex-col gap-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Input
-                    label="Harbour / Market Name"
-                    value={newNameEn}
-                    onChange={(e) => setNewNameEn(e.target.value)}
-                  />
-                  <Input
-                    label="Tenant Slug"
-                    mono
-                    value={newSlug}
-                    onChange={(e) => setNewSlug(e.target.value)}
-                  />
-                </div>
-                <Select
-                  label="Statutory Regime Preset"
-                  value={newPreset}
-                  onChange={(e) => setNewPreset(e.target.value as CentreType)}
-                  options={[
-                    {
-                      value: 'KERALA_HARBOUR',
-                      label: 'Kerala Harbour (20/20/40/20 split)',
-                    },
-                    {
-                      value: 'KERALA_LANDING_CENTRE',
-                      label: 'Kerala Landing Centre (20/20/40/20 split)',
-                    },
-                    {
-                      value: 'KERALA_MARKET',
-                      label: 'Kerala Fish Market (20/20/30/30 split)',
-                    },
-                    { value: 'INDIA_COOP', label: 'India Co-op Federation Preset' },
-                  ]}
-                />
-                <Button
-                  type="submit"
-                  variant="secondary"
-                  loading={submitting}
-                  icon={<PlusCircle className="w-4 h-4" />}
-                >
-                  Provision Bare Tenant
-                </Button>
-              </form>
-            </Card>
-
-            <Card
-              title={t('platform.policyVersionTitle')}
-              subtitle="Modes B & C require a Legal Sign-Off reference and date before activation"
-            >
-              <form onSubmit={handleSavePolicyVersion} className="flex flex-col gap-4">
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      {/* TAB: POLICIES & IMMUTABLE LEDGER */}
+      {activeTab === 'policies' && (
+        <div className="flex flex-col gap-5">
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+            <div className="xl:col-span-5">
+              <Card
+                title={t('platform.policyVersionTitle')}
+                subtitle="Modes B & C require a Legal Sign-Off reference and date before activation"
+              >
+                <form onSubmit={handleSavePolicyVersion} className="flex flex-col gap-3.5">
                   <Select
                     label="Commercial Monetization Mode"
                     value={policyMode}
@@ -1053,56 +1109,57 @@ export const PlatformWorkspace: React.FC<{
                     value={commissionBps}
                     onChange={(e) => setCommissionBps(e.target.value)}
                   />
-                </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <Input
+                      label="Legal Sign-Off Ref (Mode B/C)"
+                      placeholder="e.g. ADV-KHC-2026-OP-09"
+                      mono
+                      value={legalSignoffRef}
+                      onChange={(e) => setLegalSignoffRef(e.target.value)}
+                    />
+                    <Input
+                      label="Legal Sign-Off Date"
+                      type="date"
+                      mono
+                      value={legalSignoffDate}
+                      onChange={(e) => setLegalSignoffDate(e.target.value)}
+                    />
+                  </div>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    loading={submitting}
+                    icon={<FileKey className="w-3.5 h-3.5" />}
+                    className="w-full"
+                  >
+                    Activate Versioned Commission Policy
+                  </Button>
+                </form>
+              </Card>
+            </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  <Input
-                    label="Legal Opinion Sign-Off Ref (Required for Mode B/C)"
-                    placeholder="e.g. ADV-KHC-2026-OP-09"
-                    mono
-                    value={legalSignoffRef}
-                    onChange={(e) => setLegalSignoffRef(e.target.value)}
-                  />
-                  <Input
-                    label="Legal Sign-Off Date (YYYY-MM-DD)"
-                    type="date"
-                    mono
-                    value={legalSignoffDate}
-                    onChange={(e) => setLegalSignoffDate(e.target.value)}
-                  />
-                </div>
-
-                <Button
-                  type="submit"
-                  variant="primary"
-                  loading={submitting}
-                  icon={<FileKey className="w-4 h-4" />}
-                >
-                  Activate Versioned Commission Policy
-                </Button>
-              </form>
-            </Card>
+            <div className="xl:col-span-7">
+              <Card
+                title={t('platform.policyHistoryTitle')}
+                subtitle="Historical sales remain bound to their exact policy version"
+              >
+                <DataTable
+                  caption="Versioned Statutory Commission Policies"
+                  columns={policyColumns}
+                  rows={data.policies}
+                  getRowKey={(r) => r.policy_id}
+                />
+              </Card>
+            </div>
           </div>
-
-          <Card
-            title={t('platform.policyHistoryTitle')}
-            subtitle="Historical sales remain bound to their exact policy version"
-          >
-            <DataTable
-              caption="Versioned Statutory Commission Policies"
-              columns={policyColumns}
-              rows={data.policies}
-              getRowKey={(r) => r.policy_id}
-            />
-          </Card>
 
           <Card
             title={t('platform.ledgerChainTitle')}
             subtitle="Protected by immutable triggers and SHA-256 hash chain"
             actions={
               <div className="flex items-center gap-2">
-                <HarbourLedgerVaultIcon size={20} />
-                <StatutorySealIcon size={20} />
+                <HarbourLedgerVaultIcon size={18} />
+                <StatutorySealIcon size={18} />
                 <Badge
                   tone={data.ledgerVerification.verified ? 'ok' : 'danger'}
                   label={

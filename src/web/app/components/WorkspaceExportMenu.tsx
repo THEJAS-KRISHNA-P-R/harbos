@@ -71,10 +71,10 @@ export const WorkspaceExportMenu: React.FC<WorkspaceExportMenuProps> = ({
         aria-label={`Export ${workspaceLabel}`}
         title={`Export ${workspaceLabel} as CSV or PDF`}
         onClick={() => setOpen((prev) => !prev)}
-        className={`h-8 sm:h-9 px-2.5 sm:px-3 rounded-[var(--radius-pill)] border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+        className={`h-8 px-2.5 rounded-[var(--radius-control)] border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
           open
             ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border-[var(--brand)]'
-            : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-strong)] hover:bg-[var(--bg-tint)]'
+            : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-strong)]/70 hover:border-[var(--border-strong)] hover:bg-[var(--bg-tint)]'
         }`}
       >
         <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />

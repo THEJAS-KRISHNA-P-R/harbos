@@ -44,7 +44,7 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
       <div className="flex flex-wrap items-center gap-2 sm:gap-3 min-w-0">
         <span
           data-testid="bulk-selection-count"
-          className="h-6 min-w-6 px-2 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--brand)] text-xs font-bold font-mono-code inline-flex items-center justify-center shrink-0"
+          className="h-6 min-w-6 px-2 rounded-[5px] bg-[var(--bg-surface)] text-[var(--brand)] text-xs font-bold font-mono-code inline-flex items-center justify-center shrink-0"
         >
           {selectedCount}
         </span>
@@ -52,8 +52,8 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
           {selectedCount} {noun} selected
         </span>
         {datasetLabel && (
-          <span className="hidden sm:inline-flex items-center px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--brand-hover)] text-[var(--brand-fg)]/90 text-[11px] font-medium">
-            {datasetLabel}
+          <span className="hidden sm:inline text-[var(--brand-fg)]/75 text-xs font-medium">
+            · {datasetLabel}
           </span>
         )}
         {onSelectAll && selectedCount < totalCount && (
@@ -76,7 +76,7 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
             disabled={busy}
             data-testid="bulk-action-approve"
             onClick={onApproveSelected}
-            className="h-8 sm:h-9 px-3 sm:px-3.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--brand)] hover:bg-[var(--brand-soft)] font-semibold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="h-8 px-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--brand)] hover:bg-[var(--brand-soft)] font-semibold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{busy ? 'Processing…' : approveLabel}</span>
@@ -89,7 +89,7 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
             disabled={busy}
             data-testid="bulk-action-archive"
             onClick={onArchiveSelected}
-            className="h-8 sm:h-9 px-3 sm:px-3.5 rounded-[var(--radius-pill)] bg-[var(--brand-hover)] text-[var(--brand-fg)] border border-[var(--brand-fg)]/25 hover:border-[var(--brand-fg)]/60 font-semibold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="h-8 px-3 rounded-[var(--radius-control)] bg-[var(--brand-hover)] text-[var(--brand-fg)] border border-[var(--brand-fg)]/25 hover:border-[var(--brand-fg)]/60 font-semibold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Archive className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{archiveLabel}</span>
@@ -103,7 +103,7 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
           onClick={onClearSelection}
           aria-label="Clear selection"
           title="Clear selection"
-          className="h-8 w-8 sm:h-9 sm:w-9 rounded-[var(--radius-pill)] text-[var(--brand-fg)]/85 hover:text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+          className="h-8 w-8 rounded-[var(--radius-control)] text-[var(--brand-fg)]/85 hover:text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
         >
           <X className="w-4 h-4" aria-hidden="true" />
         </button>

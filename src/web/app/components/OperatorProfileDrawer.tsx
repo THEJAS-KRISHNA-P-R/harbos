@@ -340,7 +340,7 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
                     Last {SESSION_HISTORY_MAX_ENTRIES} recorded login timestamps and locations
                   </p>
                 </div>
-                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                <div className="flex flex-wrap items-center gap-2 shrink-0 text-xs">
                   {unusualSessionCount > 0 && (
                     <Badge
                       tone="danger"
@@ -348,10 +348,9 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
                     />
                   )}
                   {annotatedSessionHistory.length > 0 && (
-                    <Badge
-                      tone="info"
-                      label={`${annotatedSessionHistory.length} / ${SESSION_HISTORY_MAX_ENTRIES}`}
-                    />
+                    <span className="font-mono-code text-[var(--text-muted)]">
+                      {annotatedSessionHistory.length} / {SESSION_HISTORY_MAX_ENTRIES}
+                    </span>
                   )}
                 </div>
               </div>
@@ -378,11 +377,11 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
                           key={entry.sessionEventId}
                           data-testid="session-history-row"
                           data-unusual-region={isUnusual ? 'true' : 'false'}
-                          className={`animate-session-item-in p-3 rounded-[var(--radius-card)] border text-xs flex flex-col gap-1.5 ${
+                          className={`animate-session-item-in p-3 rounded-[var(--radius-control)] border text-xs flex flex-col gap-1.5 ${
                             isUnusual
-                              ? 'bg-[var(--warning-bg)] border-[var(--warning)]/60 border-l-4 border-l-[var(--danger)]'
+                              ? 'bg-[var(--warning-bg)] border-[var(--warning)]/50'
                               : entry.isCurrent
-                                ? 'bg-[var(--brand-soft)]/60 border-[var(--brand)]/40'
+                                ? 'bg-[var(--brand-soft)]/50 border-[var(--navy-200)]'
                                 : 'bg-[var(--bg-surface)] border-[var(--border-hair)]'
                           }`}
                         >
@@ -412,10 +411,9 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
                                 <Badge tone="danger" label="Unusual Region" />
                               )}
                               {entry.isCurrent && <Badge tone="ok" label="Current" />}
-                              <Badge
-                                tone="neutral"
-                                label={formatAuthMethodLabel(entry.authMethod)}
-                              />
+                              <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                                {formatAuthMethodLabel(entry.authMethod)}
+                              </span>
                             </div>
                           </div>
 

@@ -172,18 +172,18 @@ export const AdminSessionHistoryCard: React.FC<AdminSessionHistoryCardProps> = (
                   key={entry.sessionEventId}
                   data-testid="admin-session-row"
                   data-unusual-region={isUnusual ? 'true' : 'false'}
-                  className={`animate-session-item-in p-3.5 rounded-[var(--radius-card)] border text-xs flex flex-col gap-1.5 ${
+                  className={`animate-session-item-in p-3.5 rounded-[var(--radius-control)] border text-xs flex flex-col gap-1.5 ${
                     isUnusual
-                      ? 'bg-[var(--warning-bg)] border-[var(--warning)]/60 border-l-4 border-l-[var(--danger)]'
+                      ? 'bg-[var(--warning-bg)] border-[var(--warning)]/55'
                       : entry.isCurrent
-                        ? 'bg-[var(--brand-soft)]/60 border-[var(--brand)]/40'
+                        ? 'bg-[var(--brand-soft)]/50 border-[var(--navy-200)]'
                         : 'bg-[var(--bg-surface)] border-[var(--border-hair)]'
                   }`}
                 >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
                       <span
-                        className={`inline-flex items-center gap-1.5 font-bold min-w-0 ${
+                        className={`inline-flex items-center gap-1.5 font-semibold min-w-0 ${
                           isUnusual
                             ? 'text-[var(--danger-fg)]'
                             : 'text-[var(--text-primary)]'
@@ -191,7 +191,7 @@ export const AdminSessionHistoryCard: React.FC<AdminSessionHistoryCardProps> = (
                       >
                         {isUnusual ? (
                           <AlertTriangle
-                            className="w-4 h-4 text-[var(--danger)] shrink-0"
+                            className="w-3.5 h-3.5 text-[var(--danger)] shrink-0"
                             aria-hidden="true"
                           />
                         ) : (
@@ -208,6 +208,11 @@ export const AdminSessionHistoryCard: React.FC<AdminSessionHistoryCardProps> = (
                           <span>{entry.operatorName}</span>
                         </span>
                       )}
+                      {roleMeta && (
+                        <span className="text-[11px] text-[var(--text-muted)]">
+                          · {roleMeta.shortBadge}
+                        </span>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-1.5 shrink-0">
@@ -215,13 +220,9 @@ export const AdminSessionHistoryCard: React.FC<AdminSessionHistoryCardProps> = (
                         <Badge tone="danger" label="Unusual Region" />
                       )}
                       {entry.isCurrent && <Badge tone="ok" label="Current" />}
-                      {roleMeta && (
-                        <Badge tone="info" label={roleMeta.shortBadge} />
-                      )}
-                      <Badge
-                        tone="neutral"
-                        label={formatAuthMethodLabel(entry.authMethod)}
-                      />
+                      <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                        {formatAuthMethodLabel(entry.authMethod)}
+                      </span>
                     </div>
                   </div>
 

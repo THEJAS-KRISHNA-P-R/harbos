@@ -1155,7 +1155,7 @@ export const App: React.FC = () => {
           onClick={() => setDismissedOfflineToast(false)}
           aria-label={networkStatus.ariaLabel}
           title={networkStatus.ariaLabel}
-          className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-[var(--radius-pill)] bg-[var(--warning-bg)] text-[var(--warning)] border border-[var(--warning)]/50 hover:border-[var(--warning)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+          className="h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--warning-bg)] text-[var(--warning)] border border-[var(--warning)]/50 hover:border-[var(--warning)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
         >
           <WifiOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">{networkStatus.shortLabel}</span>
@@ -1169,7 +1169,7 @@ export const App: React.FC = () => {
           data-network-status="reconnected"
           aria-label={networkStatus.ariaLabel}
           title={networkStatus.ariaLabel}
-          className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--navy-200)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold shrink-0"
+          className="h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--navy-200)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold shrink-0"
         >
           <Wifi className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">{networkStatus.shortLabel}</span>
@@ -1186,7 +1186,7 @@ export const App: React.FC = () => {
           }}
           aria-label={networkStatus.ariaLabel}
           title={`${networkStatus.ariaLabel} — click to replay now`}
-          className="h-8 sm:h-9 px-2.5 sm:px-3 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--brand)]/50 hover:border-[var(--brand)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+          className="h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--brand)]/50 hover:border-[var(--brand)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
         >
           <Wifi className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
           <span className="hidden sm:inline">{networkStatus.shortLabel}</span>
@@ -1199,20 +1199,11 @@ export const App: React.FC = () => {
           data-network-status="online"
           aria-label={networkStatus.ariaLabel}
           title={networkStatus.ariaLabel}
-          className="h-8 w-8 lg:w-auto sm:h-9 lg:px-2.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hair)] inline-flex items-center justify-center gap-1.5 text-xs font-medium shrink-0"
+          className="h-8 w-8 lg:w-auto lg:px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hair)] inline-flex items-center justify-center gap-1.5 text-xs font-medium shrink-0"
         >
           <Wifi className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
           <span className="hidden lg:inline">{networkStatus.shortLabel}</span>
         </span>
-      )}
-
-      {screenMode === 'workspace' && (
-        <WorkspaceExportMenu
-          workspaceLabel={activeNavLabel}
-          rowCount={currentExportDataset.rows.length}
-          disabled={!bootstrap || !isActiveWorkspaceAuthorized}
-          onExport={handleExportWorkspace}
-        />
       )}
 
       <button
@@ -1223,17 +1214,25 @@ export const App: React.FC = () => {
         }}
         aria-label="Open Command Palette"
         title="Command Palette (⌘K)"
-        className="hidden sm:inline-flex sm:h-9 sm:px-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] hover:bg-[var(--bg-tint)] items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0"
+        className="hidden sm:inline-flex h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-sunken)]/70 text-[var(--text-secondary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] items-center justify-center gap-1.5 text-xs font-medium cursor-pointer shrink-0 transition-colors"
       >
         <Search className="w-3.5 h-3.5" />
-        <span className="hidden sm:inline">⌘K</span>
+        <span className="font-mono-code text-[11px]">⌘K</span>
       </button>
 
+      {screenMode === 'workspace' && (
+        <WorkspaceExportMenu
+          workspaceLabel={activeNavLabel}
+          rowCount={currentExportDataset.rows.length}
+          disabled={!bootstrap || !isActiveWorkspaceAuthorized}
+          onExport={handleExportWorkspace}
+        />
+      )}
+
       {!import.meta.env.PROD && (
-        <div className="hidden md:block shrink-0">
+        <div className="hidden xl:block shrink-0 w-[162px]">
           <Select
             label=""
-            pill
             aria-label="Switch Role Persona (Demo Mode)"
             value={user?.role ?? 'HARBOUR_ADMIN'}
             onChange={(e) => {
@@ -1254,14 +1253,16 @@ export const App: React.FC = () => {
         </div>
       )}
 
+      <span className="hidden sm:block h-4 w-px bg-[var(--border-hair)] mx-0.5 shrink-0" aria-hidden="true" />
+
       {canAccessLedger && (
         <button
           type="button"
           onClick={() => setLedgerDrawerOpen(true)}
           aria-label="Open Ledger Inspector"
-          className="h-8 w-8 sm:w-auto sm:h-9 sm:px-3.5 rounded-[var(--radius-pill)] bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-[var(--brand-fg)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0"
+          className="h-8 w-8 sm:w-auto sm:px-3 rounded-[var(--radius-control)] bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-[var(--brand-fg)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-[var(--shadow-subtle)]"
         >
-          <BookOpen className="w-4 h-4 shrink-0" />
+          <BookOpen className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden sm:inline">Ledger</span>
         </button>
       )}
@@ -1275,12 +1276,12 @@ export const App: React.FC = () => {
         }}
         title={`${shortOperatorName} (${activeRoleMeta.shortBadge})`}
         aria-label="Open Operator Profile & Session Settings"
-        className="h-8 w-8 sm:w-auto sm:h-9 sm:pl-1.5 sm:pr-2.5 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] border border-[var(--navy-200)] hover:border-[var(--brand)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+        className="h-8 w-8 sm:w-auto sm:pl-1 sm:pr-2.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
       >
-        <span className="w-6 h-6 rounded-[var(--radius-pill)] bg-[var(--brand)] text-[var(--brand-fg)] text-[10px] sm:text-[11px] font-bold font-mono-code inline-flex items-center justify-center shrink-0">
+        <span className="w-6 h-6 rounded-[5px] bg-[var(--brand)] text-[var(--brand-fg)] text-[10px] font-bold font-mono-code inline-flex items-center justify-center shrink-0">
           {activeInitials}
         </span>
-        <span className="hidden lg:inline text-xs font-bold text-[var(--brand-soft-fg)] whitespace-nowrap">
+        <span className="hidden lg:inline text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap">
           {activeRoleMeta.shortBadge}
         </span>
       </button>
@@ -1292,57 +1293,55 @@ export const App: React.FC = () => {
   const canOnboardTenant = user?.role === 'SUPER_ADMIN' || !import.meta.env.PROD;
 
   const sidebarTenantSwitcher = (
-    <div className="px-2 flex flex-col gap-2">
-      <div className="p-2.5 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] flex flex-col gap-2">
-        <div className="flex items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-            <Building2 className="w-3 h-3" />
-            Active Harbour
+    <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--sidebar-surface)] border border-[var(--sidebar-border)] flex flex-col gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--sidebar-text-muted)]">
+          <Building2 className="w-3 h-3" />
+          Harbour Context
+        </span>
+        {allTenants.length > 1 && (
+          <span className="text-[10px] font-mono-code text-[var(--sidebar-text-muted)]">
+            {allTenants.length} sites
           </span>
-          {allTenants.length > 1 && (
-            <span className="text-[10px] font-mono-code text-[var(--text-muted)]">
-              {allTenants.length} sites
-            </span>
-          )}
-        </div>
-
-        {allTenants.length > 1 ? (
-          <select
-            aria-label="Switch active harbour tenant"
-            disabled={tenantSwitching}
-            value={bootstrap?.tenant?.tenant_id ?? user?.tenantId ?? ''}
-            onChange={(e) => {
-              const nextId = e.target.value;
-              if (nextId && nextId !== bootstrap?.tenant?.tenant_id) {
-                void handleSwitchTenant(nextId);
-              }
-            }}
-            className="w-full h-8 px-2 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-strong)]/60 text-xs font-semibold text-[var(--text-primary)] cursor-pointer focus:outline-none focus:border-[var(--brand)]"
-          >
-            {allTenants.map((ten) => (
-              <option key={ten.tenant_id} value={ten.tenant_id}>
-                {ten.name_en}
-              </option>
-            ))}
-          </select>
-        ) : (
-          <div className="text-xs font-semibold text-[var(--text-primary)] truncate">
-            {bootstrap?.tenant?.name_en ?? 'Munambam Fishing Harbour'}
-          </div>
-        )}
-
-        {canOnboardTenant && (
-          <button
-            type="button"
-            data-testid="sidebar-onboard-harbour-btn"
-            onClick={() => setOnboardingOpen(true)}
-            className="w-full h-7 px-2.5 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] hover:bg-[var(--brand)] text-[var(--brand-soft-fg)] hover:text-[var(--brand-fg)] text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
-          >
-            <Plus className="w-3 h-3" />
-            Onboard New Harbour
-          </button>
         )}
       </div>
+
+      {allTenants.length > 1 ? (
+        <select
+          aria-label="Switch active harbour tenant"
+          disabled={tenantSwitching}
+          value={bootstrap?.tenant?.tenant_id ?? user?.tenantId ?? ''}
+          onChange={(e) => {
+            const nextId = e.target.value;
+            if (nextId && nextId !== bootstrap?.tenant?.tenant_id) {
+              void handleSwitchTenant(nextId);
+            }
+          }}
+          className="w-full h-8 px-2 rounded-[6px] bg-[var(--sidebar-bg)] border border-[var(--sidebar-border)] text-xs font-semibold text-[var(--sidebar-text)] cursor-pointer focus:outline-none focus:border-[var(--navy-300)]"
+        >
+          {allTenants.map((ten) => (
+            <option key={ten.tenant_id} value={ten.tenant_id}>
+              {ten.name_en}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <div className="text-xs font-semibold text-[var(--sidebar-text)] truncate">
+          {bootstrap?.tenant?.name_en ?? 'Munambam Fishing Harbour'}
+        </div>
+      )}
+
+      {canOnboardTenant && (
+        <button
+          type="button"
+          data-testid="sidebar-onboard-harbour-btn"
+          onClick={() => setOnboardingOpen(true)}
+          className="w-full h-7 px-2 rounded-[6px] bg-[var(--sidebar-hover)] hover:bg-[var(--sidebar-active)] text-[var(--sidebar-text)] border border-[var(--sidebar-border)] text-[11px] font-medium inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+        >
+          <Plus className="w-3 h-3" />
+          Onboard Harbour
+        </button>
+      )}
     </div>
   );
 
@@ -1398,13 +1397,22 @@ export const App: React.FC = () => {
     setCommandPaletteOpen(true);
   };
 
-  const workspaceTopBar = (
+  const headerBreadcrumbs = (
+    <WorkspaceBreadcrumbs
+      segments={breadcrumbSegments}
+      onClickTenant={handleBreadcrumbTenantClick}
+      onClickGroup={handleBreadcrumbGroupClick}
+    />
+  );
+
+  const hasTopBarToasts = Boolean(
+    (networkStatus.toast && !(networkStatus.status === 'reconnected' && queueSyncFeedback)) ||
+      queueSyncFeedback ||
+      exportFeedback
+  );
+
+  const workspaceTopBar = hasTopBarToasts ? (
     <div className="flex flex-col gap-3 no-print">
-      <WorkspaceBreadcrumbs
-        segments={breadcrumbSegments}
-        onClickTenant={handleBreadcrumbTenantClick}
-        onClickGroup={handleBreadcrumbGroupClick}
-      />
       {networkStatus.toast &&
         !(networkStatus.status === 'reconnected' && queueSyncFeedback) && (
         <div data-testid="network-status-toast">
@@ -1443,7 +1451,7 @@ export const App: React.FC = () => {
         </div>
       )}
     </div>
-  );
+  ) : undefined;
 
   return (
     <ShellComponent
@@ -1452,6 +1460,7 @@ export const App: React.FC = () => {
       activeNavId={activeWorkspace}
       onSelectNav={handleSelectWorkspace}
       lang={lang}
+      headerLeft={headerBreadcrumbs}
       headerRight={headerControls}
       sidebarHeaderExtra={sidebarTenantSwitcher}
       workspaceTopBar={workspaceTopBar}
