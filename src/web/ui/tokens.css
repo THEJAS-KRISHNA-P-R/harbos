@@ -13,60 +13,70 @@
   --navy-900: #0F1F3D;
   --navy-950: #0A1630;
 
-  /* Surfaces: off-white, not pure white */
-  --bg-app: #F6F6F3;      /* page */
-  --bg-sunken: #ECEDE8;   /* sidebar, table headers, input wells */
+  /* Surfaces: crisp cool-alabaster enterprise canvas */
+  --bg-app: #F5F7FA;      /* page canvas */
+  --bg-sunken: #ECEFF4;   /* table headers, quiet input wells, recessed trays */
   --bg-surface: #FFFFFF;  /* cards, drawers, modals */
-  --bg-tint: var(--navy-50);
-  --scrim: rgba(15, 31, 61, 0.40);
+  --bg-tint: #F1F4F9;
+  --scrim: rgba(13, 27, 53, 0.45);
+
+  /* Institutional Navy Navigation Rail */
+  --sidebar-bg: #0D1B35;
+  --sidebar-surface: #142647;
+  --sidebar-hover: #1A315A;
+  --sidebar-active: #223F73;
+  --sidebar-border: #20365E;
+  --sidebar-text: #EDF2FA;
+  --sidebar-text-muted: #9BB0D1;
 
   /* Text */
-  --text-primary: #0F1F3D;   /* 15.11:1 on bg-app */
-  --text-secondary: #3B4A66; /*  8.23:1 on bg-app */
-  --text-muted: #5A6882;     /*  5.19:1 on bg-app, 5.62:1 on surface. Min 14px. */
+  --text-primary: #0F1F3D;   /* >15:1 on bg-app & bg-surface */
+  --text-secondary: #384863; /* >8:1 on bg-app & bg-surface */
+  --text-muted: #55647E;     /* >5.2:1 on bg-app, >5.7:1 on surface */
 
   /* Lines */
-  --border-hair: #DDE2EA;    /* decorative dividers ONLY (1.2:1) */
-  --border-strong: #74829F;  /* inputs, outline buttons, focusable edges (3.57:1 on bg-app) */
+  --border-hair: #DCE2EC;    /* hairline structural dividers */
+  --border-strong: #6F7F9B;  /* inputs, outline controls, focus edges (>3.5:1) */
 
-  /* Brand = navy */
-  --brand: #1F3866;          /* 11.57:1 with white text */
-  --brand-hover: #162A4F;    /* 14.21:1 */
+  /* Brand = maritime navy */
+  --brand: #1A3564;          /* >11.8:1 with white text */
+  --brand-hover: #13284D;    /* >14.2:1 */
   --brand-fg: #FFFFFF;
-  --brand-soft: #E6EBF4;     /* secondary button / selected row, 11.88:1 with navy-800 text */
-  --brand-soft-fg: #162A4F;
-  --focus: #2D4A80;          /* 2px ring + 2px offset, 8.07:1 */
+  --brand-soft: #E8EEF7;     /* subtle selection/highlight tint */
+  --brand-soft-fg: #13284D;
+  --focus: #294A82;          /* crisp 2px focus ring */
 
-  /* Semantic (no green anywhere) */
+  /* Semantic (zero green anywhere) */
   --danger: #B42318;
   --danger-bg: #FDECEA;
-  --danger-fg: #8A1C13;      /* 6.57 / 8.14 */
+  --danger-fg: #8A1C13;
   --warning: #8A5300;
-  --warning-bg: #FFF4DB;     /* 5.79 */
+  --warning-bg: #FFF4DB;
   --amber-500: #B86E00;
   --status-warn-bg: #FFF4DB;
   --status-warn-fg: #8A5300;
   --info: #1B5E92;
-  --info-bg: #E3F0FA;        /* 5.91 */
-  /* Success = navy check icon + the word "Settled/Done" on --brand-soft. No green. */
+  --info-bg: #E3F0FA;
 
   /* Decorative SVG Illustration Tokens (strictly scoped to non-semantic vector illustrations) */
-  --decor-aqua: #008090;      /* pelagic sea accent (4.68:1 on #FFFFFF) */
-  --decor-aqua-soft: #E0F3F5; /* soft sea tint (14.4:1 with --decor-ink) */
-  --decor-sun: #B36200;       /* dawn sun / brass weight accent (4.19:1 on #FFFFFF) */
-  --decor-sun-soft: #FDF0DB;  /* warm dawn tint (15.1:1 with --decor-ink) */
-  --decor-sand: #ECE5D8;      /* quay stone / sand fill (13.4:1 with --decor-ink) */
-  --decor-ink: #0F1F3D;       /* 2px structural vector stroke */
+  --decor-aqua: #008090;
+  --decor-aqua-soft: #E0F3F5;
+  --decor-sun: #B36200;
+  --decor-sun-soft: #FDF0DB;
+  --decor-sand: #ECE5D8;
+  --decor-ink: #0F1F3D;
 
+  /* Architectural Enterprise Radii */
   --radius-pill: 9999px;
-  --radius-card: 14px;
-  --radius-control: 10px;
-  --shadow-overlay: 0 20px 44px -10px rgba(15, 31, 61, 0.22); /* overlays only; cards are flat */
+  --radius-card: 10px;
+  --radius-control: 7px;
+  --shadow-subtle: 0 1px 2px rgba(15, 31, 61, 0.05);
+  --shadow-overlay: 0 20px 44px -10px rgba(13, 27, 53, 0.24);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
-  --dur: 160ms;
+  --dur: 150ms;
 
-  --font-sans: 'Inter', 'Noto Sans Malayalam', system-ui, -apple-system, sans-serif;
-  --font-mono: 'Inter', 'Noto Sans Malayalam', system-ui, -apple-system, sans-serif;
+  --font-sans: 'Plus Jakarta Sans', 'Noto Sans Malayalam', system-ui, -apple-system, sans-serif;
+  --font-mono: 'IBM Plex Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 [data-theme="dark-predawn"] {
@@ -89,6 +99,7 @@ body {
   font-family: var(--font-sans);
   font-size: 14px;
   line-height: 1.5;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
 }
@@ -132,23 +143,22 @@ body {
 
 @media (max-width: 639px) {
   :root {
-    --radius-card: 12px;
-    --radius-control: 8px;
+    --radius-card: 8px;
+    --radius-control: 6px;
   }
 }
 
 .tabular-nums,
 .font-mono-tabular,
-.font-mono-code,
 table td,
 table th {
-  font-family: var(--font-sans);
   font-variant-numeric: tabular-nums;
 }
 
 .font-mono-code {
-  font-family: var(--font-sans);
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
+  letter-spacing: -0.01em;
 }
 
 :focus-visible {
