@@ -496,7 +496,7 @@ export const HarbourWorkspace: React.FC<{
       header: t('harbour.batchCode'),
       render: (r) => (
         <div className="flex flex-col gap-0.5 min-w-0">
-          <span className="font-semibold font-mono-code text-xs sm:text-sm">{r.batch_code}</span>
+          <span className="font-semibold font-mono-code text-xs sm:text-sm whitespace-nowrap">{r.batch_code}</span>
           <span className="text-xs text-[var(--text-secondary)]">{humanizeCode(r.beneficiary_kind)}</span>
         </div>
       ),

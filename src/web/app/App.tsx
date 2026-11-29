@@ -1155,7 +1155,7 @@ export const App: React.FC = () => {
           onClick={() => setDismissedOfflineToast(false)}
           aria-label={networkStatus.ariaLabel}
           title={networkStatus.ariaLabel}
-          className="h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--warning-bg)] text-[var(--warning)] border border-[var(--warning)]/50 hover:border-[var(--warning)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+          className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--warning-bg)] text-[var(--warning)] border border-[var(--warning)]/50 hover:border-[var(--warning)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
         >
           <WifiOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">{networkStatus.shortLabel}</span>
@@ -1169,7 +1169,7 @@ export const App: React.FC = () => {
           data-network-status="reconnected"
           aria-label={networkStatus.ariaLabel}
           title={networkStatus.ariaLabel}
-          className="h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--navy-200)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold shrink-0"
+          className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--navy-200)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold shrink-0"
         >
           <Wifi className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">{networkStatus.shortLabel}</span>
@@ -1186,7 +1186,7 @@ export const App: React.FC = () => {
           }}
           aria-label={networkStatus.ariaLabel}
           title={`${networkStatus.ariaLabel} — click to replay now`}
-          className="h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--brand)]/50 hover:border-[var(--brand)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+          className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--brand)]/50 hover:border-[var(--brand)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
         >
           <Wifi className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
           <span className="hidden sm:inline">{networkStatus.shortLabel}</span>
@@ -1199,7 +1199,7 @@ export const App: React.FC = () => {
           data-network-status="online"
           aria-label={networkStatus.ariaLabel}
           title={networkStatus.ariaLabel}
-          className="h-8 w-8 lg:w-auto lg:px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hair)] inline-flex items-center justify-center gap-1.5 text-xs font-medium shrink-0"
+          className="h-8 w-8 lg:w-auto lg:px-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hair)] inline-flex items-center justify-center gap-1.5 text-xs font-medium shrink-0"
         >
           <Wifi className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
           <span className="hidden lg:inline">{networkStatus.shortLabel}</span>
@@ -1214,10 +1214,10 @@ export const App: React.FC = () => {
         }}
         aria-label="Open Command Palette"
         title="Command Palette (⌘K)"
-        className="hidden sm:inline-flex h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-sunken)]/70 text-[var(--text-secondary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] items-center justify-center gap-1.5 text-xs font-medium cursor-pointer shrink-0 transition-colors"
+        className="hidden sm:inline-flex h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] text-[var(--text-secondary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] items-center justify-center gap-1.5 text-xs font-medium cursor-pointer shrink-0 transition-colors"
       >
         <Search className="w-3.5 h-3.5" />
-        <span className="font-mono-code text-[11px]">⌘K</span>
+        <span className="text-[11px]">⌘K</span>
       </button>
 
       {screenMode === 'workspace' && (
@@ -1230,9 +1230,10 @@ export const App: React.FC = () => {
       )}
 
       {!import.meta.env.PROD && (
-        <div className="hidden xl:block shrink-0 w-[162px]">
+        <div className="hidden xl:block shrink-0 w-[166px]">
           <Select
             label=""
+            pill
             aria-label="Switch Role Persona (Demo Mode)"
             value={user?.role ?? 'HARBOUR_ADMIN'}
             onChange={(e) => {
@@ -1260,7 +1261,7 @@ export const App: React.FC = () => {
           type="button"
           onClick={() => setLedgerDrawerOpen(true)}
           aria-label="Open Ledger Inspector"
-          className="h-8 w-8 sm:w-auto sm:px-3 rounded-[var(--radius-control)] bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-[var(--brand-fg)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-[var(--shadow-subtle)]"
+          className="h-8 w-8 sm:w-auto sm:px-3.5 rounded-[var(--radius-pill)] bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-[var(--brand-fg)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-[var(--shadow-subtle)]"
         >
           <BookOpen className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden sm:inline">Ledger</span>
@@ -1276,9 +1277,9 @@ export const App: React.FC = () => {
         }}
         title={`${shortOperatorName} (${activeRoleMeta.shortBadge})`}
         aria-label="Open Operator Profile & Session Settings"
-        className="h-8 w-8 sm:w-auto sm:pl-1 sm:pr-2.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+        className="h-8 w-8 sm:w-auto sm:pl-1 sm:pr-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
       >
-        <span className="w-6 h-6 rounded-[5px] bg-[var(--brand)] text-[var(--brand-fg)] text-[10px] font-bold font-mono-code inline-flex items-center justify-center shrink-0">
+        <span className="w-6 h-6 rounded-full bg-[var(--brand)] text-[var(--brand-fg)] text-[10px] font-bold inline-flex items-center justify-center shrink-0">
           {activeInitials}
         </span>
         <span className="hidden lg:inline text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap">
@@ -1293,14 +1294,14 @@ export const App: React.FC = () => {
   const canOnboardTenant = user?.role === 'SUPER_ADMIN' || !import.meta.env.PROD;
 
   const sidebarTenantSwitcher = (
-    <div className="p-2.5 rounded-[var(--radius-control)] bg-[var(--sidebar-surface)] border border-[var(--sidebar-border)] flex flex-col gap-2">
+    <div className="p-3 rounded-[var(--radius-card)] bg-[var(--sidebar-surface)] border border-[var(--border-hair)] shadow-[var(--shadow-subtle)] flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--sidebar-text-muted)]">
+        <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.07em] text-[var(--sidebar-text-muted)]">
           <Building2 className="w-3 h-3" />
           Harbour Context
         </span>
         {allTenants.length > 1 && (
-          <span className="text-[10px] font-mono-code text-[var(--sidebar-text-muted)]">
+          <span className="text-[10px] tabular-nums text-[var(--sidebar-text-muted)]">
             {allTenants.length} sites
           </span>
         )}
@@ -1317,7 +1318,7 @@ export const App: React.FC = () => {
               void handleSwitchTenant(nextId);
             }
           }}
-          className="w-full h-8 px-2 rounded-[6px] bg-[var(--sidebar-bg)] border border-[var(--sidebar-border)] text-xs font-semibold text-[var(--sidebar-text)] cursor-pointer focus:outline-none focus:border-[var(--navy-300)]"
+          className="w-full h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] text-xs font-semibold text-[var(--sidebar-text)] cursor-pointer focus:outline-none focus:border-[var(--brand)]"
         >
           {allTenants.map((ten) => (
             <option key={ten.tenant_id} value={ten.tenant_id}>
@@ -1336,7 +1337,7 @@ export const App: React.FC = () => {
           type="button"
           data-testid="sidebar-onboard-harbour-btn"
           onClick={() => setOnboardingOpen(true)}
-          className="w-full h-7 px-2 rounded-[6px] bg-[var(--sidebar-hover)] hover:bg-[var(--sidebar-active)] text-[var(--sidebar-text)] border border-[var(--sidebar-border)] text-[11px] font-medium inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+          className="w-full h-7 px-2.5 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] hover:bg-[var(--navy-200)] text-[var(--brand-soft-fg)] text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
         >
           <Plus className="w-3 h-3" />
           Onboard Harbour

@@ -100,8 +100,8 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)]">
-      {/* Hero: brand, language toggle, illustration, promise */}
-      <header className="bg-[var(--decor-aqua-soft)] rounded-b-[32px] px-5 pt-[calc(16px+env(safe-area-inset-top))] pb-14 sm:pb-16 flex flex-col items-center">
+      {/* Hero: brand, language toggle, workflow strip, promise */}
+      <header className="bg-[var(--bg-sunken)] bg-pattern-isobath border-b border-[var(--border-hair)] rounded-b-[32px] px-5 pt-[calc(16px+env(safe-area-inset-top))] pb-14 sm:pb-16 flex flex-col items-center">
         <div className="w-full max-w-[460px] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
             <MaritimeCrestSvgEmblem size={34} />
@@ -120,7 +120,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
             </Button>
           )}
         </div>
-        <DawnHarbourHeroScene className="mt-5 w-[min(300px,78vw)]" />
+        <DawnHarbourHeroScene className="mt-5" />
         <p className="mt-4 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--brand)]">
           {t('login.harbour')}
         </p>
