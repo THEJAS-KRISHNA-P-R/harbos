@@ -993,21 +993,17 @@ export const App: React.FC = () => {
     if (!bootstrap) return undefined;
     const lots = Array.isArray(bootstrap.lots) ? bootstrap.lots : [];
     const reversals = Array.isArray(bootstrap.reversals) ? bootstrap.reversals : [];
-    if (wsId === 'weighing') return `${lots.length} lots`;
+    if (wsId === 'weighing') return lots.length > 0 ? String(lots.length) : undefined;
     if (wsId === 'pit') {
       const openCount = lots.filter((l) => l.available_boxes > 0).length;
-      return `${openCount} open`;
+      return openCount > 0 ? String(openCount) : undefined;
     }
-    if (wsId === 'inspector') return 'QC';
-    if (wsId === 'buyer') return '#101';
-    if (wsId === 'fisher') return '95%';
     if (wsId === 'harbour') {
       const pendingRev = reversals.filter(
         (r) => r.status === 'PENDING_SECOND_APPROVAL'
       ).length;
-      return pendingRev > 0 ? `${pendingRev} key` : 'OK';
+      return pendingRev > 0 ? String(pendingRev) : undefined;
     }
-    if (wsId === 'platform') return 'Admin';
     return undefined;
   };
 
@@ -1353,15 +1349,15 @@ export const App: React.FC = () => {
   const canOnboardTenant = user?.role === 'SUPER_ADMIN' || !import.meta.env.PROD;
 
   const sidebarTenantSwitcher = (
-    <div className="p-3 rounded-[var(--radius-card)] bg-[var(--sidebar-surface)] border border-[var(--border-hair)] shadow-[var(--shadow-subtle)] flex flex-col gap-2">
+    <div className="p-3 rounded-[var(--radius-panel)] bg-[var(--sidebar-surface)] border border-[var(--border-hair)] flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.07em] text-[var(--sidebar-text-muted)]">
-          <Building2 className="w-3 h-3" />
-          Harbour Context
+        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--sidebar-text-muted)]">
+          <Building2 className="w-3.5 h-3.5 opacity-75" />
+          Active harbour
         </span>
         {allTenants.length > 1 && (
-          <span className="text-[10px] tabular-nums text-[var(--sidebar-text-muted)]">
-            {allTenants.length} sites
+          <span className="text-[11px] font-semibold tabular-nums text-[var(--sidebar-text-muted)]">
+            {allTenants.length}
           </span>
         )}
       </div>
@@ -1386,7 +1382,7 @@ export const App: React.FC = () => {
           ))}
         </select>
       ) : (
-        <div className="text-xs font-semibold text-[var(--sidebar-text)] truncate">
+        <div className="text-[13px] font-semibold text-[var(--sidebar-text)] leading-snug truncate">
           {bootstrap?.tenant?.name_en ?? 'Munambam Fishing Harbour'}
         </div>
       )}
@@ -1396,9 +1392,9 @@ export const App: React.FC = () => {
           type="button"
           data-testid="sidebar-onboard-harbour-btn"
           onClick={() => setOnboardingOpen(true)}
-          className="w-full h-7 px-2.5 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] hover:bg-[var(--navy-200)] text-[var(--brand-soft-fg)] text-[11px] font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+          className="w-full h-7 px-2.5 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] hover:bg-[var(--navy-200)] text-[var(--brand-soft-fg)] text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
         >
-          <Plus className="w-3 h-3" />
+          <Plus className="w-3.5 h-3.5" />
           Onboard Harbour
         </button>
       )}
@@ -1528,7 +1524,7 @@ export const App: React.FC = () => {
       refreshingLabel={t('workspaces.syncingData')}
       operatorCard={{
         initials: activeInitials,
-        fullName: user?.fullName ?? 'Capt. Mathew Thomas',
+        fullName: shortOperatorName,
         roleBadge: activeRoleMeta.shortBadge,
         phoneE164: user?.phoneE164 ?? '—',
         onOpenProfile: () => {

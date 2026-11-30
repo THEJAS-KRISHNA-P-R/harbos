@@ -985,12 +985,12 @@ export const Drawer: React.FC<DrawerProps> = ({
       aria-labelledby="drawer-title"
     >
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
-      <aside className="relative z-10 w-full max-w-[640px] h-full bg-[var(--bg-surface)] border-l border-[var(--border-hair)] shadow-[var(--shadow-overlay)] flex flex-col justify-between overflow-hidden animate-drawer-in">
-        <header className="px-4 sm:px-6 py-3.5 sm:py-4 bg-[var(--bg-sunken)] border-b border-[var(--border-hair)] flex items-center justify-between gap-3">
+      <aside className="relative z-10 w-full max-w-[660px] h-full bg-[var(--bg-surface)] border-l border-[var(--border-hair)] shadow-[var(--shadow-overlay)] flex flex-col justify-between overflow-hidden animate-drawer-in">
+        <header className="px-5 sm:px-6 py-4 bg-[var(--bg-surface)] border-b border-[var(--border-hair)] flex items-center justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <h2
               id="drawer-title"
-              className="text-base font-bold text-[var(--text-primary)] tracking-tight truncate"
+              className="text-[17px] font-bold text-[var(--text-primary)] tracking-tight truncate"
             >
               {title}
             </h2>
@@ -1003,14 +1003,14 @@ export const Drawer: React.FC<DrawerProps> = ({
             size="sm"
             onClick={onClose}
             aria-label="Close drawer"
-            icon={<X className="w-4 h-4" />}
+            icon={<X className="w-3.5 h-3.5" />}
           >
             Close
           </Button>
         </header>
-        <div className="p-4 sm:p-5 overflow-y-auto flex-1">{children}</div>
+        <div className="px-5 sm:px-6 py-5 overflow-y-auto flex-1">{children}</div>
         {footer && (
-          <footer className="px-4 sm:px-6 py-3 bg-[var(--bg-sunken)] border-t border-[var(--border-hair)] flex flex-wrap items-center justify-end gap-2 sm:gap-3">
+          <footer className="px-5 sm:px-6 py-3.5 bg-[var(--bg-sunken)]/70 border-t border-[var(--border-hair)] flex flex-wrap items-center justify-end gap-2 sm:gap-2.5 shrink-0">
             {footer}
           </footer>
         )}
@@ -1529,15 +1529,18 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                 <div className="w-full">{sidebarHeaderExtra}</div>
               )}
 
-              <nav className="flex flex-col gap-4" aria-label="Mobile Grouped Navigation">
+              <nav className="flex flex-col gap-3" aria-label="Mobile Grouped Navigation">
                 {navGroups.map((grp) => {
                   const groupItems = navItems.filter(
                     (item) => (item.group ?? 'operations') === grp.id
                   );
                   if (groupItems.length === 0) return null;
                   return (
-                    <div key={grp.id} className="flex flex-col gap-0.5">
-                      <div className="px-2.5 pb-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--sidebar-text-muted)]">
+                    <div
+                      key={grp.id}
+                      className="flex flex-col gap-0.5 pt-3 border-t border-[var(--sidebar-border)]/70 first:pt-0 first:border-t-0"
+                    >
+                      <div className="px-3 pb-1 text-[11px] font-semibold tracking-[0.03em] text-[var(--sidebar-text-muted)]">
                         {grp.title}
                       </div>
                       {groupItems.map((item) => {
@@ -1557,12 +1560,20 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                                 : 'text-[var(--sidebar-text-muted)] font-medium hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)]'
                             }`}
                           >
-                            <span className="flex items-center gap-2.5 truncate">
-                              <span className="shrink-0">{item.icon}</span>
+                            <span className="flex items-center gap-2.5 min-w-0">
+                              <span className={`shrink-0 ${active ? 'text-[var(--brand)]' : 'opacity-75'}`}>
+                                {item.icon}
+                              </span>
                               <span className="truncate">{labelText}</span>
                             </span>
                             {item.badge && (
-                              <span className="text-[11px] tabular-nums text-[var(--sidebar-text-muted)] whitespace-nowrap shrink-0">
+                              <span
+                                className={`min-w-[22px] h-5 px-1.5 rounded-[var(--radius-pill)] inline-flex items-center justify-center text-[11px] font-semibold tabular-nums leading-none shrink-0 ${
+                                  active
+                                    ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
+                                    : 'bg-[var(--sidebar-surface)] text-[var(--sidebar-text-muted)] border border-[var(--border-hair)]'
+                                }`}
+                              >
                                 {item.badge}
                               </span>
                             )}
@@ -1649,16 +1660,19 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
             <div className="w-full">{sidebarHeaderExtra}</div>
           )}
 
-          <nav className="flex flex-col gap-4 w-full" aria-label="Workspace Navigation">
+          <nav className="flex flex-col gap-3 w-full" aria-label="Workspace Navigation">
             {navGroups.map((grp) => {
               const groupItems = navItems.filter(
                 (item) => (item.group ?? 'operations') === grp.id
               );
               if (groupItems.length === 0) return null;
               return (
-                <div key={grp.id} className="flex flex-col gap-0.5">
+                <div
+                  key={grp.id}
+                  className="flex flex-col gap-0.5 pt-3 border-t border-[var(--sidebar-border)]/70 first:pt-0 first:border-t-0"
+                >
                   {!sidebarCollapsed && (
-                    <div className="px-3 pb-1 text-[10px] font-semibold uppercase tracking-[0.07em] text-[var(--sidebar-text-muted)]">
+                    <div className="px-3 pb-1 text-[11px] font-semibold tracking-[0.03em] text-[var(--sidebar-text-muted)]">
                       {grp.title}
                     </div>
                   )}
@@ -1683,11 +1697,11 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                         }`}
                       >
                         <span
-                          className={`flex items-center ${
-                            sidebarCollapsed ? 'justify-center' : 'gap-2.5 truncate'
+                          className={`flex items-center min-w-0 ${
+                            sidebarCollapsed ? 'justify-center' : 'gap-2.5'
                           }`}
                         >
-                          <span className={`shrink-0 ${active ? 'text-[var(--brand)]' : 'opacity-80'}`}>
+                          <span className={`shrink-0 ${active ? 'text-[var(--brand)]' : 'opacity-75'}`}>
                             {item.icon}
                           </span>
                           {!sidebarCollapsed && (
@@ -1696,10 +1710,10 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                         </span>
                         {!sidebarCollapsed && item.badge && (
                           <span
-                            className={`text-[11px] tabular-nums whitespace-nowrap shrink-0 ${
+                            className={`min-w-[22px] h-5 px-1.5 rounded-[var(--radius-pill)] inline-flex items-center justify-center text-[11px] font-semibold tabular-nums leading-none shrink-0 ${
                               active
-                                ? 'text-[var(--brand)] font-semibold'
-                                : 'text-[var(--sidebar-text-muted)]'
+                                ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
+                                : 'bg-[var(--sidebar-surface)] text-[var(--sidebar-text-muted)] border border-[var(--border-hair)]'
                             }`}
                           >
                             {item.badge}
