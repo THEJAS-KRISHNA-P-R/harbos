@@ -58,12 +58,16 @@ import {
 import {
   classifyReplayErrorStatus,
   enqueueOfflineAction,
-  persistOfflineQueue,
   readOfflineQueue,
   replayOfflineQueue,
   type QueuedOfflineAction,
   type SubmitWeighingPayload,
 } from '@web/lib/offline-queue.ts';
+import {
+  createPersistentOfflineQueueAdapter,
+  mergeOfflineActionLists,
+  type OfflineQueuePersistenceAdapter,
+} from '@web/lib/offline-queue-idb.ts';
 import {
   clearStoredSession,
   extractWorkspaceFromPathname,
@@ -258,7 +262,7 @@ export const App: React.FC = () => {
   const [commandPaletteInitialScope, setCommandPaletteInitialScope] =
     useState<CommandPaletteFilterScope>('all');
 
-  // Real-time browser network status monitoring + persistent offline action queue
+  // Real-time browser network status monitoring + IndexedDB-backed offline action queue
   const [isOnline, setIsOnline] = useState<boolean>(() =>
     typeof navigator !== 'undefined' ? navigator.onLine : true
   );
@@ -267,6 +271,7 @@ export const App: React.FC = () => {
   const [queue, setQueue] = useState<ReadonlyArray<QueuedOfflineAction>>(() =>
     readOfflineQueue(getBrowserLocalStorage())
   );
+  const [queueHydrated, setQueueHydrated] = useState(false);
   const [replayingQueue, setReplayingQueue] = useState(false);
   const [queueSyncFeedback, setQueueSyncFeedback] = useState<{
     tone: 'ok' | 'warn' | 'danger' | 'info';
@@ -283,12 +288,48 @@ export const App: React.FC = () => {
   tokenRef.current = token;
   const queueRef = useRef<ReadonlyArray<QueuedOfflineAction>>(queue);
   queueRef.current = queue;
+  const offlineQueueAdapterRef = useRef<OfflineQueuePersistenceAdapter | null>(null);
+  const getOfflineQueueAdapter = useCallback((): OfflineQueuePersistenceAdapter => {
+    if (!offlineQueueAdapterRef.current) {
+      offlineQueueAdapterRef.current = createPersistentOfflineQueueAdapter({
+        legacyStorage: getBrowserLocalStorage(),
+      });
+    }
+    return offlineQueueAdapterRef.current;
+  }, []);
   const replayingRef = useRef(false);
   const wasOfflineRef = useRef<boolean>(!isOnline);
 
+  // Hydrate offline queue from IndexedDB on mount (migrating any legacy localStorage items)
   useEffect(() => {
-    persistOfflineQueue(getBrowserLocalStorage(), queue);
-  }, [queue]);
+    let active = true;
+    const adapter = getOfflineQueueAdapter();
+    void adapter
+      .loadAndMigrate()
+      .then(({ actions }) => {
+        if (!active) return;
+        setQueue((prev) => {
+          const merged = mergeOfflineActionLists(actions, prev);
+          queueRef.current = merged;
+          // If any action was enqueued while IndexedDB was still opening, persist the merged set
+          if (merged.length > actions.length) {
+            void adapter.replaceAll(merged);
+          }
+          return merged;
+        });
+      })
+      .finally(() => {
+        if (active) {
+          setQueueHydrated(true);
+        }
+      });
+
+    return () => {
+      active = false;
+      adapter.close();
+      offlineQueueAdapterRef.current = null;
+    };
+  }, [getOfflineQueueAdapter]);
 
   useEffect(() => {
     return () => {
@@ -314,13 +355,20 @@ export const App: React.FC = () => {
     }
   }, []);
 
-  const enqueueAction = useCallback((action: QueuedOfflineAction): void => {
-    setQueue((prev) => {
-      const next = enqueueOfflineAction(prev, action);
-      persistOfflineQueue(getBrowserLocalStorage(), next);
-      return next;
-    });
-  }, []);
+  const enqueueAction = useCallback(
+    (action: QueuedOfflineAction): void => {
+      const adapter = getOfflineQueueAdapter();
+      setQueue((prev) => {
+        const next = enqueueOfflineAction(prev, action);
+        if (next !== prev) {
+          queueRef.current = next;
+          void adapter.putAction(action);
+        }
+        return next;
+      });
+    },
+    [getOfflineQueueAdapter]
+  );
 
   const replayPendingQueue = useCallback(
     async (activeToken: string, targetTenantId: string): Promise<void> => {
@@ -358,8 +406,19 @@ export const App: React.FC = () => {
           },
         });
 
-        setQueue(summary.remainingQueue);
-        persistOfflineQueue(getBrowserLocalStorage(), summary.remainingQueue);
+        const resolvedIds = [
+          ...summary.replayedActions.map((a) => a.id),
+          ...summary.droppedActions.map((d) => d.action.id),
+        ];
+        if (resolvedIds.length > 0) {
+          const resolvedSet = new Set(resolvedIds);
+          setQueue((prev) => {
+            const next = prev.filter((item) => !resolvedSet.has(item.id));
+            queueRef.current = next;
+            return next;
+          });
+          await getOfflineQueueAdapter().deleteByIds(resolvedIds);
+        }
 
         if (summary.replayedActions.length > 0 || summary.droppedActions.length > 0) {
           try {
@@ -414,7 +473,7 @@ export const App: React.FC = () => {
         setReplayingQueue(false);
       }
     },
-    [loadBootstrap]
+    [loadBootstrap, getOfflineQueueAdapter]
   );
 
   useEffect(() => {
@@ -465,13 +524,13 @@ export const App: React.FC = () => {
       wasOfflineRef.current = true;
       return;
     }
-    if (wasOfflineRef.current && token && activeTenantId) {
+    if (queueHydrated && wasOfflineRef.current && token && activeTenantId) {
       wasOfflineRef.current = false;
       if (queueRef.current.some((item) => item.tenantId === activeTenantId)) {
         void replayPendingQueue(token, activeTenantId);
       }
     }
-  }, [isOnline, token, activeTenantId, replayPendingQueue]);
+  }, [isOnline, queueHydrated, token, activeTenantId, replayPendingQueue]);
 
   const loadOperatorProfile = useCallback(async (jwt: string): Promise<void> => {
     setProfileLoading(true);

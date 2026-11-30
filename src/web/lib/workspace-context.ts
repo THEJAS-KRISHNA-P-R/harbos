@@ -83,7 +83,7 @@ export function resolveNetworkStatusPresentation(input: {
                 : 'Connection lost — changes queued for sync',
             message:
               queuedCount > 0
-                ? `You are currently offline with ${queuedCount} saved ${actionNoun} in local storage. They will replay automatically once connection returns.`
+                ? `You are currently offline with ${queuedCount} saved ${actionNoun} in IndexedDB. They will replay automatically once connection returns.`
                 : 'You are currently offline. New dockside actions are queued locally and will synchronize automatically once connection returns.',
           },
     };

@@ -241,7 +241,7 @@ export const HarbourWorkspace: React.FC<{
       setFeedback({
         tone: 'warn',
         title: `Approval queued offline: ${reversalId}`,
-        msg: 'Dual-key ledger approval is saved in local storage and will replay automatically once connection returns.',
+        msg: 'Dual-key ledger approval is saved in IndexedDB and will replay automatically once connection returns.',
       });
       return;
     }
