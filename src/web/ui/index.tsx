@@ -1419,6 +1419,29 @@ export interface NavItem {
   group?: 'operations' | 'clearing' | 'governance' | undefined;
 }
 
+export interface SidebarBadgeProps {
+  label: string;
+  active?: boolean | undefined;
+}
+
+export const SidebarBadge: React.FC<SidebarBadgeProps> = ({
+  label,
+  active = false,
+}) => {
+  return (
+    <span
+      data-testid="sidebar-workspace-badge"
+      className={`min-w-[18px] h-[18px] px-1.5 rounded-[var(--radius-pill)] inline-flex items-center justify-center text-[10px] font-semibold tabular-nums leading-none tracking-tight shrink-0 transition-colors ${
+        active
+          ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
+          : 'bg-[var(--sidebar-surface)] text-[var(--sidebar-text-muted)] border border-[var(--border-hair)]'
+      }`}
+    >
+      {label}
+    </span>
+  );
+};
+
 export interface OperatorCardSummary {
   initials: string;
   fullName: string;
@@ -1567,15 +1590,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                               <span className="truncate">{labelText}</span>
                             </span>
                             {item.badge && (
-                              <span
-                                className={`min-w-[22px] h-5 px-1.5 rounded-[var(--radius-pill)] inline-flex items-center justify-center text-[11px] font-semibold tabular-nums leading-none shrink-0 ${
-                                  active
-                                    ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
-                                    : 'bg-[var(--sidebar-surface)] text-[var(--sidebar-text-muted)] border border-[var(--border-hair)]'
-                                }`}
-                              >
-                                {item.badge}
-                              </span>
+                              <SidebarBadge label={item.badge} active={active} />
                             )}
                           </button>
                         );
@@ -1709,15 +1724,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                           )}
                         </span>
                         {!sidebarCollapsed && item.badge && (
-                          <span
-                            className={`min-w-[22px] h-5 px-1.5 rounded-[var(--radius-pill)] inline-flex items-center justify-center text-[11px] font-semibold tabular-nums leading-none shrink-0 ${
-                              active
-                                ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
-                                : 'bg-[var(--sidebar-surface)] text-[var(--sidebar-text-muted)] border border-[var(--border-hair)]'
-                            }`}
-                          >
-                            {item.badge}
-                          </span>
+                          <SidebarBadge label={item.badge} active={active} />
                         )}
                       </button>
                     );

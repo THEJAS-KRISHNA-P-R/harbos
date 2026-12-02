@@ -1,4 +1,5 @@
 import { route } from '@server/platform/http-route.ts';
+import { publishHarbourRealtimeEvent } from '@server/modules/realtime/index.ts';
 import { ALL_ROLES } from '@shared/contracts/rbac.ts';
 import type { InspectionGrade } from '@shared/ids.ts';
 import {
@@ -65,6 +66,13 @@ export function createLotsRoutes(runCatchAssist?: CatchAssistFn) {
       audit: 'LOT_WEIGHED_AND_TAGGED',
       handler: async (ctx) => {
         const created = await createAndTagLot(ctx.db, ctx.auth!, ctx.body);
+        publishHarbourRealtimeEvent({
+          tenantId: ctx.auth!.tenantId,
+          type: 'LOT_WEIGHED',
+          targetId: created.lotId,
+          actorName: ctx.auth!.fullName,
+          summary: `New lot ${created.lotCode} weighed (${created.totalBoxes} boxes)`,
+        });
         return {
           status: 201,
           body: created,
@@ -85,12 +93,20 @@ export function createLotsRoutes(runCatchAssist?: CatchAssistFn) {
       handler: async (ctx) => {
         const grade = (ctx.body.grade ??
           ctx.body.inspectionGrade)! as InspectionGrade;
-        return inspectLotQuality(ctx.db, ctx.auth!, ctx.params.lotId, {
+        const result = await inspectLotQuality(ctx.db, ctx.auth!, ctx.params.lotId, {
           grade,
           coreTempC: ctx.body.coreTempC,
           notes: ctx.body.notes,
           overrideReason: ctx.body.overrideReason,
         });
+        publishHarbourRealtimeEvent({
+          tenantId: ctx.auth!.tenantId,
+          type: 'LOT_INSPECTED',
+          targetId: ctx.params.lotId,
+          actorName: ctx.auth!.fullName,
+          summary: `Quality inspection recorded (${grade}) for lot ${ctx.params.lotId}`,
+        });
+        return result;
       },
     }),
 

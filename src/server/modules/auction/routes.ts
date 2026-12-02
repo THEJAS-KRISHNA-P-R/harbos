@@ -1,4 +1,5 @@
 import { route } from '@server/platform/http-route.ts';
+import { publishHarbourRealtimeEvent } from '@server/modules/realtime/index.ts';
 import { ALL_ROLES } from '@shared/contracts/rbac.ts';
 import type { AuctionMode } from '@shared/ids.ts';
 import {
@@ -55,6 +56,16 @@ export const auctionRoutes = [
           auctionMode: ctx.body.auctionMode as AuctionMode,
         }
       );
+      if (out.status === 201) {
+        const soldBoxes = ctx.body.boxesAllocated ?? ctx.body.boxesRequested ?? 1;
+        publishHarbourRealtimeEvent({
+          tenantId: ctx.auth!.tenantId,
+          type: 'LOT_ALLOCATED',
+          targetId: ctx.params.lotId,
+          actorName: ctx.auth!.fullName,
+          summary: `Sale allocated on lot ${ctx.params.lotId} (${soldBoxes} boxes)`,
+        });
+      }
       return {
         status: out.status,
         body: out.body,

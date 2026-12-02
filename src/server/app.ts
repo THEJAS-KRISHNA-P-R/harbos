@@ -25,6 +25,7 @@ import { notificationsRoutes } from '@server/modules/notifications/index.ts';
 import { payoutsRoutes } from '@server/modules/payouts/index.ts';
 import { platformRoutes } from '@server/modules/platform/index.ts';
 import { reportsRoutes } from '@server/modules/reports/index.ts';
+import { mountRealtimeStreamRoute } from '@server/modules/realtime/index.ts';
 import { syncRoutes } from '@server/modules/sync/index.ts';
 import { tenancyRoutes } from '@server/modules/tenancy/index.ts';
 
@@ -118,6 +119,8 @@ export function createApiApp(db: DbPort, runCatchAssist?: CatchAssistFn, platfor
     [...platformRoutes, ...identityRoutes, ...tenancyRoutes, ...masterdataRoutes, ...createLotsRoutes(runCatchAssist), ...auctionRoutes, ...payoutsRoutes, ...ledgerRoutes, ...syncRoutes, ...notificationsRoutes, ...reportsRoutes],
     { db, platformDb, readDb }
   );
+
+  mountRealtimeStreamRoute(app, db);
 
   app.use('/api/*', (_req: Request, res: Response) => {
     res.status(404).json({ error: { code: 'NOT_FOUND', message: 'API route not found' } });

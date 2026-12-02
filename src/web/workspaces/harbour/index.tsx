@@ -52,8 +52,13 @@ import { AdminSessionHistoryCard } from '@web/app/components/AdminSessionHistory
 import { buildHarbourExecutiveSummary } from '@web/lib/management-overview.ts';
 import type { FloorEnforcement } from '@shared/ids.ts';
 import { useI18n } from '@web/i18n/index.tsx';
+import {
+  generateBankPayoutFile,
+  type BankPayoutFormat,
+} from '@web/lib/bank-payout-export.ts';
 import { MasterdataCsvPanel } from './MasterdataCsvPanel.tsx';
 import { ReportsShadowPanel } from './ReportsShadowPanel.tsx';
+import { HarbourCollectionsCard } from './HarbourCollectionsCard.tsx';
 
 const getBatchRowId = (r: PayoutBatchRow): string => r.batch_id;
 const getReversalRowId = (r: ReversalRow): string => r.reversal_id;
@@ -91,6 +96,10 @@ export const HarbourWorkspace: React.FC<{
   );
   const [auditSearchQuery, setAuditSearchQuery] = useState('');
   const [auditRoleFilter, setAuditRoleFilter] = useState('ALL');
+  const [bankExportFormat, setBankExportFormat] = useState<BankPayoutFormat>('FEDERAL_BANK');
+  const [reversalJournalId, setReversalJournalId] = useState('');
+  const [reversalReason, setReversalReason] = useState('');
+  const [showRequestReversal, setShowRequestReversal] = useState(false);
   const [feedback, setFeedback] = useState<{
     tone: 'ok' | 'warn' | 'danger' | 'info';
     title: string;
@@ -274,6 +283,84 @@ export const HarbourWorkspace: React.FC<{
     } finally {
       setMutating(false);
     }
+  };
+
+  const handleRequestReversal = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    const targetJournal =
+      reversalJournalId.trim() || data.allocations[0]?.journal_id || '';
+    if (!targetJournal) {
+      setFeedback({
+        tone: 'warn',
+        title: 'Select a journal to reverse',
+        msg: 'Choose an existing sale or settlement journal ID before submitting.',
+      });
+      return;
+    }
+    if (reversalReason.trim().length < 6) {
+      setFeedback({
+        tone: 'warn',
+        title: 'Audit reason required',
+        msg: 'Enter a clear statutory reason (at least 6 characters) explaining the adjustment.',
+      });
+      return;
+    }
+    setMutating(true);
+    try {
+      const res = await apiRequest<{ reversalId: string }>('/api/v1/ledger/reversals', {
+        method: 'POST',
+        token,
+        body: {
+          action: 'REQUEST',
+          originalJournalId: targetJournal,
+          reasonNote: reversalReason.trim(),
+        },
+      });
+      setReversalReason('');
+      setShowRequestReversal(false);
+      setFeedback({
+        tone: 'ok',
+        title: `Reversal Requested (${res.reversalId})`,
+        msg: `Pending 2nd-key supervisor approval for journal ${targetJournal}.`,
+      });
+      await onRefresh();
+    } catch (err) {
+      setFeedback({
+        tone: 'danger',
+        title: 'Reversal Request Failed',
+        msg: err instanceof Error ? err.message : 'Unable to submit reversal request.',
+      });
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const handleDownloadBankPayoutCsv = (batch: PayoutBatchRow): void => {
+    const fishermanPayableItems = data.accounts
+      .filter((a) => a.kind === 'FISHERMAN_PAYABLE' && BigInt(a.balance_paise) > 0n)
+      .map((a) => {
+        const fisher = data.fishermen.find((f) => f.payable_account_id === a.account_id);
+        return {
+          beneficiaryId: fisher?.fisherman_id ?? a.code,
+          beneficiaryName: fisher?.full_name ?? a.name_en,
+          phoneE164: fisher?.phone_e164,
+          amountPaise: a.balance_paise,
+        };
+      });
+
+    const exported = generateBankPayoutFile(bankExportFormat, {
+      batchCode: batch.batch_code,
+      harbourName: data.tenant?.name_en ?? 'Munambam HMS',
+      totalAmountPaise: batch.total_amount_paise,
+      createdAtIso: batch.created_at,
+      items: fishermanPayableItems,
+    });
+    downloadTextFile(exported.filename, exported.content);
+    setFeedback({
+      tone: 'ok',
+      title: `Bank Upload File Downloaded`,
+      msg: `Saved ${exported.filename} (${exported.rowCount} payout ${exported.rowCount === 1 ? 'row' : 'rows'}) ready for nodal bank upload.`,
+    });
   };
 
   const handleBulkApproveBatches = async (): Promise<void> => {
@@ -523,20 +610,32 @@ export const HarbourWorkspace: React.FC<{
       key: 'action',
       header: t('harbour.bankUtrAction'),
       align: 'right',
-      render: (r) =>
-        r.status === 'GENERATED_CSV' ? (
+      render: (r) => (
+        <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
           <Button
-            variant="primary"
+            variant="outline"
             size="sm"
-            onClick={() => handleReconcileBatch(r.batch_id)}
+            data-testid={`bank-file-export-${r.batch_id}`}
+            icon={<FileDown className="w-3.5 h-3.5" />}
+            onClick={() => handleDownloadBankPayoutCsv(r)}
           >
-            {t('harbour.reconcileUtr')}
+            Bank CSV
           </Button>
-        ) : (
-          <span className="text-xs font-mono-code text-[var(--text-secondary)]">
-            {t('harbour.verifiedUtr')}: {r.bank_utr}
-          </span>
-        ),
+          {r.status === 'GENERATED_CSV' ? (
+            <Button
+              variant="primary"
+              size="sm"
+              onClick={() => handleReconcileBatch(r.batch_id)}
+            >
+              {t('harbour.reconcileUtr')}
+            </Button>
+          ) : (
+            <span className="text-xs font-mono-code text-[var(--text-secondary)]">
+              {t('harbour.verifiedUtr')}: {r.bank_utr}
+            </span>
+          )}
+        </div>
+      ),
     },
   ];
 
@@ -1037,6 +1136,8 @@ export const HarbourWorkspace: React.FC<{
                 />
               </Card>
 
+              <HarbourCollectionsCard data={data} token={token} onRefresh={onRefresh} />
+
               <Card
                 title={t('harbour.floorScheduleTitle')}
                 subtitle="Statutory minimum reserve prices per species active on the auction floor"
@@ -1229,9 +1330,11 @@ export const HarbourWorkspace: React.FC<{
 
       {activeTab === 'accounting' && (
         <div className="flex flex-col gap-5">
+            <HarbourCollectionsCard data={data} token={token} onRefresh={onRefresh} />
+
             <Card
               title={t('harbour.payoutBatchesTitle')}
-              subtitle="Close the harbour day: generate CSV payout batch, apply bank UTR, confirm zero variance"
+              subtitle="Close the harbour day: export corporate bank upload file, apply bank UTR, confirm zero variance"
               actions={
                 batchSelection.archivedInDatasetCount > 0 ? (
                   <Button
@@ -1258,18 +1361,23 @@ export const HarbourWorkspace: React.FC<{
               }
             >
               <div className="flex flex-col gap-4">
-                <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] flex flex-col sm:flex-row sm:items-end justify-between gap-3">
-                  <div className="flex-1 min-w-0">
-                    <Input
-                      label={t('harbour.bankUtrReference')}
-                      mono
-                      value={utrInput}
-                      onChange={(e) => setUtrInput(e.target.value)}
-                    />
-                  </div>
-                  <div className="text-xs text-[var(--text-muted)] pb-1 shrink-0">
-                    Applied when clicking <strong className="text-[var(--text-primary)]">Reconcile UTR</strong>
-                  </div>
+                <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
+                  <Input
+                    label={t('harbour.bankUtrReference')}
+                    mono
+                    value={utrInput}
+                    onChange={(e) => setUtrInput(e.target.value)}
+                  />
+                  <Select
+                    label="Bank Upload CSV Format"
+                    value={bankExportFormat}
+                    onChange={(e) => setBankExportFormat(e.target.value as BankPayoutFormat)}
+                    options={[
+                      { value: 'FEDERAL_BANK', label: 'Federal Bank Corporate NEFT (.csv)' },
+                      { value: 'SBI_CINB', label: 'SBI Corporate CINB IMPS (.csv)' },
+                      { value: 'RAZORPAYX', label: 'RazorpayX Bulk Payouts (.csv)' },
+                    ]}
+                  />
                 </div>
                 <DataTable
                   caption="Payout Batches and UTR Reconciliation"
@@ -1295,47 +1403,104 @@ export const HarbourWorkspace: React.FC<{
               title={t('harbour.dualKeyReversalsTitle')}
               subtitle={t('harbour.dualKeyReversalsSub')}
               actions={
-                reversalSelection.archivedInDatasetCount > 0 ? (
+                <div className="flex flex-wrap items-center gap-2">
                   <Button
-                    variant="outline"
+                    variant={showRequestReversal ? 'secondary' : 'outline'}
                     size="sm"
-                    data-testid="restore-archived-reversals-btn"
-                    icon={<ArchiveRestore className="w-3.5 h-3.5" />}
-                    onClick={() => {
-                      const restored = reversalSelection.restoreArchived();
-                      if (restored > 0) {
-                        setFeedback({
-                          tone: 'info',
-                          title: `Restored ${restored} archived ${
-                            restored === 1 ? 'reversal' : 'reversals'
-                          }`,
-                          msg: 'Archived dual-key reversals are visible again.',
-                        });
-                      }
-                    }}
+                    data-testid="toggle-request-reversal-btn"
+                    icon={<RotateCcw className="w-3.5 h-3.5" />}
+                    onClick={() => setShowRequestReversal((prev) => !prev)}
                   >
-                    Restore {reversalSelection.archivedInDatasetCount} archived
+                    {showRequestReversal ? 'Cancel Request' : 'Request Reversal'}
                   </Button>
-                ) : undefined
+                  {reversalSelection.archivedInDatasetCount > 0 && (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      data-testid="restore-archived-reversals-btn"
+                      icon={<ArchiveRestore className="w-3.5 h-3.5" />}
+                      onClick={() => {
+                        const restored = reversalSelection.restoreArchived();
+                        if (restored > 0) {
+                          setFeedback({
+                            tone: 'info',
+                            title: `Restored ${restored} archived ${
+                              restored === 1 ? 'reversal' : 'reversals'
+                            }`,
+                            msg: 'Archived dual-key reversals are visible again.',
+                          });
+                        }
+                      }}
+                    >
+                      Restore {reversalSelection.archivedInDatasetCount} archived
+                    </Button>
+                  )}
+                </div>
               }
             >
-              <DataTable
-                caption="Dual-Key Reversal Queue"
-                columns={reversalColumns}
-                rows={reversalSelection.visibleRows}
-                loading={isFetchingRows}
-                getRowKey={getReversalRowId}
-                selectedRowKeys={reversalSelection.selectedIds}
-                onToggleRowSelection={(id) => {
-                  batchSelection.clearSelection();
-                  reversalSelection.toggleRow(id);
-                }}
-                onToggleSelectAll={(ids) => {
-                  batchSelection.clearSelection();
-                  reversalSelection.toggleSelectAll(ids);
-                }}
-                selectionAriaLabel="Select reversal"
-              />
+              <div className="flex flex-col gap-4">
+                {showRequestReversal && (
+                  <form
+                    onSubmit={handleRequestReversal}
+                    data-testid="request-reversal-form"
+                    className="p-3.5 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+                  >
+                    <div className="md:col-span-4">
+                      <Select
+                        label="Original Journal to Reverse"
+                        value={reversalJournalId || data.allocations[0]?.journal_id || ''}
+                        onChange={(e) => setReversalJournalId(e.target.value)}
+                        options={
+                          data.allocations.length > 0
+                            ? data.allocations.map((a) => ({
+                                value: a.journal_id,
+                                label: `${a.journal_id} · ${formatInrFromPaise(a.hammer_paise)}`,
+                              }))
+                            : [{ value: '', label: 'No posted sale journals available' }]
+                        }
+                      />
+                    </div>
+                    <div className="md:col-span-5">
+                      <Input
+                        label="Mandatory Audit Reason (Dispute / Correction)"
+                        value={reversalReason}
+                        onChange={(e) => setReversalReason(e.target.value)}
+                        placeholder="e.g. Weight dispute confirmed after ice drain"
+                      />
+                    </div>
+                    <div className="md:col-span-3">
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        loading={mutating}
+                        data-testid="submit-request-reversal-btn"
+                        className="w-full"
+                      >
+                        Submit Key 1 Request
+                      </Button>
+                    </div>
+                  </form>
+                )}
+
+                <DataTable
+                  caption="Dual-Key Reversal Queue"
+                  columns={reversalColumns}
+                  rows={reversalSelection.visibleRows}
+                  loading={isFetchingRows}
+                  getRowKey={getReversalRowId}
+                  selectedRowKeys={reversalSelection.selectedIds}
+                  onToggleRowSelection={(id) => {
+                    batchSelection.clearSelection();
+                    reversalSelection.toggleRow(id);
+                  }}
+                  onToggleSelectAll={(ids) => {
+                    batchSelection.clearSelection();
+                    reversalSelection.toggleSelectAll(ids);
+                  }}
+                  selectionAriaLabel="Select reversal"
+                />
+              </div>
             </Card>
           <Card
             title={t('harbour.ledgerAccountsTitle')}

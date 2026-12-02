@@ -143,6 +143,7 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
 
   // Workspace Bootstrap & Keyset Paged Read Endpoints (Phase 2.2)
   { method: 'GET', pattern: '/api/v1/bootstrap', roles: ALL_ROLES },
+  { method: 'GET', pattern: '/api/v1/events/stream', roles: ALL_ROLES },
   { method: 'GET', pattern: '/api/v1/lots', roles: ALL_ROLES },
   { method: 'GET', pattern: '/api/v1/allocations', roles: ALL_ROLES },
   {

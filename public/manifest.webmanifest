@@ -1,0 +1,33 @@
+{
+  "id": "/",
+  "name": "HarbourOS — Fisheries Auction & Clearing",
+  "short_name": "HarbourOS",
+  "description": "Offline-first dockside weighing, live auction pit pad, buyer escrow clearing, and double-entry harbour accounting.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "any",
+  "theme_color": "#1F3866",
+  "background_color": "#F6F6F3",
+  "categories": ["business", "finance", "productivity"],
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}

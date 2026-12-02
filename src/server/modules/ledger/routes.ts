@@ -1,5 +1,6 @@
 import { withPlatform } from '@server/ports/db.ts';
 import { route } from '@server/platform/http-route.ts';
+import { publishHarbourRealtimeEvent } from '@server/modules/realtime/index.ts';
 import {
   AuditImportsQuerySchema,
   ListJournalsQuerySchema,
@@ -82,6 +83,16 @@ export const ledgerRoutes = [
         originalJournalId: ctx.body.originalJournalId,
         reasonNote: ctx.body.reasonNote,
         reversalId: ctx.body.reversalId,
+      });
+      publishHarbourRealtimeEvent({
+        tenantId: ctx.auth!.tenantId,
+        type: 'REVERSAL_UPDATED',
+        targetId: ctx.body.reversalId ?? ctx.body.originalJournalId,
+        actorName: ctx.auth!.fullName,
+        summary:
+          ctx.body.action === 'APPROVE'
+            ? `Dual-key reversal ${ctx.body.reversalId ?? ''} approved`
+            : `Reversal requested for journal ${ctx.body.originalJournalId ?? ''}`,
       });
       return {
         status: out.status,

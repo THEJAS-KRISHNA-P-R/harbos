@@ -3,7 +3,9 @@ import {
   Building2,
   CheckCircle2,
   BookOpen,
+  Languages,
   Plus,
+  Radio,
   Search,
   Wifi,
   WifiOff,
@@ -90,6 +92,11 @@ import { CommandPaletteModal } from '@web/app/components/CommandPaletteModal.tsx
 import { TenantOnboardingWizard } from '@web/app/components/TenantOnboardingWizard.tsx';
 import { WorkspaceBreadcrumbs } from '@web/app/components/WorkspaceBreadcrumbs.tsx';
 import { WorkspaceExportMenu } from '@web/app/components/WorkspaceExportMenu.tsx';
+import { PWAInstallButton } from '@web/app/components/PWAInstallButton.tsx';
+import {
+  useHarbourRealtime,
+  type RealtimeHarbourEvent,
+} from '@web/lib/useHarbourRealtime.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 
 const WeighingWorkspace = React.lazy(async () => {
@@ -208,7 +215,8 @@ const GOLDEN_VECTOR_ROWS: ReadonlyArray<GoldenVectorRow> = [
 ];
 
 export const App: React.FC = () => {
-  const { locale: lang, t } = useI18n();
+  const { locale, setLocale, t } = useI18n();
+  const lang = locale;
   const [token, setToken] = useState<string | null>(null);
   const [user, setUser] = useState<SessionUser | null>(null);
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
@@ -531,6 +539,47 @@ export const App: React.FC = () => {
       }
     }
   }, [isOnline, queueHydrated, token, activeTenantId, replayPendingQueue]);
+
+  // Live multi-device SSE synchronization across weighing, QC, pit pads, and harbour office
+  const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const [liveSyncNotice, setLiveSyncNotice] = useState<RealtimeHarbourEvent | null>(null);
+  const handleRealtimeEvent = useCallback(
+    (ev: RealtimeHarbourEvent) => {
+      setLiveSyncNotice(ev);
+      if (realtimeRefreshTimerRef.current) {
+        clearTimeout(realtimeRefreshTimerRef.current);
+      }
+      realtimeRefreshTimerRef.current = setTimeout(() => {
+        realtimeRefreshTimerRef.current = null;
+        if (tokenRef.current) {
+          void loadBootstrap(tokenRef.current).catch(() => {
+            setBootstrapRefreshing(false);
+          });
+        }
+      }, 350);
+    },
+    [loadBootstrap]
+  );
+
+  useEffect(() => {
+    return () => {
+      if (realtimeRefreshTimerRef.current) {
+        clearTimeout(realtimeRefreshTimerRef.current);
+      }
+    };
+  }, []);
+
+  const { connected: realtimeConnected } = useHarbourRealtime({
+    token,
+    enabled: Boolean(token && isOnline && screenMode === 'workspace'),
+    onEvent: handleRealtimeEvent,
+  });
+
+  useEffect(() => {
+    if (!liveSyncNotice) return;
+    const timer = setTimeout(() => setLiveSyncNotice(null), 4500);
+    return () => clearTimeout(timer);
+  }, [liveSyncNotice]);
 
   const loadOperatorProfile = useCallback(async (jwt: string): Promise<void> => {
     setProfileLoading(true);
@@ -1251,15 +1300,45 @@ export const App: React.FC = () => {
         <span
           role="status"
           data-testid="header-network-status"
-          data-network-status="online"
-          aria-label={networkStatus.ariaLabel}
-          title={networkStatus.ariaLabel}
+          data-network-status={realtimeConnected ? 'live-sync' : 'online'}
+          aria-label={realtimeConnected ? `${networkStatus.ariaLabel} · Live multi-device sync active` : networkStatus.ariaLabel}
+          title={realtimeConnected ? 'Online · Live multi-device harbour stream connected' : networkStatus.ariaLabel}
           className="h-8 w-8 lg:w-auto lg:px-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hair)] inline-flex items-center justify-center gap-1.5 text-xs font-medium shrink-0"
         >
-          <Wifi className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
-          <span className="hidden lg:inline">{networkStatus.shortLabel}</span>
+          {realtimeConnected ? (
+            <Radio className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
+          ) : (
+            <Wifi className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
+          )}
+          <span className="hidden lg:inline">{realtimeConnected ? 'Live' : networkStatus.shortLabel}</span>
         </span>
       )}
+
+      <button
+        type="button"
+        data-testid="header-locale-toggle"
+        onClick={() => {
+          const nextLocale = locale === 'en' ? 'ml' : 'en';
+          setLocale(nextLocale);
+          if (token) {
+            void apiRequest('/api/v1/auth/locale', {
+              method: 'POST',
+              token,
+              body: { locale: nextLocale },
+            }).catch((err) => {
+              void err;
+            });
+          }
+        }}
+        aria-label={locale === 'en' ? 'Switch interface language to Malayalam' : 'Switch interface language to English'}
+        title={locale === 'en' ? 'Switch to Malayalam (മലയാളം)' : 'Switch to English'}
+        className="h-8 px-2.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] hover:bg-[var(--bg-tint)] text-[var(--text-primary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+      >
+        <Languages className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
+        <span>{locale === 'en' ? 'മലയാളം' : 'EN'}</span>
+      </button>
+
+      <PWAInstallButton />
 
       <button
         type="button"
@@ -1464,7 +1543,8 @@ export const App: React.FC = () => {
   const hasTopBarToasts = Boolean(
     (networkStatus.toast && !(networkStatus.status === 'reconnected' && queueSyncFeedback)) ||
       queueSyncFeedback ||
-      exportFeedback
+      exportFeedback ||
+      liveSyncNotice
   );
 
   const workspaceTopBar = hasTopBarToasts ? (
@@ -1503,6 +1583,16 @@ export const App: React.FC = () => {
             title={exportFeedback.title}
             message={exportFeedback.message}
             onDismiss={() => setExportFeedback(null)}
+          />
+        </div>
+      )}
+      {liveSyncNotice && (
+        <div data-testid="realtime-sync-toast">
+          <Toast
+            tone="info"
+            title="Live Harbour Update"
+            message={`${liveSyncNotice.summary}${liveSyncNotice.actorName ? ` · ${liveSyncNotice.actorName}` : ''}`}
+            onDismiss={() => setLiveSyncNotice(null)}
           />
         </div>
       )}

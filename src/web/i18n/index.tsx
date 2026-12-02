@@ -43,11 +43,25 @@ export function I18nProvider({
   children: React.ReactNode;
   initialLocale?: Locale;
 }) {
-  const [locale, setLocaleState] = useState<Locale>(initialLocale);
+  const [locale, setLocaleState] = useState<Locale>(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        const stored = window.localStorage.getItem('harbouros_locale');
+        if (stored === 'en' || stored === 'ml') return stored;
+      }
+    } catch (err) {
+      void err;
+    }
+    return initialLocale;
+  });
 
   const setLocale = (loc: Locale) => {
     setLocaleState(loc);
-    localStorage.setItem('harbouros_locale', loc);
+    try {
+      localStorage.setItem('harbouros_locale', loc);
+    } catch (err) {
+      void err;
+    }
   };
 
   useEffect(() => {

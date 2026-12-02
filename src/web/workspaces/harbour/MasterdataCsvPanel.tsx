@@ -3,6 +3,7 @@ import { Upload, CheckCircle2, AlertTriangle, FileSpreadsheet } from 'lucide-rea
 import { Button, Card, Badge, Select, Toast, SkeletonCard, SkeletonList } from '@web/ui/index.tsx';
 import { apiRequest, type BootstrapData } from '@web/lib/api.ts';
 import { useI18n } from '@web/i18n/index.tsx';
+import { ClerkMasterdataForms } from './ClerkMasterdataForms.tsx';
 
 type MasterdataEntityType =
   | 'coop-societies'
@@ -102,6 +103,8 @@ export const MasterdataCsvPanel: React.FC<{
           </div>
         ))}
       </div>
+
+      <ClerkMasterdataForms data={data} token={token} onRefresh={onRefresh} />
 
       <Card
         title={t('actions.importMasterdata')}

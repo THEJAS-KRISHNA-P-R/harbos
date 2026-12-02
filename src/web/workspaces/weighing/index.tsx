@@ -1,5 +1,5 @@
-import React, { useEffect, useState } from 'react';
-import { QrCode, Scale, Printer, RefreshCw, ShieldAlert, ScanLine, ArchiveRestore } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { Bluetooth, Cable, QrCode, Scale, Printer, RefreshCw, ShieldAlert, ScanLine, ArchiveRestore } from 'lucide-react';
 import {
   Button,
   Card,
@@ -30,6 +30,12 @@ import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 import { DocksidePrintSlip } from '@web/shared/DocksidePrintSlip.tsx';
 import { BarcodeScannerModal } from '@web/shared/BarcodeScannerModal.tsx';
+import {
+  connectBluetoothDockScale,
+  connectSerialDockScale,
+  detectScaleHardwareCapabilities,
+  type ScaleReading,
+} from '@web/lib/hardware-scale.ts';
 
 const getWeighingLotRowId = (r: LotRow): string => r.lot_id;
 
@@ -97,6 +103,59 @@ export const WeighingWorkspace: React.FC<{
     qrSignature: string;
     createdAt: string;
   } | null>(null);
+  const [scaleDeviceName, setScaleDeviceName] = useState<string | null>(null);
+  const [lastScaleReading, setLastScaleReading] = useState<ScaleReading | null>(null);
+  const scaleDisconnectRef = useRef<(() => void | Promise<void>) | null>(null);
+  const hardwareCaps = detectScaleHardwareCapabilities();
+
+  useEffect(() => {
+    return () => {
+      void scaleDisconnectRef.current?.();
+      scaleDisconnectRef.current = null;
+    };
+  }, []);
+
+  const handleScaleReading = (reading: ScaleReading): void => {
+    setLastScaleReading(reading);
+    setNetKgInput(String(reading.weightKg));
+    setWeightSource('BLE_SCALE');
+  };
+
+  const handleConnectHardwareScale = async (mode: 'bluetooth' | 'serial'): Promise<void> => {
+    try {
+      await scaleDisconnectRef.current?.();
+      scaleDisconnectRef.current = null;
+      const conn =
+        mode === 'bluetooth'
+          ? await connectBluetoothDockScale(handleScaleReading)
+          : await connectSerialDockScale(handleScaleReading);
+      scaleDisconnectRef.current = conn.disconnect;
+      setScaleDeviceName(conn.deviceName);
+      setWeightSource('BLE_SCALE');
+      setFeedback({
+        tone: 'ok',
+        title: `Scale connected: ${conn.deviceName}`,
+        msg: 'Live digital weight packets will populate Net Weight automatically.',
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'warn',
+        title: mode === 'bluetooth' ? 'Bluetooth Scale Unavailable' : 'Serial Scale Unavailable',
+        msg: err instanceof Error ? err.message : 'Unable to connect to scale hardware.',
+      });
+    }
+  };
+
+  const handleDisconnectScale = async (): Promise<void> => {
+    try {
+      await scaleDisconnectRef.current?.();
+    } catch (err) {
+      void err;
+    }
+    scaleDisconnectRef.current = null;
+    setScaleDeviceName(null);
+    setLastScaleReading(null);
+  };
 
   useEffect(() => {
     if (
@@ -585,6 +644,61 @@ export const WeighingWorkspace: React.FC<{
               />
             </div>
           )}
+
+          <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+            <div className="min-w-0">
+              <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                <Scale className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+                <span>
+                  {scaleDeviceName
+                    ? `Live Scale: ${scaleDeviceName}`
+                    : 'Direct Digital Scale Bridge (Bluetooth GATT / USB RS-232)'}
+                </span>
+              </div>
+              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                {lastScaleReading
+                  ? `Last packet: ${lastScaleReading.weightKg} kg (${lastScaleReading.stable ? 'Stable' : 'Settling…'}) · ${lastScaleReading.rawFrame}`
+                  : hardwareCaps.bluetoothAvailable || hardwareCaps.serialAvailable
+                    ? 'Pair a dockside Bluetooth or USB serial weighing indicator for 0-typing capture.'
+                    : 'Use Chrome/Edge on Android or Desktop for direct scale pairing, or capture weight below.'}
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              {scaleDeviceName ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void handleDisconnectScale()}
+                >
+                  Disconnect Scale
+                </Button>
+              ) : (
+                <>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="connect-ble-scale-btn"
+                    icon={<Bluetooth className="w-3.5 h-3.5" />}
+                    onClick={() => void handleConnectHardwareScale('bluetooth')}
+                  >
+                    Pair BLE Scale
+                  </Button>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    data-testid="connect-serial-scale-btn"
+                    icon={<Cable className="w-3.5 h-3.5" />}
+                    onClick={() => void handleConnectHardwareScale('serial')}
+                  >
+                    USB / RS-232
+                  </Button>
+                </>
+              )}
+            </div>
+          </div>
 
           <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2 sm:gap-3 pt-1 sm:pt-2">
             <Button

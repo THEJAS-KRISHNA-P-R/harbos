@@ -1,6 +1,12 @@
-import React from 'react';
+import React, { useState } from 'react';
+import { Copy, Check, MessageSquare, Printer, Download } from 'lucide-react';
 import { QrCodeSvg } from './QrCodeSvg.tsx';
 import { useI18n } from '@web/i18n/index.tsx';
+import {
+  buildEscPosReceiptBytes,
+  buildWhatsAppShareUrl,
+  formatWhatsAppReceiptText,
+} from '@web/lib/escpos-receipt.ts';
 
 export interface DocksidePrintSlipProps {
   readonly slipType: 'LOT_TAG' | 'BUYER_SALE_SLIP' | 'FISHERMAN_SETTLEMENT_SLIP';
@@ -9,6 +15,7 @@ export interface DocksidePrintSlipProps {
   readonly harbourName: string;
   readonly referenceNo: string;
   readonly timestampIso: string;
+  readonly recipientPhoneE164?: string;
   readonly items: ReadonlyArray<{
     readonly label: string;
     readonly value: string;
@@ -26,8 +33,8 @@ export interface DocksidePrintSlipProps {
 
 /**
  * Dockside Thermal & Office Slip Component with @page css rules
- * Supports 58mm (portable belt printer), 80mm (dock scale desk), and A4 formats.
- * Prominently watermarks "REPRINT — AUDITED COPY" if isReprint is true.
+ * Supports 58mm (portable belt printer), 80mm (dock scale desk), and A4 formats,
+ * direct ESC/POS thermal binary export, and 1-tap bilingual WhatsApp receipt sharing.
  */
 export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
   slipType,
@@ -36,13 +43,15 @@ export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
   harbourName,
   referenceNo,
   timestampIso,
+  recipientPhoneE164,
   items,
   summaryRows = [],
   qrPayload,
   statutoryFooter,
   onPrint,
 }) => {
-  const { t } = useI18n();
+  const { locale, t } = useI18n();
+  const [copiedWhatsApp, setCopiedWhatsApp] = useState(false);
   const resolvedFooter = statutoryFooter ?? t('slips.statutoryNotice');
 
   const getFormatClasses = () => {
@@ -68,6 +77,46 @@ export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
     }
   };
 
+  const slipTitle = getSlipTitle();
+  const receiptPayload = {
+    harbourName,
+    slipTitle,
+    referenceNo,
+    timestampIso,
+    widthCols: (printFormat === '58mm' ? 32 : 48) as 32 | 48,
+    isReprint,
+    items,
+    summaryRows,
+    qrPayload,
+    statutoryFooter: resolvedFooter,
+  };
+
+  const whatsAppText = formatWhatsAppReceiptText(receiptPayload, locale);
+  const whatsAppHref = buildWhatsAppShareUrl(whatsAppText, recipientPhoneE164);
+
+  const handleCopyWhatsAppText = async (): Promise<void> => {
+    try {
+      await navigator.clipboard.writeText(whatsAppText);
+      setCopiedWhatsApp(true);
+      setTimeout(() => setCopiedWhatsApp(false), 2500);
+    } catch (err) {
+      void err;
+    }
+  };
+
+  const handleDownloadEscPos = (): void => {
+    const bytes = buildEscPosReceiptBytes(receiptPayload);
+    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `${referenceNo.replace(/[^A-Za-z0-9_-]/g, '')}-${printFormat}.escpos.bin`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   return (
     <div
       data-testid="dockside-print-slip"
@@ -89,7 +138,7 @@ export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
         {/* Header */}
         <div className="text-center border-b border-black pb-2 mb-2">
           <div className="font-bold uppercase tracking-wider text-[13px]">{harbourName}</div>
-          <div className="font-semibold text-[11px] mt-0.5">{getSlipTitle()}</div>
+          <div className="font-semibold text-[11px] mt-0.5">{slipTitle}</div>
           <div className="text-[10px] text-neutral-600 mt-0.5">REF: {referenceNo}</div>
           <div className="text-[9px] text-neutral-500">{new Date(timestampIso).toLocaleString('en-IN')}</div>
         </div>
@@ -137,19 +186,58 @@ export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
         <div className="border-t border-neutral-300 pt-1 text-[8px] text-neutral-500 text-center leading-tight">
           {resolvedFooter}
         </div>
+      </div>
 
-        {/* Print Trigger Button (Hidden when printing) */}
+      {/* Real-world Dockside Receipt Actions (Hidden during browser print) */}
+      <div className="px-3 py-2.5 bg-[var(--bg-sunken)] border-t border-[var(--border-hair)] flex flex-wrap items-center justify-center gap-2 font-sans print:hidden">
         {onPrint && (
-          <div className="mt-3 text-center print:hidden">
-            <button
-              type="button"
-              onClick={onPrint}
-              className="bg-[var(--brand)] text-white px-3 py-1 text-xs font-semibold rounded hover:bg-[var(--brand-hover)] transition-colors cursor-pointer"
-            >
-              Print Receipt ({printFormat})
-            </button>
-          </div>
+          <button
+            type="button"
+            onClick={onPrint}
+            className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--brand)] text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
+          >
+            <Printer className="w-3.5 h-3.5" />
+            Print ({printFormat})
+          </button>
         )}
+        <button
+          type="button"
+          data-testid="slip-download-escpos-btn"
+          onClick={handleDownloadEscPos}
+          title="Download ESC/POS raw bytes for 58mm/80mm Bluetooth or USB thermal printer"
+          className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
+        >
+          <Download className="w-3.5 h-3.5 text-[var(--brand)]" />
+          ESC/POS (.bin)
+        </button>
+        <a
+          href={whatsAppHref}
+          target="_blank"
+          rel="noopener noreferrer"
+          data-testid="slip-whatsapp-share-link"
+          className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--navy-200)] hover:bg-[var(--navy-200)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors"
+        >
+          <MessageSquare className="w-3.5 h-3.5" />
+          WhatsApp Receipt
+        </a>
+        <button
+          type="button"
+          data-testid="slip-copy-whatsapp-btn"
+          onClick={() => void handleCopyWhatsAppText()}
+          className="h-8 px-2.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hair)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer"
+        >
+          {copiedWhatsApp ? (
+            <>
+              <Check className="w-3.5 h-3.5 text-[var(--brand)]" />
+              Copied
+            </>
+          ) : (
+            <>
+              <Copy className="w-3.5 h-3.5" />
+              Copy Text
+            </>
+          )}
+        </button>
       </div>
     </div>
   );

@@ -1,5 +1,6 @@
 import { route } from '@server/platform/http-route.ts';
 import { invalidateLedgerAuditSqlLruCache } from '@server/modules/ledger/index.ts';
+import { publishHarbourRealtimeEvent } from '@server/modules/realtime/index.ts';
 import {
   BuyerReceiptBodySchema,
   BuyerReceiptParamsSchema,
@@ -31,6 +32,13 @@ export const payoutsRoutes = [
         actorFullName: ctx.auth!.fullName,
       });
       invalidateLedgerAuditSqlLruCache(tenantId);
+      publishHarbourRealtimeEvent({
+        tenantId,
+        type: 'PAYOUT_BATCH_CREATED',
+        targetId: result.batchId,
+        actorName: ctx.auth!.fullName,
+        summary: `Payout batch ${result.batchCode} generated`,
+      });
       return {
         status: 201,
         body: result,
@@ -58,6 +66,13 @@ export const payoutsRoutes = [
         confirmTotalPaise: ctx.body.confirmTotalPaise,
       });
       invalidateLedgerAuditSqlLruCache(ctx.auth!.tenantId);
+      publishHarbourRealtimeEvent({
+        tenantId: ctx.auth!.tenantId,
+        type: 'PAYOUT_RECONCILED',
+        targetId: ctx.params.batchId,
+        actorName: ctx.auth!.fullName,
+        summary: `Payout batch ${ctx.params.batchId} reconciled with UTR`,
+      });
       return result;
     },
   }),
@@ -113,6 +128,15 @@ export const payoutsRoutes = [
         idempotencyKey: ctx.idempotencyKey!,
       });
       invalidateLedgerAuditSqlLruCache(ctx.auth!.tenantId);
+      if (!result.idempotentReplay) {
+        publishHarbourRealtimeEvent({
+          tenantId: ctx.auth!.tenantId,
+          type: 'BUYER_RECEIPT',
+          targetId: result.receiptId,
+          actorName: ctx.auth!.fullName,
+          summary: `Buyer receipt ${result.receiptId} posted for ${ctx.params.buyerId}`,
+        });
+      }
       return {
         status: result.idempotentReplay ? 200 : 201,
         body: result,

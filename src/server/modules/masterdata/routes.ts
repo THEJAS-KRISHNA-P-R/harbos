@@ -1,4 +1,5 @@
 import { route } from '@server/platform/http-route.ts';
+import { publishHarbourRealtimeEvent } from '@server/modules/realtime/index.ts';
 import type { AuctionMode } from '@shared/ids.ts';
 import {
   BuyerBodySchema,
@@ -72,10 +73,17 @@ export const masterdataRoutes = [
     tags: ['masterdata'],
     body: FishermanBodySchema,
     audit: 'MASTERDATA_FISHERMAN_UPSERTED',
-    handler: async (ctx) => ({
-      status: 201,
-      body: await createOrUpdateFisherman(ctx.db, ctx.auth!, ctx.body),
-    }),
+    handler: async (ctx) => {
+      const body = await createOrUpdateFisherman(ctx.db, ctx.auth!, ctx.body);
+      publishHarbourRealtimeEvent({
+        tenantId: ctx.auth!.tenantId,
+        type: 'MASTERDATA_UPDATED',
+        targetId: body.fishermanId,
+        actorName: ctx.auth!.fullName,
+        summary: `Fisherman ${ctx.body.fullName} registered`,
+      });
+      return { status: 201, body };
+    },
   }),
 
   route({
@@ -86,10 +94,17 @@ export const masterdataRoutes = [
     tags: ['masterdata'],
     body: VesselBodySchema,
     audit: 'MASTERDATA_VESSEL_UPSERTED',
-    handler: async (ctx) => ({
-      status: 201,
-      body: await createOrUpdateVessel(ctx.db, ctx.auth!, ctx.body),
-    }),
+    handler: async (ctx) => {
+      const body = await createOrUpdateVessel(ctx.db, ctx.auth!, ctx.body);
+      publishHarbourRealtimeEvent({
+        tenantId: ctx.auth!.tenantId,
+        type: 'MASTERDATA_UPDATED',
+        targetId: body.vesselId,
+        actorName: ctx.auth!.fullName,
+        summary: `Vessel ${ctx.body.vesselNameEn} (${ctx.body.registrationNo}) registered`,
+      });
+      return { status: 201, body };
+    },
   }),
 
   route({
@@ -101,10 +116,17 @@ export const masterdataRoutes = [
     tags: ['masterdata'],
     body: BuyerBodySchema,
     audit: 'MASTERDATA_BUYER_UPSERTED',
-    handler: async (ctx) => ({
-      status: 201,
-      body: await createOrUpdateBuyer(ctx.db, ctx.auth!, ctx.body),
-    }),
+    handler: async (ctx) => {
+      const body = await createOrUpdateBuyer(ctx.db, ctx.auth!, ctx.body);
+      publishHarbourRealtimeEvent({
+        tenantId: ctx.auth!.tenantId,
+        type: 'MASTERDATA_UPDATED',
+        targetId: body.buyerId,
+        actorName: ctx.auth!.fullName,
+        summary: `Wholesale buyer ${ctx.body.buyerName} (#${ctx.body.paddleNo}) updated`,
+      });
+      return { status: 201, body };
+    },
   }),
 
   route({
@@ -131,10 +153,17 @@ export const masterdataRoutes = [
     tags: ['masterdata'],
     body: SpeciesBodySchema,
     audit: 'MASTERDATA_SPECIES_UPSERTED',
-    handler: async (ctx) => ({
-      status: 201,
-      body: await createOrUpdateSpecies(ctx.db, ctx.auth!, ctx.body),
-    }),
+    handler: async (ctx) => {
+      const body = await createOrUpdateSpecies(ctx.db, ctx.auth!, ctx.body);
+      publishHarbourRealtimeEvent({
+        tenantId: ctx.auth!.tenantId,
+        type: 'MASTERDATA_UPDATED',
+        targetId: body.speciesId,
+        actorName: ctx.auth!.fullName,
+        summary: `Species ${ctx.body.nameEn} (${ctx.body.code}) updated`,
+      });
+      return { status: 201, body };
+    },
   }),
 
   route({
@@ -199,7 +228,16 @@ export const masterdataRoutes = [
     tags: ['masterdata'],
     body: FloorPricesBodySchema,
     audit: 'FLOOR_SCHEDULE_UPDATED_S19',
-    handler: async (ctx) =>
-      updateSection19FloorSchedule(ctx.db, ctx.auth!, ctx.body),
+    handler: async (ctx) => {
+      const result = await updateSection19FloorSchedule(ctx.db, ctx.auth!, ctx.body);
+      publishHarbourRealtimeEvent({
+        tenantId: ctx.auth!.tenantId,
+        type: 'MASTERDATA_UPDATED',
+        targetId: ctx.body.speciesId,
+        actorName: ctx.auth!.fullName,
+        summary: `Section 19 floor price schedule updated (${ctx.body.floorEnforcement})`,
+      });
+      return result;
+    },
   }),
 ];

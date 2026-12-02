@@ -9,10 +9,10 @@ import {
   Button,
   Badge,
   Drawer,
+  Tabs,
   Toast,
   SkeletonCard,
   SkeletonList,
-  StatutoryLedgerWaterfallSvgDecor,
 } from '@web/ui/index.tsx';
 import {
   apiRequest,
@@ -73,6 +73,7 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
   onRefresh,
   autoOpenUtrMapperSignal = 0,
 }) => {
+  const [activeDrawerTab, setActiveDrawerTab] = useState<'utr' | 'journals' | 'history'>('utr');
   const [utrImportPanelOpen, setUtrImportPanelOpen] = useState(true);
   const [utrCsvText, setUtrCsvText] = useState('');
   const [utrSourceLabel, setUtrSourceLabel] = useState('Inline Bank UTR CSV');
@@ -203,6 +204,7 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
     if ((open || autoOpenUtrMapperSignal > 0) && bootstrap) {
       setUtrImportPanelOpen(true);
       if (autoOpenUtrMapperSignal > 0) {
+        setActiveDrawerTab('utr');
         setCsvExportScope('RECONCILIATION_STATUS');
       }
       if (!utrCsvText.trim() && bootstrap.payoutBatches.length > 0) {
@@ -496,43 +498,53 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
     }
   };
 
+  const headHashFull = bootstrap?.ledgerVerification.headHash ?? '—';
+  const headHashCompact =
+    headHashFull.length > 18
+      ? `${headHashFull.slice(0, 10)}…${headHashFull.slice(-8)}`
+      : headHashFull;
+  const reconciledBatchCount = (bootstrap?.payoutBatches ?? []).filter(
+    (b) => b.status === 'RECONCILED_UTR'
+  ).length;
+  const totalBatchCount = bootstrap?.payoutBatches.length ?? 0;
+
   return (
     <Drawer
       open={open}
       onClose={onClose}
       title="Statutory Ledger & UTR Inspector"
+      subtitle="SHA-256 double-entry audit trail & T+0 nodal bank clearing"
       footer={
         <div className="w-full flex flex-wrap items-center justify-between gap-2">
-          <div
-            role="group"
-            aria-label="CSV Export View Scope"
-            className="inline-flex items-center p-0.5 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-hair)]"
-          >
-            {(
-              [
-                { id: 'LEDGER_ENTRIES', label: 'Entries' },
-                { id: 'PAYOUT_BATCHES', label: 'Batches' },
-                { id: 'RECONCILIATION_STATUS', label: 'UTR Status' },
-              ] as const
-            ).map((opt) => {
-              const active = csvExportScope === opt.id;
-              return (
-                <button
-                  key={opt.id}
-                  type="button"
-                  onClick={() => setCsvExportScope(opt.id)}
-                  className={`px-2.5 py-1 rounded-[calc(var(--radius-control)-2px)] text-xs font-semibold whitespace-nowrap shrink-0 leading-none cursor-pointer transition-colors ${
-                    active
-                      ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
-                      : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
-                  }`}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-1.5">
+            <select
+              aria-label="CSV Export View Scope"
+              value={csvExportScope}
+              onChange={(e) => setCsvExportScope(e.target.value as LedgerCsvExportScope)}
+              className="h-8 px-2.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border-hair)] text-xs font-medium text-[var(--text-primary)] cursor-pointer focus:outline-none focus:border-[var(--brand)]"
+            >
+              <option value="LEDGER_ENTRIES">Entries CSV</option>
+              <option value="PAYOUT_BATCHES">Batches CSV</option>
+              <option value="RECONCILIATION_STATUS">UTR Status CSV</option>
+            </select>
+            <Button
+              variant="outline"
+              size="sm"
+              icon={<FileDown className="w-3.5 h-3.5" />}
+              disabled={!bootstrap}
+              onClick={() => handleDownloadCsv()}
+            >
+              Export
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="export-settlement-voucher-btn"
+              disabled={!bootstrap}
+              onClick={handleExportSettlementVoucher}
+            >
+              Voucher
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -542,38 +554,10 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
             >
               Webhook Sync
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              data-testid="export-settlement-voucher-btn"
-              icon={<FileDown className="w-3.5 h-3.5" />}
-              disabled={!bootstrap}
-              onClick={handleExportSettlementVoucher}
-            >
-              Voucher
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<FileUp className="w-3.5 h-3.5" />}
-              disabled={!bootstrap}
-              onClick={() => handleOpenUtrCsvImport(true)}
-            >
-              Import CSV
-            </Button>
-            <Button
-              variant="secondary"
-              size="sm"
-              icon={<FileDown className="w-3.5 h-3.5" />}
-              disabled={!bootstrap}
-              onClick={() => handleDownloadCsv()}
-            >
-              Download CSV
-            </Button>
-            <Button variant="primary" size="sm" onClick={onClose}>
-              Close
-            </Button>
           </div>
+          <Button variant="primary" size="sm" onClick={onClose}>
+            Done
+          </Button>
         </div>
       }
     >
@@ -587,27 +571,46 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
           onChange={(e) => void handleUtrCsvFileChange(e)}
         />
 
-        <div className="p-4 rounded-[var(--radius-card)] bg-[var(--brand-soft)] border border-[var(--navy-200)] flex items-start gap-3.5">
-          <StatutoryLedgerWaterfallSvgDecor size={44} />
-          <div className="flex flex-col gap-1 flex-1 min-w-0">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-bold uppercase text-[var(--brand-soft-fg)]">
-                SHA-256 Chain Status
-              </span>
-              <Badge
-                tone={bootstrap?.ledgerVerification.verified ? 'ok' : 'danger'}
-                label={bootstrap?.ledgerVerification.verified ? 'VERIFIED' : 'FAILED'}
-              />
-            </div>
-            <div className="text-xs font-mono-code text-[var(--text-primary)] break-all">
-              Head Hash: {bootstrap?.ledgerVerification.headHash ?? '—'}
-            </div>
-            <div className="text-xs text-[var(--text-secondary)]">
-              Verified Entries: {bootstrap?.ledgerVerification.entryCount ?? 0} (Last Seq #
-              {bootstrap?.ledgerVerification.lastEntrySeq ?? '0'})
-            </div>
+        {/* Compact 3-column Chain & Clearing Summary */}
+        <section className="rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] overflow-hidden">
+          <div className="px-4 py-2.5 flex items-center justify-between gap-2 border-b border-[var(--border-hair)]">
+            <span className="text-xs font-semibold text-[var(--text-primary)]">
+              SHA-256 Chain Verification
+            </span>
+            <Badge
+              tone={bootstrap?.ledgerVerification.verified ? 'ok' : 'danger'}
+              label={bootstrap?.ledgerVerification.verified ? 'VERIFIED' : 'FAILED'}
+            />
           </div>
-        </div>
+          <dl className="grid grid-cols-3 divide-x divide-[var(--border-hair)] bg-[var(--bg-surface)] text-xs">
+            <div className="px-3.5 py-2.5 flex flex-col gap-0.5">
+              <dt className="text-[11px] font-medium text-[var(--text-muted)]">Ledger Entries</dt>
+              <dd className="text-sm font-bold text-[var(--text-primary)] tabular-nums">
+                {bootstrap?.ledgerVerification.entryCount ?? 0}
+              </dd>
+              <dd className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                Seq #{bootstrap?.ledgerVerification.lastEntrySeq ?? '0'}
+              </dd>
+            </div>
+            <div className="px-3.5 py-2.5 flex flex-col gap-0.5">
+              <dt className="text-[11px] font-medium text-[var(--text-muted)]">Payout Batches</dt>
+              <dd className="text-sm font-bold text-[var(--text-primary)] tabular-nums">
+                {reconciledBatchCount} / {totalBatchCount}
+              </dd>
+              <dd className="text-[11px] text-[var(--text-muted)]">UTR cleared</dd>
+            </div>
+            <div className="px-3.5 py-2.5 flex flex-col gap-0.5 min-w-0">
+              <dt className="text-[11px] font-medium text-[var(--text-muted)]">Head Hash</dt>
+              <dd
+                className="text-xs font-semibold text-[var(--text-primary)] tabular-nums truncate mt-0.5"
+                title={headHashFull}
+              >
+                {headHashCompact}
+              </dd>
+              <dd className="text-[11px] text-[var(--text-muted)]">Immutable proof</dd>
+            </div>
+          </dl>
+        </section>
 
         {utrFeedback && (
           <Toast
@@ -637,336 +640,324 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
         )}
 
         {bootstrap && (
-          <div className="flex flex-col gap-4">
-            {/* Nodal Bank UTR CSV Reconciliation Card */}
-            <div className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] flex flex-col gap-3">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                  <div className="text-[11px] font-bold uppercase tracking-wider text-[var(--brand)]">
-                    Nodal Bank Clearing · T+0 Settlement
-                  </div>
-                  <h4 className="text-sm font-semibold text-[var(--text-primary)]">
-                    Payout Batch Bank UTR Reconciliation
-                  </h4>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    icon={<FileUp className="w-3.5 h-3.5" />}
-                    onClick={() => handleOpenUtrCsvImport(true)}
-                  >
-                    Import CSV
-                  </Button>
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    icon={<FileDown className="w-3.5 h-3.5" />}
-                    onClick={() =>
-                      handleDownloadCsv(
-                        utrImportPanelOpen ? 'RECONCILIATION_STATUS' : 'PAYOUT_BATCHES'
-                      )
-                    }
-                  >
-                    Download CSV
-                  </Button>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    onClick={() => {
-                      if (!utrCsvText.trim()) {
-                        setUtrCsvText(generateSampleBankUtrCsv(bootstrap.payoutBatches));
-                      }
-                      setUtrImportPanelOpen((prev) => {
-                        const next = !prev;
-                        setCsvExportScope(
-                          next ? 'RECONCILIATION_STATUS' : 'PAYOUT_BATCHES'
-                        );
-                        return next;
-                      });
-                    }}
-                  >
-                    {utrImportPanelOpen ? 'Hide Mapper' : 'Map UTR CSV'}
-                  </Button>
-                </div>
-              </div>
+          <>
+            <Tabs
+              items={[
+                { id: 'utr', label: 'UTR Clearing', badge: bootstrap.payoutBatches.length },
+                { id: 'journals', label: 'Journals & Volume', badge: bootstrap.journals.length },
+                { id: 'history', label: 'History & Audit', badge: importHistoryEntries.length },
+              ]}
+              activeId={activeDrawerTab}
+              onChange={(id) => {
+                const next = id as 'utr' | 'journals' | 'history';
+                setActiveDrawerTab(next);
+                if (next === 'utr') setCsvExportScope('RECONCILIATION_STATUS');
+                if (next === 'journals') setCsvExportScope('LEDGER_ENTRIES');
+                if (next === 'history') setCsvExportScope('PAYOUT_BATCHES');
+              }}
+            />
 
-              {utrImportPanelOpen && (
-                <div className="p-3.5 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-3 animate-utr-row-in">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[var(--text-primary)]">
-                      Bulk Upload or Paste Bank UTR CSV (`batch_code,bank_utr`)
+            {activeDrawerTab === 'utr' && (
+              <div className="flex flex-col gap-5">
+                {/* Active Payout Batches List */}
+                <section className="flex flex-col gap-2">
+                  <div className="flex items-baseline justify-between gap-2">
+                    <h4 className="text-sm font-semibold text-[var(--text-primary)]">
+                      Active Payout Batches
+                    </h4>
+                    <span className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                      {bootstrap.payoutBatches.length}{' '}
+                      {bootstrap.payoutBatches.length === 1 ? 'batch' : 'batches'}
                     </span>
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        onClick={() => {
-                          if (utrCsvInputRef.current) {
-                            utrCsvInputRef.current.value = '';
-                            utrCsvInputRef.current.click();
-                          }
-                        }}
-                      >
-                        Choose .CSV File
-                      </Button>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => {
-                          setTransitions({});
-                          setCsvExportScope('RECONCILIATION_STATUS');
-                          setUtrSourceLabel('Simulated-Invalid-UTR.csv');
-                          const invalidContent = generateInvalidSampleBankUtrCsv(
-                            bootstrap.payoutBatches
-                          );
-                          setUtrCsvText(invalidContent);
-                          const invalidPreview = parseAndMapBankUtrCsv(
-                            invalidContent,
-                            bootstrap.payoutBatches
-                          );
-                          const valImportId = `IMP-VAL-${Date.now()}`;
-                          setSessionImportHistory((prev) => [
-                            {
-                              importId: valImportId,
-                              timestampIso: new Date().toISOString(),
-                              actorName: 'Current Operator (Validation Check)',
-                              sourceLabel: 'Simulated-Invalid-UTR.csv',
-                              status: 'VALIDATION_WARN',
-                              batchesReconciledCount: 0,
-                              totalRowsParsed: invalidPreview.rows.length,
-                              invalidOrUnmatchedCount:
-                                invalidPreview.invalidUtrCount +
-                                invalidPreview.unmatchedCount,
-                              batchCodes: invalidPreview.rows
-                                .map((r) => r.matchedBatch?.batch_code ?? r.rawBatchRef)
-                                .filter(Boolean),
-                              bankUtrs: invalidPreview.rows
-                                .map((r) => r.bankUtr)
-                                .filter(Boolean),
-                              mappedItems: [],
-                              invalidItems: invalidPreview.rows.map((r) => ({
-                                batchCode:
-                                  r.matchedBatch?.batch_code ??
-                                  (r.rawBatchRef || 'UNMATCHED_REF'),
-                                batchId: r.matchedBatch?.batch_id ?? null,
-                                bankUtr: r.bankUtr || '—',
-                                status:
-                                  r.status === 'UNMATCHED_BATCH'
-                                    ? 'UNMATCHED_BATCH'
-                                    : 'INVALID_UTR',
-                                reason: r.reason,
-                              })),
-                            },
-                            ...prev,
-                          ]);
-                          setExpandedHistoryId(valImportId);
-                        }}
-                      >
-                        Simulate INVALID_UTR
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        icon={<Sparkles className="w-3.5 h-3.5" />}
-                        onClick={() => {
-                          setCsvExportScope('RECONCILIATION_STATUS');
-                          setUtrSourceLabel('Nodal-Bank-Verified-UTR.csv');
-                          setUtrCsvText(generateSampleBankUtrCsv(bootstrap.payoutBatches));
-                        }}
-                      >
-                        Fix to READY_TO_RECONCILE
-                      </Button>
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        icon={<FileDown className="w-3.5 h-3.5" />}
-                        onClick={() => handleDownloadCsv('RECONCILIATION_STATUS')}
-                      >
-                        Download Status CSV
-                      </Button>
-                    </div>
                   </div>
+                  <div className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] divide-y divide-[var(--border-hair)] overflow-hidden">
+                    {bootstrap.payoutBatches.map((b) => (
+                      <div
+                        key={b.batch_id}
+                        className="px-4 py-3 text-xs flex items-center justify-between gap-3 transition-utr-pill"
+                      >
+                        <div className="min-w-0">
+                          <div className="font-semibold text-[var(--text-primary)] tabular-nums truncate">
+                            {b.batch_code}
+                          </div>
+                          <div className="text-[11px] text-[var(--text-secondary)] tabular-nums truncate mt-0.5">
+                            {b.bank_utr ? `UTR ${b.bank_utr}` : 'Awaiting nodal bank UTR'}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="text-[13px] font-bold text-[var(--text-primary)] tabular-nums whitespace-nowrap">
+                            {formatInrFromPaise(b.total_amount_paise)}
+                          </span>
+                          <Badge
+                            tone={b.status === 'RECONCILED_UTR' ? 'ok' : 'warn'}
+                            label={b.status}
+                          />
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                </section>
 
-                  <textarea
-                    aria-label="Bank UTR CSV Input"
-                    rows={3}
-                    value={utrCsvText}
-                    onChange={(e) => {
-                      setCsvExportScope('RECONCILIATION_STATUS');
-                      setUtrCsvText(e.target.value);
-                    }}
-                    placeholder={'batch_code,bank_utr\nMUN-PAY-20261106-01,HDFC000261106991'}
-                    className="w-full p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs font-mono-code text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--focus)]"
-                  />
-
+                {/* Bank UTR CSV Mapper */}
+                <section className="flex flex-col gap-3">
                   <div className="flex flex-wrap items-center justify-between gap-2">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <Badge
-                        tone={parsedUtrCsv.readyCount > 0 ? 'ok' : 'neutral'}
-                        label={`${parsedUtrCsv.readyCount} READY_TO_RECONCILE`}
-                      />
-                      {parsedUtrCsv.invalidUtrCount > 0 && (
-                        <Badge
-                          tone="warn"
-                          label={`${parsedUtrCsv.invalidUtrCount} INVALID_UTR`}
-                        />
-                      )}
-                      {parsedUtrCsv.unmatchedCount > 0 && (
-                        <Badge
-                          tone="danger"
-                          label={`${parsedUtrCsv.unmatchedCount} UNMATCHED_BATCH`}
-                        />
-                      )}
+                    <div>
+                      <h4 className="text-sm font-semibold text-[var(--text-primary)]">
+                        Bank UTR CSV Mapper
+                      </h4>
+                      <p className="text-xs text-[var(--text-muted)]">
+                        Upload or paste nodal bank clearing CSV rows to reconcile batches
+                      </p>
                     </div>
                     <Button
-                      variant="primary"
+                      variant="ghost"
                       size="sm"
-                      disabled={parsedUtrCsv.readyCount === 0 || utrReconciling}
-                      onClick={() => void handleBulkReconcileUtrCsv()}
+                      onClick={() => {
+                        if (!utrCsvText.trim()) {
+                          setUtrCsvText(generateSampleBankUtrCsv(bootstrap.payoutBatches));
+                        }
+                        setUtrImportPanelOpen((prev) => !prev);
+                      }}
                     >
-                      {utrReconciling
-                        ? 'Reconciling...'
-                        : `Reconcile ${parsedUtrCsv.readyCount} Matched Batch${parsedUtrCsv.readyCount === 1 ? '' : 'es'}`}
+                      {utrImportPanelOpen ? 'Hide Mapper' : 'Open Mapper'}
                     </Button>
                   </div>
 
-                  {parsedUtrCsv.rows.length > 0 && (
-                    <div
-                      key={`utr-preview-${parseEpoch}`}
-                      className="flex flex-col gap-2 max-h-56 overflow-y-auto"
-                      aria-live="polite"
-                    >
-                      {parsedUtrCsv.rows.map((row, idx) => {
-                        const rowTransition = transitions[row.rowKey];
-                        const upgradedFromInvalid =
-                          rowTransition?.from === 'INVALID_UTR' &&
-                          row.status === 'READY_TO_RECONCILE';
-                        return (
-                          <div
-                            key={`${row.rowKey}-${row.rowNumber}`}
-                            className={`p-3 rounded-[var(--radius-control)] border text-xs flex flex-col gap-1.5 animate-utr-row-in transition-utr-pill ${
-                              upgradedFromInvalid
-                                ? 'bg-[var(--brand-soft)] border-[var(--brand)]'
-                                : 'bg-[var(--bg-surface)] border-[var(--border-hair)]'
-                            }`}
+                  {utrImportPanelOpen && (
+                    <div className="rounded-[var(--radius-card)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] p-4 flex flex-col gap-3 animate-utr-row-in">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Button
+                            variant="outline"
+                            size="sm"
+                            icon={<FileUp className="w-3.5 h-3.5" />}
+                            onClick={() => handleOpenUtrCsvImport(true)}
                           >
-                            <div className="flex items-center justify-between gap-2">
-                              <div className="min-w-0">
-                                <div className="font-semibold font-mono-code text-[var(--text-primary)] truncate">
-                                  {row.matchedBatch
-                                    ? `${row.matchedBatch.batch_code} (${row.matchedBatch.batch_id})`
-                                    : row.rawBatchRef || `Row #${row.rowNumber}`}
-                                </div>
-                                <div className="text-[11px] text-[var(--text-secondary)]">
-                                  {row.matchedBatch
-                                    ? `${formatInrFromPaise(row.matchedBatch.total_amount_paise)} · ${row.reason}`
-                                    : row.reason}
-                                </div>
-                              </div>
-                              <div className="flex items-center gap-2 shrink-0">
-                                <span className="font-mono-code font-bold text-[var(--brand)]">
-                                  {row.bankUtr || '—'}
-                                </span>
-                                <span
-                                  key={`${row.rowKey}-${row.status}`}
-                                  className="inline-flex animate-utr-status-flip transition-utr-pill"
-                                >
-                                  <Badge
-                                    tone={
-                                      row.status === 'READY_TO_RECONCILE'
-                                        ? 'ok'
-                                        : row.status === 'INVALID_UTR'
-                                          ? 'warn'
-                                          : 'danger'
-                                    }
-                                    label={row.status}
-                                  />
-                                </span>
-                              </div>
-                            </div>
+                            Upload .CSV
+                          </Button>
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            icon={<Sparkles className="w-3.5 h-3.5" />}
+                            onClick={() => {
+                              setCsvExportScope('RECONCILIATION_STATUS');
+                              setUtrSourceLabel('Nodal-Bank-Verified-UTR.csv');
+                              setUtrCsvText(generateSampleBankUtrCsv(bootstrap.payoutBatches));
+                            }}
+                          >
+                            Fix to READY_TO_RECONCILE
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => {
+                              setTransitions({});
+                              setCsvExportScope('RECONCILIATION_STATUS');
+                              setUtrSourceLabel('Simulated-Invalid-UTR.csv');
+                              const invalidContent = generateInvalidSampleBankUtrCsv(
+                                bootstrap.payoutBatches
+                              );
+                              setUtrCsvText(invalidContent);
+                              const invalidPreview = parseAndMapBankUtrCsv(
+                                invalidContent,
+                                bootstrap.payoutBatches
+                              );
+                              const valImportId = `IMP-VAL-${Date.now()}`;
+                              setSessionImportHistory((prev) => [
+                                {
+                                  importId: valImportId,
+                                  timestampIso: new Date().toISOString(),
+                                  actorName: 'Current Operator (Validation Check)',
+                                  sourceLabel: 'Simulated-Invalid-UTR.csv',
+                                  status: 'VALIDATION_WARN',
+                                  batchesReconciledCount: 0,
+                                  totalRowsParsed: invalidPreview.rows.length,
+                                  invalidOrUnmatchedCount:
+                                    invalidPreview.invalidUtrCount +
+                                    invalidPreview.unmatchedCount,
+                                  batchCodes: invalidPreview.rows
+                                    .map((r) => r.matchedBatch?.batch_code ?? r.rawBatchRef)
+                                    .filter(Boolean),
+                                  bankUtrs: invalidPreview.rows
+                                    .map((r) => r.bankUtr)
+                                    .filter(Boolean),
+                                  mappedItems: [],
+                                  invalidItems: invalidPreview.rows.map((r) => ({
+                                    batchCode:
+                                      r.matchedBatch?.batch_code ??
+                                      (r.rawBatchRef || 'UNMATCHED_REF'),
+                                    batchId: r.matchedBatch?.batch_id ?? null,
+                                    bankUtr: r.bankUtr || '—',
+                                    status:
+                                      r.status === 'UNMATCHED_BATCH'
+                                        ? 'UNMATCHED_BATCH'
+                                        : 'INVALID_UTR',
+                                    reason: r.reason,
+                                  })),
+                                },
+                                ...prev,
+                              ]);
+                              setExpandedHistoryId(valImportId);
+                            }}
+                          >
+                            Simulate INVALID_UTR
+                          </Button>
+                        </div>
+                      </div>
 
-                            {upgradedFromInvalid && (
-                              <div className="pt-1.5 border-t border-[var(--navy-200)] flex flex-wrap items-center justify-between gap-2 text-[11px] font-mono-code text-[var(--brand-soft-fg)] animate-utr-row-in">
-                                <span className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap">
-                                  <span>Transition:</span>
-                                  <span className="px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--warning-bg)] text-[var(--warning)] whitespace-nowrap shrink-0 leading-none">
-                                    INVALID_UTR
+                      <textarea
+                        aria-label="Bank UTR CSV Input"
+                        rows={3}
+                        value={utrCsvText}
+                        onChange={(e) => {
+                          setCsvExportScope('RECONCILIATION_STATUS');
+                          setUtrCsvText(e.target.value);
+                        }}
+                        placeholder={'batch_code,bank_utr\nMUN-PAY-20261106-01,HDFC000261106991'}
+                        className="w-full p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs tabular-nums text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--focus)]"
+                      />
+
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          <Badge
+                            tone={parsedUtrCsv.readyCount > 0 ? 'ok' : 'neutral'}
+                            label={`${parsedUtrCsv.readyCount} Ready`}
+                          />
+                          {parsedUtrCsv.invalidUtrCount > 0 && (
+                            <Badge
+                              tone="warn"
+                              label={`${parsedUtrCsv.invalidUtrCount} Invalid UTR`}
+                            />
+                          )}
+                          {parsedUtrCsv.unmatchedCount > 0 && (
+                            <Badge
+                              tone="danger"
+                              label={`${parsedUtrCsv.unmatchedCount} Unmatched`}
+                            />
+                          )}
+                        </div>
+                        <Button
+                          variant="primary"
+                          size="sm"
+                          disabled={parsedUtrCsv.readyCount === 0 || utrReconciling}
+                          onClick={() => void handleBulkReconcileUtrCsv()}
+                        >
+                          {utrReconciling
+                            ? 'Reconciling…'
+                            : `Reconcile ${parsedUtrCsv.readyCount} Matched ${parsedUtrCsv.readyCount === 1 ? 'Batch' : 'Batches'}`}
+                        </Button>
+                      </div>
+
+                      {parsedUtrCsv.rows.length > 0 && (
+                        <div
+                          key={`utr-preview-${parseEpoch}`}
+                          className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] divide-y divide-[var(--border-hair)] max-h-56 overflow-y-auto"
+                          aria-live="polite"
+                        >
+                          {parsedUtrCsv.rows.map((row) => {
+                            const rowTransition = transitions[row.rowKey];
+                            const upgradedFromInvalid =
+                              rowTransition?.from === 'INVALID_UTR' &&
+                              row.status === 'READY_TO_RECONCILE';
+                            return (
+                              <div
+                                key={`${row.rowKey}-${row.rowNumber}`}
+                                className={`px-3.5 py-2.5 text-xs flex flex-col gap-1 animate-utr-row-in ${
+                                  upgradedFromInvalid ? 'bg-[var(--brand-soft)]/50' : ''
+                                }`}
+                              >
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-[var(--text-primary)] tabular-nums truncate">
+                                    {row.matchedBatch
+                                      ? row.matchedBatch.batch_code
+                                      : row.rawBatchRef || `Row #${row.rowNumber}`}
                                   </span>
-                                  <ArrowRight className="w-3 h-3 shrink-0" />
-                                  <span className="px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--brand)] text-[var(--brand-fg)] whitespace-nowrap shrink-0 leading-none">
-                                    READY_TO_RECONCILE
+                                  <div className="flex items-center gap-2 shrink-0">
+                                    {row.matchedBatch && (
+                                      <span className="font-bold text-[var(--text-primary)] tabular-nums whitespace-nowrap">
+                                        {formatInrFromPaise(row.matchedBatch.total_amount_paise)}
+                                      </span>
+                                    )}
+                                    <span
+                                      key={`${row.rowKey}-${row.status}`}
+                                      className="inline-flex animate-utr-status-flip"
+                                    >
+                                      <Badge
+                                        tone={
+                                          row.status === 'READY_TO_RECONCILE'
+                                            ? 'ok'
+                                            : row.status === 'INVALID_UTR'
+                                              ? 'warn'
+                                              : 'danger'
+                                        }
+                                        label={row.status}
+                                      />
+                                    </span>
+                                  </div>
+                                </div>
+                                <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--text-secondary)]">
+                                  <span className="truncate">{row.reason}</span>
+                                  <span className="font-semibold text-[var(--brand)] tabular-nums shrink-0">
+                                    {row.bankUtr || '—'}
                                   </span>
-                                </span>
-                                <span className="whitespace-nowrap text-[var(--text-secondary)]">
-                                  UTR Verified ({row.bankUtr.length} chars)
-                                </span>
+                                </div>
+
+                                {upgradedFromInvalid && (
+                                  <div className="pt-1.5 mt-0.5 border-t border-[var(--navy-200)] flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--brand-soft-fg)]">
+                                    <span className="inline-flex items-center gap-1.5 font-semibold whitespace-nowrap">
+                                      <span>INVALID_UTR</span>
+                                      <ArrowRight className="w-3 h-3 shrink-0" />
+                                      <span>READY_TO_RECONCILE</span>
+                                    </span>
+                                    <span className="tabular-nums text-[var(--text-secondary)]">
+                                      UTR verified ({row.bankUtr.length} chars)
+                                    </span>
+                                  </div>
+                                )}
                               </div>
-                            )}
-                          </div>
-                        );
-                      })}
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
-                </div>
-              )}
-
-              <div className="flex flex-col gap-1.5">
-                {bootstrap.payoutBatches.map((b) => (
-                  <div
-                    key={b.batch_id}
-                    className="p-2.5 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] text-xs flex items-center justify-between gap-2 transition-utr-pill"
-                  >
-                    <div>
-                      <div className="font-semibold font-mono-code text-[var(--text-primary)]">
-                        {b.batch_code}{' '}
-                        <span className="text-[var(--text-muted)] font-normal">
-                          ({b.batch_id})
-                        </span>
-                      </div>
-                      <div className="text-[11px] text-[var(--text-secondary)] font-mono-code">
-                        UTR: {b.bank_utr ?? 'Pending CSV Import'} · Amount:{' '}
-                        {formatInrFromPaise(b.total_amount_paise)}
-                      </div>
-                    </div>
-                    <Badge
-                      tone={b.status === 'RECONCILED_UTR' ? 'ok' : 'warn'}
-                      label={b.status}
-                    />
-                  </div>
-                ))}
+                </section>
               </div>
-            </div>
+            )}
 
-            {/* Recent CSV Bulk Import History Table */}
-            <UtrBulkHistoryTable
-              auditLogs={effectiveAuditLogs}
-              importHistoryEntries={importHistoryEntries}
-              filteredHistoryEntries={filteredHistoryEntries}
-              totalHistoricalBatchesReconciled={totalHistoricalBatchesReconciled}
-              historyFilter={historyFilter}
-              onFilterChange={setHistoryFilter}
-              expandedHistoryId={expandedHistoryId}
-              onToggleExpand={(importId) =>
-                setExpandedHistoryId((prev) => (prev === importId ? null : importId))
-              }
-              lruCacheInfo={lruCacheInfo}
-              loading={loadingAuditImports && !cachedAllAuditLogs}
-            />
+            {activeDrawerTab === 'journals' && (
+              <div className="flex flex-col gap-5">
+                <LedgerChartsAndJournals
+                  bootstrap={bootstrap}
+                  goldenVectorRows={goldenVectorRows}
+                  expandedJournalId={expandedJournalId}
+                  onToggleJournal={(journalId) => {
+                    setCsvExportScope('LEDGER_ENTRIES');
+                    setExpandedJournalId((prev) => (prev === journalId ? null : journalId));
+                  }}
+                  onOpenCsvImport={handleOpenUtrCsvImport}
+                  onDownloadCsv={handleDownloadCsv}
+                />
+              </div>
+            )}
 
-            {/* Charts, Double-Entry Journals, and §2 Golden Vectors */}
-            <LedgerChartsAndJournals
-              bootstrap={bootstrap}
-              goldenVectorRows={goldenVectorRows}
-              expandedJournalId={expandedJournalId}
-              onToggleJournal={(journalId) => {
-                setCsvExportScope('LEDGER_ENTRIES');
-                setExpandedJournalId((prev) => (prev === journalId ? null : journalId));
-              }}
-              onOpenCsvImport={handleOpenUtrCsvImport}
-              onDownloadCsv={handleDownloadCsv}
-            />
-          </div>
+            {activeDrawerTab === 'history' && (
+              <UtrBulkHistoryTable
+                auditLogs={effectiveAuditLogs}
+                importHistoryEntries={importHistoryEntries}
+                filteredHistoryEntries={filteredHistoryEntries}
+                totalHistoricalBatchesReconciled={totalHistoricalBatchesReconciled}
+                historyFilter={historyFilter}
+                onFilterChange={setHistoryFilter}
+                expandedHistoryId={expandedHistoryId}
+                onToggleExpand={(importId) =>
+                  setExpandedHistoryId((prev) => (prev === importId ? null : importId))
+                }
+                lruCacheInfo={lruCacheInfo}
+                loading={loadingAuditImports && !cachedAllAuditLogs}
+              />
+            )}
+          </>
         )}
       </div>
     </Drawer>
