@@ -7,16 +7,21 @@ export const AllocateLotParamsSchema = z.object({
   lotId: z.string().min(1),
 });
 
+const AuctionModeInputSchema = z
+  .enum([
+    'PHYSICAL_SHOUT',
+    'DUTCH_CLOCK',
+    'DUTCH_IDEAL',
+    'HYBRID_REMOTE',
+    'COOP_PROCUREMENT',
+    'HMS_DIRECT_TAKEOVER',
+  ])
+  .transform((val) => (val === 'DUTCH_IDEAL' ? 'DUTCH_CLOCK' : val));
+
 export const AllocateSaleBodySchema = z
   .object({
     sessionId: z.string().min(1),
-    auctionMode: z.enum([
-      'PHYSICAL_SHOUT',
-      'DUTCH_IDEAL',
-      'HYBRID_REMOTE',
-      'COOP_PROCUREMENT',
-      'HMS_DIRECT_TAKEOVER',
-    ]),
+    auctionMode: AuctionModeInputSchema,
     auctioneerLicenceId: z.string().min(1),
     buyerId: z.string().min(1),
     boxesAllocated: z.number().int().positive().optional(),
@@ -38,3 +43,22 @@ export const AllocateSaleBodySchema = z
       path: ['boxesAllocated'],
     }
   );
+
+export const SetActiveFloorLotBodySchema = z.object({
+  lotId: z.string().min(1).nullable(),
+  auctionMode: AuctionModeInputSchema.default('PHYSICAL_SHOUT'),
+  dutchStartPricePaise: z.string().regex(/^[1-9]\d*$/).nullable().optional(),
+  dutchStepPaise: z.string().regex(/^[1-9]\d*$/).nullable().optional(),
+  dutchIntervalSec: z.number().int().min(1).max(30).optional(),
+});
+
+export const PlaceFloorBidBodySchema = z.object({
+  lotId: z.string().min(1),
+  buyerId: z.string().min(1),
+  boxesRequested: z.number().int().positive(),
+  pricePerKgPaise: z.union([
+    z.number().int().positive(),
+    z.string().regex(/^[1-9]\d*$/),
+  ]),
+});
+

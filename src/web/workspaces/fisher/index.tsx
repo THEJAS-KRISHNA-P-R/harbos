@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import { Volume2, FileDown, CheckCircle2, Anchor, Printer, ArchiveRestore } from 'lucide-react';
 import {
   Button,
@@ -22,17 +22,30 @@ import { useI18n } from '@web/i18n/index.tsx';
 import { BulkActionToolbar } from '@web/app/components/BulkActionToolbar.tsx';
 import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import { DocksidePrintSlip } from '@web/shared/DocksidePrintSlip.tsx';
+import { buildFisherVoiceSummaryScript } from '@web/lib/trip-settlement.ts';
+import { TripCrewShareCard } from './TripCrewShareCard.tsx';
 
 const getSaleRowId = (r: AllocationRow): string => r.allocation_id;
 
 export const FisherWorkspace: React.FC<{
   data: BootstrapData;
+  currentUserEntityRefId?: string | null;
   loading?: boolean;
   refreshing?: boolean;
-}> = ({ data, loading = false, refreshing = false }) => {
-  const { t } = useI18n();
-  const fisherman = data.fishermen[0];
-  const vessel = data.vessels.find((v) => v.owner_fisherman_id === fisherman?.fisherman_id);
+}> = ({ data, currentUserEntityRefId = null, loading = false, refreshing = false }) => {
+  const { locale, t } = useI18n();
+  const fisherman = useMemo(
+    () =>
+      (currentUserEntityRefId
+        ? data.fishermen.find((f) => f.fisherman_id === currentUserEntityRefId)
+        : undefined) ?? data.fishermen[0],
+    [data.fishermen, currentUserEntityRefId]
+  );
+  const ownedVessels = useMemo(
+    () => data.vessels.filter((v) => v.owner_fisherman_id === fisherman?.fisherman_id),
+    [data.vessels, fisherman?.fisherman_id]
+  );
+  const vessel = ownedVessels[0] ?? data.vessels[0];
   const payableAccount = data.accounts.find(
     (a) => a.account_id === fisherman?.payable_account_id
   );
@@ -40,7 +53,22 @@ export const FisherWorkspace: React.FC<{
     (a) => a.account_id === fisherman?.bonus_escrow_account_id
   );
 
-  const [speechNotice, setSpeechNotice] = useState<string | null>(null);
+  const scopedAllocations = useMemo(() => {
+    if (!currentUserEntityRefId || ownedVessels.length === 0) {
+      return data.allocations;
+    }
+    const ownedVesselIds = new Set(ownedVessels.map((v) => v.vessel_id));
+    const ownedLotIds = new Set(
+      data.lots.filter((l) => ownedVesselIds.has(l.vessel_id)).map((l) => l.lot_id)
+    );
+    const matching = data.allocations.filter((a) => ownedLotIds.has(a.lot_id));
+    return matching.length > 0 ? matching : data.allocations;
+  }, [currentUserEntityRefId, ownedVessels, data.lots, data.allocations]);
+
+  const [speechNotice, setSpeechNotice] = useState<{ lang: 'en-IN' | 'ml-IN'; text: string } | null>(
+    null
+  );
+  const [perCrewSharePaise, setPerCrewSharePaise] = useState<bigint>(0n);
   const [archiveNotice, setArchiveNotice] = useState<string | null>(null);
   const [voucherModalOpen, setVoucherModalOpen] = useState(false);
   const [voucherFormat, setVoucherFormat] = useState<'80mm' | 'A4'>('80mm');
@@ -48,47 +76,49 @@ export const FisherWorkspace: React.FC<{
 
   const tenantScope = data.tenant?.tenant_id ?? 'TEN-MUN';
   const saleSelection = useBulkSelection({
-    rows: data.allocations,
+    rows: scopedAllocations,
     getRowId: getSaleRowId,
     archiveScopeKey: `${tenantScope}.fisher.sales`,
   });
 
-  const totalHammerPaise = data.allocations.reduce(
+  const totalHammerPaise = scopedAllocations.reduce(
     (acc, a) => acc + BigInt(a.hammer_paise),
     0n
   );
-  const totalNetPaise = data.allocations.reduce(
+  const totalNetPaise = scopedAllocations.reduce(
     (acc, a) => acc + BigInt(a.fisherman_net_paise),
     0n
   );
-  const totalBonusPaise = data.allocations.reduce(
+  const totalBonusPaise = scopedAllocations.reduce(
     (acc, a) => acc + BigInt(a.bonus_escrow_paise),
     0n
   );
   const totalCommissionPaise = totalHammerPaise - totalNetPaise;
 
-  const handleListenSummary = (): void => {
-    const summary = `Total catch sale value ${formatInrFromPaise(
-      totalHammerPaise
-    )}. After 5 percent statutory commission, your net payout is ${formatInrFromPaise(
-      totalNetPaise
-    )}. Annual bonus escrow balance is ${formatInrFromPaise(totalBonusPaise)}.`;
+  const handleListenSummary = (targetLocale: 'en' | 'ml' = locale): void => {
+    const script = buildFisherVoiceSummaryScript({
+      locale: targetLocale,
+      grossPaise: totalHammerPaise,
+      netPayablePaise: totalNetPaise,
+      bonusEscrowPaise: totalBonusPaise,
+      perCrewSharePaise: perCrewSharePaise > 0n ? perCrewSharePaise : undefined,
+    });
 
     if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
       try {
         window.speechSynthesis.cancel();
-        const utterance = new SpeechSynthesisUtterance(summary);
-        utterance.lang = 'en-IN';
+        const utterance = new SpeechSynthesisUtterance(script.text);
+        utterance.lang = script.speechLang;
         window.speechSynthesis.speak(utterance);
-        setSpeechNotice(summary);
+        setSpeechNotice({ lang: script.speechLang, text: script.text });
         return;
       } catch (err: unknown) {
         if (err instanceof Error) {
-          setSpeechNotice(summary);
+          setSpeechNotice({ lang: script.speechLang, text: script.text });
         }
       }
     }
-    setSpeechNotice(summary);
+    setSpeechNotice({ lang: script.speechLang, text: script.text });
   };
 
   const handleExportPassbookCsv = (): void => {
@@ -188,10 +218,20 @@ export const FisherWorkspace: React.FC<{
           <Button
             variant="primary"
             size="sm"
+            data-testid="fisher-listen-btn"
             icon={<Volume2 className="w-3.5 h-3.5" />}
-            onClick={handleListenSummary}
+            onClick={() => handleListenSummary(locale)}
           >
-            {t('fisher.listenBtn')}
+            {t('fisher.listenBtn')} ({locale === 'ml' ? 'മലയാളം' : 'EN'})
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            data-testid="fisher-listen-ml-btn"
+            icon={<Volume2 className="w-3.5 h-3.5" />}
+            onClick={() => handleListenSummary(locale === 'ml' ? 'en' : 'ml')}
+          >
+            {locale === 'ml' ? 'Listen (EN)' : 'കേൾക്കുക (മലയാളം)'}
           </Button>
           <Button
             variant="secondary"
@@ -216,12 +256,14 @@ export const FisherWorkspace: React.FC<{
       </div>
 
       {speechNotice && (
-        <Toast
-          tone="info"
-          title="Passbook Audio Readout"
-          message={speechNotice}
-          onDismiss={() => setSpeechNotice(null)}
-        />
+        <div data-testid="fisher-voice-toast">
+          <Toast
+            tone="info"
+            title={`Passbook Audio Readout (${speechNotice.lang})`}
+            message={speechNotice.text}
+            onDismiss={() => setSpeechNotice(null)}
+          />
+        </div>
       )}
 
       {archiveNotice && (
@@ -377,6 +419,15 @@ export const FisherWorkspace: React.FC<{
         </ul>
         )}
       </Card>
+
+      {/* Boat Owner Trip Economics & Crew Share ("Panku") */}
+      <TripCrewShareCard
+        harbourName={data.tenant?.name_en ?? 'Munambam Harbour'}
+        vesselName={vessel?.vessel_name_en ?? 'Vessel'}
+        fishermanName={fisherman?.full_name ?? 'Boat Owner'}
+        netAuctionProceedsPaise={totalNetPaise > 0n ? totalNetPaise : BigInt(payableAccount?.balance_paise ?? '0')}
+        onPerCrewShareChange={setPerCrewSharePaise}
+      />
 
       {/* Today's Catch Sales Table */}
       <Card

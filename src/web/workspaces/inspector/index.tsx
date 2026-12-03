@@ -8,6 +8,7 @@ import {
   OctagonAlert,
   CheckCircle2,
   ArchiveRestore,
+  FileBadge2,
 } from 'lucide-react';
 import {
   Button,
@@ -39,6 +40,7 @@ import { BulkActionToolbar } from '@web/app/components/BulkActionToolbar.tsx';
 import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import type { InspectionGrade } from '@shared/ids.ts';
 import { useI18n } from '@web/i18n/index.tsx';
+import { ExportHealthCertModal, QimSensoryChecklist } from './QimChecklistAndCert.tsx';
 
 const getLotRowId = (r: LotRow): string => r.lot_id;
 
@@ -88,6 +90,8 @@ export const InspectorWorkspace: React.FC<{
     'Clear cornea, bright red gills, firm elastic flesh, core temp <= 2.5°C'
   );
   const [submitting, setSubmitting] = useState(false);
+  const [autoNextLot, setAutoNextLot] = useState(true);
+  const [certModalLot, setCertModalLot] = useState<LotRow | null>(null);
   const [loadingAiAssist, setLoadingAiAssist] = useState(false);
   const [aiAdvisory, setAiAdvisory] = useState<{
     available: boolean;
@@ -143,13 +147,22 @@ export const InspectorWorkspace: React.FC<{
         },
       });
       const readableGrade = humanizeCode(res.grade);
+      let nextNote = '';
+      if (autoNextLot && data.lots.length > 1) {
+        const idx = data.lots.findIndex((l) => l.lot_id === selectedLot.lot_id);
+        const nextLot = data.lots[(idx + 1) % data.lots.length];
+        if (nextLot && nextLot.lot_id !== selectedLot.lot_id) {
+          handleSelectLot(nextLot);
+          nextNote = ` Auto-advanced to ${nextLot.lot_code}.`;
+        }
+      }
       setFeedback({
         tone: res.grade === 'REJECTED_UNFIT' ? 'danger' : 'ok',
         title: `Lot ${selectedLot.lot_code} certified: ${readableGrade}`,
         msg:
-          res.grade === 'REJECTED_UNFIT'
+          (res.grade === 'REJECTED_UNFIT'
             ? 'Lot quarantined and blocked from auction. Any sale attempt will be rejected.'
-            : `Lot cleared for auction under ${readableGrade}.`,
+            : `Lot cleared for auction under ${readableGrade}.`) + nextNote,
       });
       await onRefresh();
     } catch (err) {
@@ -308,6 +321,25 @@ export const InspectorWorkspace: React.FC<{
         <span className="text-xs text-[var(--text-secondary)]">{r.inspection_notes}</span>
       ),
     },
+    {
+      key: 'cert',
+      header: 'Certificate',
+      align: 'right',
+      render: (r) => (
+        <Button
+          variant="outline"
+          size="sm"
+          data-testid={`open-health-cert-${r.lot_id}`}
+          icon={<FileBadge2 className="w-3.5 h-3.5" />}
+          onClick={(e) => {
+            e.stopPropagation();
+            setCertModalLot(r);
+          }}
+        >
+          Health Cert
+        </Button>
+      ),
+    },
   ];
 
   if (loading) {
@@ -390,7 +422,20 @@ export const InspectorWorkspace: React.FC<{
         />
       </div>
 
-      <Card title={t('workspaces.inspectorCard')}>
+      <Card
+        title={t('workspaces.inspectorCard')}
+        actions={
+          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] cursor-pointer select-none">
+            <input
+              type="checkbox"
+              data-testid="inspector-auto-next-toggle"
+              checked={autoNextLot}
+              onChange={(e) => setAutoNextLot(e.target.checked)}
+            />
+            <span>Auto-Next Lot</span>
+          </label>
+        }
+      >
         <form onSubmit={handleSaveInspection} className="flex flex-col gap-5">
           {loadingAiAssist ? (
             <div
@@ -589,6 +634,20 @@ export const InspectorWorkspace: React.FC<{
             </div>
           </div>
 
+          {/* 4. MPEDA / EU Sensory Freshness Quick Scorecard */}
+          <QimSensoryChecklist
+            coreTempC={Number(coreTempC) || 2.0}
+            onApplyScorecard={(recommendedGrade, generatedNotes, score) => {
+              setGrade(recommendedGrade);
+              setNotes(generatedNotes);
+              setFeedback({
+                tone: recommendedGrade === 'REJECTED_UNFIT' ? 'warn' : 'info',
+                title: `QIM Scorecard Applied (${score}/100)`,
+                msg: `Recommended ${humanizeCode(recommendedGrade)} and filled statutory inspection notes.`,
+              });
+            }}
+          />
+
           <div className="flex items-center justify-end gap-3">
             <Button
               type="submit"
@@ -651,6 +710,15 @@ export const InspectorWorkspace: React.FC<{
           onRowClick={handleSelectLot}
         />
       </Card>
+
+      <ExportHealthCertModal
+        open={Boolean(certModalLot)}
+        onClose={() => setCertModalLot(null)}
+        lot={certModalLot}
+        species={data.species.find((s) => s.species_id === certModalLot?.species_id)}
+        vessel={data.vessels.find((v) => v.vessel_id === certModalLot?.vessel_id)}
+        harbourName={data.tenant?.name_en ?? 'Munambam Harbour'}
+      />
     </div>
   );
 };

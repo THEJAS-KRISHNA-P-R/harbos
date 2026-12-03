@@ -10,6 +10,8 @@ import {
   ArrowRight,
   Clock,
   ArchiveRestore,
+  QrCode,
+  MessageSquare,
 } from 'lucide-react';
 import {
   Button,
@@ -59,6 +61,10 @@ import {
 import { MasterdataCsvPanel } from './MasterdataCsvPanel.tsx';
 import { ReportsShadowPanel } from './ReportsShadowPanel.tsx';
 import { HarbourCollectionsCard } from './HarbourCollectionsCard.tsx';
+import { DailyMarketRateTicker } from './DailyMarketRateTicker.tsx';
+import { GatePassVerifierModal } from './GatePassVerifierModal.tsx';
+import { DailyBriefingModal } from './DailyBriefingModal.tsx';
+import { DailyMarketRateTicker } from './DailyMarketRateTicker.tsx';
 
 const getBatchRowId = (r: PayoutBatchRow): string => r.batch_id;
 const getReversalRowId = (r: ReversalRow): string => r.reversal_id;
@@ -97,6 +103,8 @@ export const HarbourWorkspace: React.FC<{
   const [auditSearchQuery, setAuditSearchQuery] = useState('');
   const [auditRoleFilter, setAuditRoleFilter] = useState('ALL');
   const [bankExportFormat, setBankExportFormat] = useState<BankPayoutFormat>('FEDERAL_BANK');
+  const [gateVerifierOpen, setGateVerifierOpen] = useState(false);
+  const [briefingOpen, setBriefingOpen] = useState(false);
   const [reversalJournalId, setReversalJournalId] = useState('');
   const [reversalReason, setReversalReason] = useState('');
   const [showRequestReversal, setShowRequestReversal] = useState(false);
@@ -887,7 +895,25 @@ export const HarbourWorkspace: React.FC<{
               </span>
             </p>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="open-gate-verifier-btn"
+              icon={<QrCode className="w-3.5 h-3.5" />}
+              onClick={() => setGateVerifierOpen(true)}
+            >
+              Verify Gate Pass
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              data-testid="open-shift-briefing-btn"
+              icon={<MessageSquare className="w-3.5 h-3.5" />}
+              onClick={() => setBriefingOpen(true)}
+            >
+              Shift Briefing
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -1073,6 +1099,8 @@ export const HarbourWorkspace: React.FC<{
               ))}
             </div>
           </section>
+
+          <DailyMarketRateTicker data={data} />
 
           <div
             data-testid="harbour-office-grid"
@@ -1605,6 +1633,18 @@ export const HarbourWorkspace: React.FC<{
           {auditLogsSection}
         </div>
       )}
+
+      <GatePassVerifierModal
+        open={gateVerifierOpen}
+        onClose={() => setGateVerifierOpen(false)}
+        data={data}
+      />
+
+      <DailyBriefingModal
+        open={briefingOpen}
+        onClose={() => setBriefingOpen(false)}
+        data={data}
+      />
     </div>
   );
 };

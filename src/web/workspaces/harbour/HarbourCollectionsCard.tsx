@@ -1,12 +1,17 @@
 import React, { useMemo, useState } from 'react';
-import { Wallet, CheckCircle2, ReceiptText } from 'lucide-react';
+import { Wallet, CheckCircle2, ReceiptText, QrCode } from 'lucide-react';
 import { Badge, Button, Card, Input, Select, Toast } from '@web/ui/index.tsx';
+import { QrCodeSvg } from '@web/shared/QrCodeSvg.tsx';
 import {
   apiRequest,
   formatInrFromPaise,
   type BootstrapData,
   type BuyerRow,
 } from '@web/lib/api.ts';
+import {
+  buildUpiPaymentUri,
+  deriveHarbourEscrowVpa,
+} from '@web/lib/upi-and-gatepass.ts';
 
 type PaymentChannel = 'UPI_ESCROW' | 'NEFT' | 'RTGS' | 'IMPS' | 'NODAL_TRANSFER';
 
@@ -35,6 +40,7 @@ export const HarbourCollectionsCard: React.FC<{
   const [amountRupees, setAmountRupees] = useState<string>('');
   const [paymentChannel, setPaymentChannel] = useState<PaymentChannel>('UPI_ESCROW');
   const [referenceNo, setReferenceNo] = useState<string>('UPI-2026-CLG-001');
+  const [showUpiQr, setShowUpiQr] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
     tone: 'ok' | 'warn' | 'danger';
@@ -200,18 +206,64 @@ export const HarbourCollectionsCard: React.FC<{
                   Record Payment — #{activeBuyer.paddle_no} {activeBuyer.buyer_name}
                 </span>
               </div>
-              <button
-                type="button"
-                onClick={() =>
-                  setAmountRupees(
-                    (Number(BigInt(activeBuyer.unsettled_payables_paise)) / 100).toFixed(2)
-                  )
-                }
-                className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
-              >
-                Fill full due ({formatInrFromPaise(activeBuyer.unsettled_payables_paise)})
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  data-testid="toggle-clerk-upi-qr-btn"
+                  onClick={() => setShowUpiQr((prev) => !prev)}
+                  className="text-[11px] font-semibold text-[var(--brand)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                >
+                  <QrCode className="w-3.5 h-3.5" />
+                  {showUpiQr ? 'Hide Counter UPI QR' : 'Show UPI QR'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAmountRupees(
+                      (Number(BigInt(activeBuyer.unsettled_payables_paise)) / 100).toFixed(2)
+                    )
+                  }
+                  className="text-[11px] font-semibold text-[var(--brand)] hover:underline cursor-pointer"
+                >
+                  Fill full due ({formatInrFromPaise(activeBuyer.unsettled_payables_paise)})
+                </button>
+              </div>
             </div>
+
+            {showUpiQr && (() => {
+              const numericRupees = Number(amountRupees);
+              const qrAmountPaise =
+                Number.isFinite(numericRupees) && numericRupees > 0
+                  ? BigInt(Math.round(numericRupees * 100))
+                  : BigInt(activeBuyer.unsettled_payables_paise);
+              const vpa = deriveHarbourEscrowVpa(data.tenant?.slug);
+              const upiUri = buildUpiPaymentUri({
+                payeeVpa: vpa,
+                payeeName: `${data.tenant?.name_en ?? 'Harbour'} Escrow`,
+                amountPaise: qrAmountPaise,
+                transactionRef: referenceNo.trim() || `HMS-P${activeBuyer.paddle_no}`,
+                transactionNote: `Harbour settlement #${activeBuyer.paddle_no}`,
+              });
+              return (
+                <div
+                  data-testid="clerk-counter-upi-qr"
+                  className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] flex flex-col sm:flex-row items-center gap-3.5"
+                >
+                  <QrCodeSvg value={upiUri} size={108} title={`Counter UPI QR #${activeBuyer.paddle_no}`} />
+                  <div className="min-w-0 flex-1 text-xs flex flex-col gap-1">
+                    <div className="font-bold text-[var(--text-primary)]">
+                      Counter UPI QR · {formatInrFromPaise(qrAmountPaise)}
+                    </div>
+                    <div className="text-[var(--text-secondary)] font-mono-code truncate">
+                      VPA: {vpa}
+                    </div>
+                    <div className="text-[var(--text-muted)]">
+                      Let buyer scan from GPay / PhonePe, then paste the UTR reference below to post immediately.
+                    </div>
+                  </div>
+                </div>
+              );
+            })()}
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
               <Input

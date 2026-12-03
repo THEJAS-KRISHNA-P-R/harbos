@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Gavel,
   ShieldCheck,
@@ -12,6 +12,9 @@ import {
   AlertTriangle,
   RefreshCw,
   ArchiveRestore,
+  Radio,
+  Monitor,
+  Zap,
 } from 'lucide-react';
 import {
   Button,
@@ -48,6 +51,12 @@ import { BulkActionToolbar } from '@web/app/components/BulkActionToolbar.tsx';
 import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import { DocksidePrintSlip } from '@web/shared/DocksidePrintSlip.tsx';
 import { BarcodeScannerModal } from '@web/shared/BarcodeScannerModal.tsx';
+import { useAuctionFloor } from '@web/lib/useAuctionFloor.ts';
+import { computeDutchClockCurrentPricePaise } from '@web/lib/market-intelligence.ts';
+import { HarbourTvBoardModal } from './HarbourTvBoardModal.tsx';
+import { useAuctionFloor } from '@web/lib/useAuctionFloor.ts';
+import { computeDutchClockCurrentPricePaise } from '@web/lib/market-intelligence.ts';
+import { HarbourTvBoardModal } from './HarbourTvBoardModal.tsx';
 
 const getAllocationRowId = (r: AllocationRow): string => r.allocation_id;
 
@@ -62,11 +71,13 @@ const AUCTION_MODE_OPTIONS: ReadonlyArray<{ value: AuctionMode; label: string }>
 export const PitWorkspace: React.FC<{
   data: BootstrapData;
   token: string;
+  realtimeTick?: number;
   loading?: boolean;
   refreshing?: boolean;
   onRefresh: () => Promise<void>;
-}> = ({ data, token, loading = false, refreshing = false, onRefresh }) => {
+}> = ({ data, token, realtimeTick = 0, loading = false, refreshing = false, onRefresh }) => {
   const { t } = useI18n();
+  const { floor, broadcastActiveLot, refreshFloor } = useAuctionFloor({ token, realtimeTick });
   const tenantScope = data.tenant?.tenant_id ?? 'TEN-MUN';
   const allocationSelection = useBulkSelection({
     rows: data.allocations,
@@ -104,11 +115,21 @@ export const PitWorkspace: React.FC<{
   const [saleSlipAlloc, setSaleSlipAlloc] = useState<AllocationRow | null>(null);
   const [slipFormat, setSlipFormat] = useState<'80mm' | 'A4'>('80mm');
   const [isReprint, setIsReprint] = useState(false);
+  const [tvBoardOpen, setTvBoardOpen] = useState(false);
+  const [broadcasting, setBroadcasting] = useState(false);
+  const [autoNextLot, setAutoNextLot] = useState(true);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [feedback, setFeedback] = useState<{
     tone: 'ok' | 'warn' | 'danger' | 'info';
     title: string;
     msg: string;
   } | null>(null);
+
+  useEffect(() => {
+    if (floor?.auctionMode !== 'DUTCH_CLOCK' || !floor.dutchStartedAtIso) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [floor?.auctionMode, floor?.dutchStartedAtIso]);
 
   const currentLot = data.lots.find((l) => l.lot_id === selectedLotId) ?? data.lots[0];
   const currentVessel = data.vessels.find((v) => v.vessel_id === currentLot?.vessel_id);
@@ -171,6 +192,72 @@ export const PitWorkspace: React.FC<{
     }
   };
 
+  const activeLotBids = useMemo(
+    () => (floor?.bids ?? []).filter((b) => b.lotId === currentLot?.lot_id),
+    [floor?.bids, currentLot?.lot_id]
+  );
+
+  const isCurrentLotOnBlock = Boolean(
+    currentLot && floor?.activeLotId && floor.activeLotId === currentLot.lot_id
+  );
+
+  const activeDutchTick = useMemo(() => {
+    if (
+      !currentLot ||
+      !isCurrentLotOnBlock ||
+      floor?.auctionMode !== 'DUTCH_CLOCK' ||
+      !floor.dutchStartPricePaise ||
+      !floor.dutchStartedAtIso
+    ) {
+      return null;
+    }
+    return computeDutchClockCurrentPricePaise({
+      startPricePaise: BigInt(floor.dutchStartPricePaise),
+      stepPaise: BigInt(floor.dutchStepPaise ?? '1000'),
+      floorPricePaise: BigInt(currentSpecies?.floor_price_paise_per_kg ?? '0'),
+      intervalSec: floor.dutchIntervalSec,
+      startedAtMs: Date.parse(floor.dutchStartedAtIso),
+      nowMs,
+    });
+  }, [currentLot, currentSpecies, floor, isCurrentLotOnBlock, nowMs]);
+
+  const handleBroadcastCurrentLot = async (overrideMode?: AuctionMode): Promise<void> => {
+    if (!currentLot) return;
+    const modeToUse = overrideMode ?? auctionMode;
+    setBroadcasting(true);
+    try {
+      const floorPaise = BigInt(currentSpecies?.floor_price_paise_per_kg ?? '50000');
+      const dutchStartPaise =
+        modeToUse === 'DUTCH_CLOCK' ? (floorPaise + 10000n).toString() : null;
+      await broadcastActiveLot({
+        lotId: currentLot.lot_id,
+        auctionMode: modeToUse,
+        dutchStartPricePaise: dutchStartPaise,
+        dutchStepPaise: modeToUse === 'DUTCH_CLOCK' ? '1000' : null,
+        dutchIntervalSec: 3,
+      });
+      if (overrideMode) {
+        setAuctionMode(overrideMode);
+      }
+      setFeedback({
+        tone: 'ok',
+        title: `Broadcast live · ${currentLot.lot_code}`,
+        msg:
+          modeToUse === 'DUTCH_CLOCK'
+            ? `Dutch Clock started at ${formatInrFromPaise(dutchStartPaise ?? '0')}/kg (drops ₹10 every 3s) across Harbour TV & Buyer screens.`
+            : `${currentSpecies?.name_en ?? currentLot.lot_code} is now live on the Harbour TV Board & Buyer live bidding terminals.`,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'danger',
+        title: 'Broadcast failed',
+        msg: err instanceof Error ? err.message : 'Unable to broadcast active lot',
+      });
+    } finally {
+      setBroadcasting(false);
+    }
+  };
+
   const handleConfirmAllocation = async (): Promise<void> => {
     if (!currentLot) return;
     setSubmitting(true);
@@ -206,6 +293,23 @@ export const PitWorkspace: React.FC<{
       });
 
       setLastLatencyMs(res.serverLatencyMs);
+      let autoNextNote = '';
+      if (autoNextLot && res.remainingBoxes === 0) {
+        const nextOpen = openLots.find((l) => l.lot_id !== currentLot.lot_id);
+        if (nextOpen) {
+          handleSelectLot(nextOpen.lot_id);
+          autoNextNote = ` Auto-advanced to ${nextOpen.lot_code}.`;
+          if (isCurrentLotOnBlock) {
+            void broadcastActiveLot({
+              lotId: nextOpen.lot_id,
+              auctionMode,
+            }).catch(() => {
+              void refreshFloor();
+            });
+          }
+        }
+      }
+
       setFeedback({
         tone: res.floorWarningTriggered ? 'warn' : 'ok',
         title: `Sale confirmed · ${res.allocationId}`,
@@ -213,9 +317,9 @@ export const PitWorkspace: React.FC<{
           res.fishermanNetPaise
         )} · Bonus ${formatInrFromPaise(res.bonusEscrowPaise)} · ${res.remainingBoxes} boxes left.${
           res.floorWarningTriggered ? ' Below floor price: flagged.' : ''
-        }`,
+        }${autoNextNote}`,
       });
-      await onRefresh();
+      await Promise.all([onRefresh(), refreshFloor()]);
     } catch (err) {
       setFeedback({
         tone: 'danger',
@@ -319,24 +423,47 @@ export const PitWorkspace: React.FC<{
             </p>
           </div>
         </div>
-        <div className="flex items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          <Button
+            variant={isCurrentLotOnBlock ? 'primary' : 'outline'}
+            size="sm"
+            data-testid="broadcast-active-lot-btn"
+            icon={<Radio className="w-4 h-4" />}
+            loading={broadcasting}
+            disabled={!currentLot || isLotBlocked || isLotSoldOut}
+            onClick={() => void handleBroadcastCurrentLot()}
+          >
+            {isCurrentLotOnBlock ? 'On TV Block' : 'Broadcast to TV'}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="open-tv-board-btn"
+            icon={<Monitor className="w-4 h-4" />}
+            onClick={() => setTvBoardOpen(true)}
+          >
+            Harbour TV Board
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            icon={<ScanLine className="w-4 h-4" />}
+            onClick={() => setScannerOpen(true)}
+          >
+            {t('actions.scanLotQr')}
+          </Button>
           <Button
             variant="outline"
             size="sm"
             aria-label="Refresh auction lots"
             icon={<RefreshCw className="w-4 h-4" />}
             loading={refreshing}
-            onClick={() => void onRefresh()}
+            onClick={() => {
+              void onRefresh();
+              void refreshFloor();
+            }}
           >
             Refresh
-          </Button>
-          <Button
-            variant="secondary"
-            size="sm"
-            icon={<ScanLine className="w-4 h-4" />}
-            onClick={() => setScannerOpen(true)}
-          >
-            {t('actions.scanLotQr')}
           </Button>
         </div>
       </div>
@@ -754,6 +881,115 @@ export const PitWorkspace: React.FC<{
                 </span>
               </div>
 
+              {isCurrentLotOnBlock && (
+                <div
+                  data-testid="pit-on-block-banner"
+                  className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--brand-fg)] bg-[var(--brand)] rounded-[var(--radius-control)] px-3 py-1.5"
+                >
+                  <span className="inline-flex items-center gap-1.5">
+                    <Radio className="w-3.5 h-3.5 shrink-0" />
+                    <span>LIVE ON HARBOUR TV &amp; BUYER TERMINALS</span>
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setTvBoardOpen(true)}
+                    className="underline cursor-pointer shrink-0"
+                  >
+                    Open TV
+                  </button>
+                </div>
+              )}
+
+              {auctionMode === 'DUTCH_CLOCK' && (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-control)] px-3 py-2">
+                  <div className="flex items-center gap-1.5 font-semibold text-[var(--text-primary)]">
+                    <Timer className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+                    {activeDutchTick ? (
+                      <span className="tabular-nums">
+                        Dutch Clock: <strong>{formatInrFromPaise(activeDutchTick.currentPricePaise)}/kg</strong>
+                        {activeDutchTick.atFloor ? ' (at floor)' : ''}
+                      </span>
+                    ) : (
+                      <span>Dutch Clock ready to broadcast</span>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    {activeDutchTick ? (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        onClick={() =>
+                          setBidPriceRupeesPerKg(
+                            String(Math.round(Number(activeDutchTick.currentPricePaise) / 100))
+                          )
+                        }
+                      >
+                        Lock Rate
+                      </Button>
+                    ) : null}
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      loading={broadcasting}
+                      onClick={() => void handleBroadcastCurrentLot('DUTCH_CLOCK')}
+                    >
+                      {activeDutchTick ? 'Restart Clock' : 'Start Clock'}
+                    </Button>
+                  </div>
+                </div>
+              )}
+
+              {activeLotBids.length > 0 && (
+                <div
+                  data-testid="pit-incoming-bids-strip"
+                  className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] p-2.5 flex flex-col gap-2"
+                >
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-secondary)]">
+                    <span className="inline-flex items-center gap-1">
+                      <Zap className="w-3.5 h-3.5 text-[var(--brand)]" />
+                      Incoming Live Buyer Bids ({activeLotBids.length})
+                    </span>
+                    <span className="text-[var(--text-muted)]">1-tap to load</span>
+                  </div>
+                  <div className="flex flex-col gap-1.5">
+                    {activeLotBids.slice(0, 3).map((bid) => (
+                      <div
+                        key={bid.bidId}
+                        className="flex items-center justify-between gap-2 text-xs bg-[var(--bg-sunken)]/70 rounded-[var(--radius-control)] px-2.5 py-1.5"
+                      >
+                        <div className="min-w-0 truncate">
+                          <span className="font-bold text-[var(--text-primary)]">
+                            #{bid.paddleNo} {bid.buyerName}
+                          </span>
+                          <span className="text-[var(--text-secondary)] tabular-nums">
+                            {' '}· {formatInrFromPaise(bid.pricePerKgPaise)}/kg · {bid.boxesRequested} box
+                          </span>
+                        </div>
+                        <Button
+                          size="sm"
+                          variant="primary"
+                          data-testid={`accept-floor-bid-${bid.bidId}`}
+                          onClick={() => {
+                            setSelectedBuyerId(bid.buyerId);
+                            setBoxesRequested(String(clampBoxCount(bid.boxesRequested, maxBoxes)));
+                            setBidPriceRupeesPerKg(
+                              String(Math.round(Number(BigInt(bid.pricePerKgPaise)) / 100))
+                            );
+                            setFeedback({
+                              tone: 'info',
+                              title: `Loaded bid from #${bid.paddleNo}`,
+                              msg: `${formatInrFromPaise(bid.pricePerKgPaise)}/kg for ${bid.boxesRequested} boxes ready — tap Hammer to confirm.`,
+                            });
+                          }}
+                        >
+                          Accept Bid
+                        </Button>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {isLotBlocked && (
                 <div className="flex items-center gap-2 text-xs font-semibold text-[var(--danger-fg)] bg-[var(--danger-bg)] rounded-[var(--radius-control)] px-3 py-2">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
@@ -763,7 +999,20 @@ export const PitWorkspace: React.FC<{
             </section>
           )}
 
-          <Card title={t('pit.bidAndConfirmTitle')}>
+          <Card
+            title={t('pit.bidAndConfirmTitle')}
+            actions={
+              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  data-testid="pit-auto-next-toggle"
+                  checked={autoNextLot}
+                  onChange={(e) => setAutoNextLot(e.target.checked)}
+                />
+                <span>Auto-Next Lot</span>
+              </label>
+            }
+          >
             <div className="flex flex-col gap-3">
               <Keypad
                 value={bidPriceRupeesPerKg}
@@ -938,6 +1187,14 @@ export const PitWorkspace: React.FC<{
         onScanSuccess={handleLotQrScan}
         title={t('actions.scanLotQr')}
         placeholder="e.g. LOT-2026-001"
+      />
+
+      <HarbourTvBoardModal
+        open={tvBoardOpen}
+        onClose={() => setTvBoardOpen(false)}
+        data={data}
+        floor={floor}
+        fallbackLotId={currentLot?.lot_id ?? null}
       />
     </div>
   );

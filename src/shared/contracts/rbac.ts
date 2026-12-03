@@ -146,6 +146,17 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
   { method: 'GET', pattern: '/api/v1/events/stream', roles: ALL_ROLES },
   { method: 'GET', pattern: '/api/v1/lots', roles: ALL_ROLES },
   { method: 'GET', pattern: '/api/v1/allocations', roles: ALL_ROLES },
+  { method: 'GET', pattern: '/api/v1/auction/floor', roles: ALL_ROLES },
+  {
+    method: 'POST',
+    pattern: '/api/v1/auction/floor/active-lot',
+    roles: ['LICENSED_AUCTIONEER', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/auction/floor/bid',
+    roles: ['WHOLESALE_BUYER', 'LICENSED_AUCTIONEER', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
   {
     method: 'GET',
     pattern: '/api/v1/ledger/journals',

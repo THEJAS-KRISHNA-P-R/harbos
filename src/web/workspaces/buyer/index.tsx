@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Gavel, FileDown, Printer, Minus, Plus, ArchiveRestore } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Gavel, FileDown, Printer, Minus, Plus, ArchiveRestore, Radio, Timer, Truck } from 'lucide-react';
 import {
   Button,
   Card,
@@ -12,7 +12,6 @@ import {
   type DataTableColumn,
 } from '@web/ui/index.tsx';
 import {
-  apiRequest,
   downloadTextFile,
   formatInrFromPaise,
   formatKgFromGrams,
@@ -26,32 +25,67 @@ import { BulkActionToolbar } from '@web/app/components/BulkActionToolbar.tsx';
 import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import { DocksidePrintSlip } from '@web/shared/DocksidePrintSlip.tsx';
 import { extractManglishName } from '@web/lib/ui-formatters.ts';
+import { useAuctionFloor } from '@web/lib/useAuctionFloor.ts';
+import { computeDutchClockCurrentPricePaise } from '@web/lib/market-intelligence.ts';
+import { BuyerUpiPayCard, GateExitPassModal } from './BuyerUpiAndGateModals.tsx';
 
 const getPurchaseRowId = (r: AllocationRow): string => r.allocation_id;
 
 export const BuyerWorkspace: React.FC<{
   data: BootstrapData;
   token: string;
+  realtimeTick?: number;
+  currentUserEntityRefId?: string | null;
   loading?: boolean;
   refreshing?: boolean;
   onRefresh: () => Promise<void>;
-}> = ({ data, token, loading = false, refreshing = false, onRefresh }) => {
+}> = ({
+  data,
+  token,
+  realtimeTick = 0,
+  currentUserEntityRefId = null,
+  loading = false,
+  refreshing = false,
+  onRefresh,
+}) => {
   const { t } = useI18n();
-  const buyer = data.buyers[0];
+  const { floor, placeLiveBid } = useAuctionFloor({ token, realtimeTick });
+  const buyer = useMemo(
+    () =>
+      (currentUserEntityRefId
+        ? data.buyers.find((b) => b.buyer_id === currentUserEntityRefId)
+        : undefined) ?? data.buyers[0],
+    [data.buyers, currentUserEntityRefId]
+  );
+
+  const buyerAllocations = useMemo(() => {
+    if (!buyer) return data.allocations;
+    const own = data.allocations.filter((a) => a.buyer_id === buyer.buyer_id);
+    return own.length > 0 ? own : data.allocations;
+  }, [data.allocations, buyer]);
+
   const [bidPriceRupees, setBidPriceRupees] = useState('760');
   const [bidBoxes, setBidBoxes] = useState('2');
   const [submittingLotId, setSubmittingLotId] = useState<string | null>(null);
   const [slipAlloc, setSlipAlloc] = useState<AllocationRow | null>(null);
+  const [gatePassAlloc, setGatePassAlloc] = useState<AllocationRow | null>(null);
   const [slipFormat, setSlipFormat] = useState<'80mm' | 'A4'>('80mm');
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [feedback, setFeedback] = useState<{
     tone: 'ok' | 'warn' | 'danger' | 'info';
     title: string;
     msg: string;
   } | null>(null);
 
+  useEffect(() => {
+    if (floor?.auctionMode !== 'DUTCH_CLOCK' || !floor.dutchStartedAtIso) return;
+    const timer = setInterval(() => setNowMs(Date.now()), 500);
+    return () => clearInterval(timer);
+  }, [floor?.auctionMode, floor?.dutchStartedAtIso]);
+
   const tenantScope = data.tenant?.tenant_id ?? 'TEN-MUN';
   const purchaseSelection = useBulkSelection({
-    rows: data.allocations,
+    rows: buyerAllocations,
     getRowId: getPurchaseRowId,
     archiveScopeKey: `${tenantScope}.buyer.purchases`,
   });
@@ -62,39 +96,64 @@ export const BuyerWorkspace: React.FC<{
   const holdsPaise = BigInt(buyer?.active_holds_paise ?? '0');
   const availablePaise = escrowPaise + creditPaise - payablesPaise - holdsPaise;
 
-  const handleRemoteBid = async (lot: LotRow): Promise<void> => {
+  const liveBlockLot = useMemo(
+    () => (floor?.activeLotId ? data.lots.find((l) => l.lot_id === floor.activeLotId) : undefined),
+    [floor?.activeLotId, data.lots]
+  );
+  const liveBlockSpecies = useMemo(
+    () =>
+      liveBlockLot ? data.species.find((s) => s.species_id === liveBlockLot.species_id) : undefined,
+    [liveBlockLot, data.species]
+  );
+  const liveBlockBids = useMemo(
+    () => (floor?.bids ?? []).filter((b) => b.lotId === liveBlockLot?.lot_id),
+    [floor?.bids, liveBlockLot?.lot_id]
+  );
+  const liveDutchTick = useMemo(() => {
+    if (
+      !liveBlockLot ||
+      floor?.auctionMode !== 'DUTCH_CLOCK' ||
+      !floor.dutchStartPricePaise ||
+      !floor.dutchStartedAtIso
+    ) {
+      return null;
+    }
+    return computeDutchClockCurrentPricePaise({
+      startPricePaise: BigInt(floor.dutchStartPricePaise),
+      stepPaise: BigInt(floor.dutchStepPaise ?? '1000'),
+      floorPricePaise: BigInt(liveBlockSpecies?.floor_price_paise_per_kg ?? '0'),
+      intervalSec: floor.dutchIntervalSec,
+      startedAtMs: Date.parse(floor.dutchStartedAtIso),
+      nowMs,
+    });
+  }, [liveBlockLot, liveBlockSpecies, floor, nowMs]);
+
+  const handleRemoteBid = async (lot: LotRow, overridePricePaise?: bigint): Promise<void> => {
     if (!buyer) return;
     setSubmittingLotId(lot.lot_id);
     setFeedback(null);
     try {
-      const pricePaise = BigInt(Math.round((Number(bidPriceRupees) || 500) * 100));
-      const res = await apiRequest<{
-        allocationId: string;
-        buyerPayablePaise: string;
-      }>(`/api/v1/lots/${lot.lot_id}/allocate`, {
-        method: 'POST',
-        token,
-        idempotencyKey: `buyer-${lot.lot_id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-        body: {
-          sessionId: 'SES-MUN-MORNING-01',
-          auctionMode: 'HYBRID_REMOTE',
-          auctioneerLicenceId: 'LIC-MUN-001',
-          buyerId: buyer.buyer_id,
-          boxesRequested: Math.min(lot.available_boxes, Math.max(1, Number(bidBoxes) || 1)),
-          pricePerKgPaise: pricePaise.toString(),
-          fencingToken: 10,
-        },
+      const pricePaise =
+        overridePricePaise ?? BigInt(Math.round((Number(bidPriceRupees) || 500) * 100));
+      const boxes = Math.min(lot.available_boxes, Math.max(1, Number(bidBoxes) || 1));
+      const res = await placeLiveBid({
+        lotId: lot.lot_id,
+        buyerId: buyer.buyer_id,
+        boxesRequested: boxes,
+        pricePerKgPaise: pricePaise.toString(),
       });
       setFeedback({
         tone: 'ok',
-        title: `Remote bid won · ${res.allocationId}`,
-        msg: `Invoice ${formatInrFromPaise(res.buyerPayablePaise)} charged against your trading limit.`,
+        title: `Live floor bid submitted · ${res.bid.bidId}`,
+        msg: `Sent credit-verified bid of ${formatInrFromPaise(res.bid.pricePerKgPaise)}/kg (${boxes} ${
+          boxes === 1 ? 'box' : 'boxes'
+        }) on ${lot.lot_code} straight to the auctioneer's Pit Pad.`,
       });
       await onRefresh();
     } catch (err) {
       setFeedback({
         tone: 'danger',
-        title: 'Remote bid rejected',
+        title: 'Live bid rejected',
         msg: err instanceof Error ? err.message : 'Bid failed',
       });
     } finally {
@@ -249,7 +308,16 @@ export const BuyerWorkspace: React.FC<{
       header: t('buyer.documentsHeader'),
       align: 'right',
       render: (r) => (
-        <div className="flex items-center justify-end gap-2">
+        <div className="flex flex-wrap items-center justify-end gap-1.5">
+          <Button
+            variant="primary"
+            size="sm"
+            data-testid={`open-gate-pass-${r.allocation_id}`}
+            icon={<Truck className="w-3.5 h-3.5" />}
+            onClick={() => setGatePassAlloc(r)}
+          >
+            Gate Pass
+          </Button>
           <Button
             variant="outline"
             size="sm"
@@ -363,6 +431,86 @@ export const BuyerWorkspace: React.FC<{
           </div>
         </dl>
       </section>
+
+      {/* Live Lot Currently On The Auction Block */}
+      {liveBlockLot && buyer && (
+        <section
+          aria-label="Live lot currently on the auction block"
+          data-testid="buyer-live-block-card"
+          className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border-2 border-[var(--brand)] p-4 sm:p-5 flex flex-col gap-3"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Radio className="w-4 h-4 text-[var(--brand)] shrink-0" />
+              <span className="text-xs font-bold uppercase tracking-wider text-[var(--brand)]">
+                Live On The Auction Block · {liveBlockLot.lot_code}
+              </span>
+            </div>
+            <span className="text-xs font-mono-code tabular-nums text-[var(--text-secondary)]">
+              {liveBlockLot.available_boxes} boxes ({formatKgFromGrams(liveBlockLot.available_grams)}) left
+            </span>
+          </div>
+
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3 min-w-0">
+              <span className="w-11 h-11 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] inline-flex items-center justify-center shrink-0">
+                <SpeciesGlyph
+                  code={`${liveBlockSpecies?.code ?? ''} ${liveBlockSpecies?.name_en ?? ''}`}
+                  size={26}
+                />
+              </span>
+              <div className="min-w-0">
+                <div className="text-base sm:text-lg font-bold text-[var(--text-primary)] truncate">
+                  {liveBlockSpecies?.name_en ?? liveBlockLot.species_id}
+                </div>
+                <div className="text-xs text-[var(--text-secondary)] tabular-nums">
+                  Floor {formatInrFromPaise(liveBlockSpecies?.floor_price_paise_per_kg ?? '0')}/kg
+                  {liveBlockBids[0]
+                    ? ` · Leading bid ${formatInrFromPaise(liveBlockBids[0].pricePerKgPaise)}/kg by #${liveBlockBids[0].paddleNo}`
+                    : ' · No live floor bids yet'}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+              {liveDutchTick && (
+                <div className="px-3 py-1.5 rounded-[var(--radius-control)] bg-[var(--warning-bg)] text-[var(--warning)] text-xs font-bold tabular-nums inline-flex items-center gap-1.5">
+                  <Timer className="w-3.5 h-3.5" />
+                  <span>Dutch: {formatInrFromPaise(liveDutchTick.currentPricePaise)}/kg</span>
+                </div>
+              )}
+              <Button
+                variant="primary"
+                size="sm"
+                data-testid="buyer-place-live-block-bid-btn"
+                icon={<Gavel className="w-4 h-4" />}
+                loading={submittingLotId === liveBlockLot.lot_id}
+                disabled={liveBlockLot.available_boxes <= 0}
+                onClick={() =>
+                  void handleRemoteBid(
+                    liveBlockLot,
+                    liveDutchTick ? liveDutchTick.currentPricePaise : undefined
+                  )
+                }
+              >
+                {liveDutchTick
+                  ? `Take at ${formatInrFromPaise(liveDutchTick.currentPricePaise)}/kg`
+                  : `Place Live Bid · ₹${bidPriceRupees}/kg`}
+              </Button>
+            </div>
+          </div>
+        </section>
+      )}
+
+      {/* Dynamic NPCI UPI Pay QR for Instant Credit Recovery */}
+      {buyer && (
+        <BuyerUpiPayCard
+          harbourName={data.tenant?.name_en ?? 'Munambam Harbour'}
+          tenantSlug={data.tenant?.slug}
+          buyer={buyer}
+          payablesPaise={payablesPaise}
+        />
+      )}
 
       {/* Live Watchlist & Quick Remote Bid Controls */}
       <Card title={t('workspaces.buyerWatchlistTitle')}>
@@ -568,6 +716,19 @@ export const BuyerWorkspace: React.FC<{
             );
           })()}
       </Modal>
+
+      <GateExitPassModal
+        open={Boolean(gatePassAlloc)}
+        onClose={() => setGatePassAlloc(null)}
+        allocation={gatePassAlloc}
+        lot={data.lots.find((l) => l.lot_id === gatePassAlloc?.lot_id)}
+        species={data.species.find(
+          (s) => s.species_id === data.lots.find((l) => l.lot_id === gatePassAlloc?.lot_id)?.species_id
+        )}
+        buyer={buyer}
+        harbourName={data.tenant?.name_en ?? 'Munambam Harbour'}
+        creditCleared={availablePaise >= 0n}
+      />
     </div>
   );
 };

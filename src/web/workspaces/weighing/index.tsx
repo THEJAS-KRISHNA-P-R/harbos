@@ -1,5 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
-import { Bluetooth, Cable, QrCode, Scale, Printer, RefreshCw, ShieldAlert, ScanLine, ArchiveRestore } from 'lucide-react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Bluetooth,
+  Cable,
+  QrCode,
+  Scale,
+  Printer,
+  RefreshCw,
+  ShieldAlert,
+  ScanLine,
+  ArchiveRestore,
+  Calculator,
+  Ship,
+} from 'lucide-react';
 import {
   Button,
   Card,
@@ -36,6 +48,7 @@ import {
   detectScaleHardwareCapabilities,
   type ScaleReading,
 } from '@web/lib/hardware-scale.ts';
+import { CrateTareCalculatorPanel } from './CrateTareCalculatorPanel.tsx';
 
 const getWeighingLotRowId = (r: LotRow): string => r.lot_id;
 
@@ -105,8 +118,23 @@ export const WeighingWorkspace: React.FC<{
   } | null>(null);
   const [scaleDeviceName, setScaleDeviceName] = useState<string | null>(null);
   const [lastScaleReading, setLastScaleReading] = useState<ScaleReading | null>(null);
+  const [tarePanelOpen, setTarePanelOpen] = useState(true);
   const scaleDisconnectRef = useRef<(() => void | Promise<void>) | null>(null);
   const hardwareCaps = detectScaleHardwareCapabilities();
+
+  const vesselTally = useMemo(() => {
+    const vesselLots = data.lots.filter((l) => l.vessel_id === selectedVesselId);
+    const boxes = vesselLots.reduce((acc, l) => acc + l.total_boxes, 0);
+    const netGrams = vesselLots.reduce((acc, l) => acc + BigInt(l.net_grams), 0n);
+    const vessel = data.vessels.find((v) => v.vessel_id === selectedVesselId);
+    return {
+      vesselName: vessel?.vessel_name_en ?? 'Selected Vessel',
+      regNo: vessel?.registration_no ?? '',
+      lotCount: vesselLots.length,
+      boxes,
+      netGrams,
+    };
+  }, [data.lots, data.vessels, selectedVesselId]);
 
   useEffect(() => {
     return () => {
@@ -576,6 +604,23 @@ export const WeighingWorkspace: React.FC<{
             />
           </div>
 
+          <div
+            data-testid="weighing-vessel-tally"
+            className="px-3.5 py-2.5 rounded-[var(--radius-control)] bg-[var(--brand-soft)]/60 border border-[var(--navy-200)] flex flex-wrap items-center justify-between gap-2 text-xs"
+          >
+            <div className="inline-flex items-center gap-2 font-semibold text-[var(--brand-soft-fg)] min-w-0">
+              <Ship className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+              <span className="truncate">
+                Boat Running Tally · {vesselTally.vesselName}
+                {vesselTally.regNo ? ` (${vesselTally.regNo})` : ''}
+              </span>
+            </div>
+            <div className="font-mono-code tabular-nums text-[var(--text-primary)] font-semibold shrink-0">
+              {vesselTally.lotCount} {vesselTally.lotCount === 1 ? 'lot' : 'lots'} · {vesselTally.boxes}{' '}
+              boxes · {formatKgFromGrams(vesselTally.netGrams)} weighed today
+            </div>
+          </div>
+
           <div>
             <div className="text-[11px] sm:text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-2 sm:mb-3">
               {t('weighing.selectSpeciesPrompt')}
@@ -595,35 +640,67 @@ export const WeighingWorkspace: React.FC<{
             </div>
           </div>
 
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4 pt-2 border-t border-[var(--border-hair)]">
-            <Input
-              label={t('weighing.boxCount')}
-              type="number"
-              mono
-              dockSize
-              value={totalBoxes}
-              onChange={(e) => setTotalBoxes(e.target.value)}
-            />
-            <Input
-              label={t('weighing.netWeight')}
-              type="number"
-              step="0.001"
-              mono
-              dockSize
-              value={netKgInput}
-              onChange={(e) => setNetKgInput(e.target.value)}
-              hint={`Recorded to exact gram: ${Math.round((Number(netKgInput) || 0) * 1000).toLocaleString('en-IN')} g`}
-            />
-            <div className="col-span-2 sm:col-span-1">
+          <div className="flex flex-col gap-3 pt-2 border-t border-[var(--border-hair)]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                Catch Weight &amp; Cold-Chain Capture
+              </span>
+              <button
+                type="button"
+                data-testid="toggle-tare-panel-btn"
+                onClick={() => setTarePanelOpen((prev) => !prev)}
+                className="text-xs font-semibold text-[var(--brand)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+              >
+                <Calculator className="w-3.5 h-3.5" />
+                {tarePanelOpen ? 'Hide Gross/Ice Tare Calculator' : 'Gross / Ice Tare Calculator'}
+              </button>
+            </div>
+
+            {tarePanelOpen && (
+              <CrateTareCalculatorPanel
+                boxes={Math.max(1, Number(totalBoxes) || 1)}
+                onApplyNetKg={(netKg, note) => {
+                  setNetKgInput(netKg);
+                  setFeedback({
+                    tone: 'info',
+                    title: 'Net catch weight updated',
+                    msg: note,
+                  });
+                }}
+              />
+            )}
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
               <Input
-                label={t('weighing.coreTemp')}
+                label={t('weighing.boxCount')}
                 type="number"
-                step="0.1"
                 mono
                 dockSize
-                value={coreTempC}
-                onChange={(e) => setCoreTempC(e.target.value)}
+                value={totalBoxes}
+                onChange={(e) => setTotalBoxes(e.target.value)}
               />
+              <Input
+                label={t('weighing.netWeight')}
+                type="number"
+                step="0.001"
+                mono
+                dockSize
+                data-testid="weighing-net-kg-input"
+                value={netKgInput}
+                onChange={(e) => setNetKgInput(e.target.value)}
+                hint={`Recorded to exact gram: ${Math.round((Number(netKgInput) || 0) * 1000).toLocaleString('en-IN')} g`}
+              />
+              <div className="col-span-2 sm:col-span-1">
+                <Input
+                  label={t('weighing.coreTemp')}
+                  type="number"
+                  step="0.1"
+                  mono
+                  dockSize
+                  value={coreTempC}
+                  onChange={(e) => setCoreTempC(e.target.value)}
+                />
+              </div>
             </div>
           </div>
 

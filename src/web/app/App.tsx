@@ -543,9 +543,11 @@ export const App: React.FC = () => {
   // Live multi-device SSE synchronization across weighing, QC, pit pads, and harbour office
   const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [liveSyncNotice, setLiveSyncNotice] = useState<RealtimeHarbourEvent | null>(null);
+  const [realtimeTick, setRealtimeTick] = useState(0);
   const handleRealtimeEvent = useCallback(
     (ev: RealtimeHarbourEvent) => {
       setLiveSyncNotice(ev);
+      setRealtimeTick((n) => n + 1);
       if (realtimeRefreshTimerRef.current) {
         clearTimeout(realtimeRefreshTimerRef.current);
       }
@@ -1705,6 +1707,7 @@ export const App: React.FC = () => {
               <PitWorkspace
                 data={bootstrap}
                 token={token}
+                realtimeTick={realtimeTick}
                 loading={personaSwitching}
                 refreshing={bootstrapRefreshing}
                 onRefresh={() => loadBootstrap(token)}
@@ -1714,6 +1717,8 @@ export const App: React.FC = () => {
               <BuyerWorkspace
                 data={bootstrap}
                 token={token}
+                realtimeTick={realtimeTick}
+                currentUserEntityRefId={user?.entityRefId ?? null}
                 loading={personaSwitching}
                 refreshing={bootstrapRefreshing}
                 onRefresh={() => loadBootstrap(token)}
@@ -1722,6 +1727,7 @@ export const App: React.FC = () => {
             {activeWorkspace === 'fisher' && (
               <FisherWorkspace
                 data={bootstrap}
+                currentUserEntityRefId={user?.entityRefId ?? null}
                 loading={personaSwitching}
                 refreshing={bootstrapRefreshing}
               />
