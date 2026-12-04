@@ -9,6 +9,7 @@ import { verifyGateExitPassQr } from '../../src/web/lib/gate-pass-verifier.ts';
 import { buildGateExitPass } from '../../src/web/lib/upi-and-gatepass.ts';
 import { buildHarbourDailyBriefingText } from '../../src/web/lib/harbour-briefing.ts';
 import { computeDailySpeciesMarketRates } from '../../src/web/lib/market-intelligence.ts';
+import { buildDocksideSlipPdfBytes } from '../../src/web/lib/slip-pdf.ts';
 import type {
   AllocationRow,
   BootstrapData,
@@ -223,7 +224,7 @@ const SAMPLE_ALLOCATIONS: AllocationRow[] = [
     lot_id: 'LOT-UUID-1',
     allocation_seq: 2,
     session_id: 'SES-1',
-    auction_mode: 'OUTCRY_OPEN',
+    auction_mode: 'PHYSICAL_SHOUT',
     policy_id: 'POL-1',
     auctioneer_licence_id: 'LIC-1',
     buyer_id: 'BUY-2',
@@ -273,6 +274,17 @@ test('verifyGateExitPassQr allows valid pass, holds negative credit, and rejects
   assert.equal(allowRes.matchedBuyerName, 'Kochi Cold Exports');
   assert.equal(allowRes.matchedSpeciesName, 'Seer Fish (Neymeen)');
   assert.equal(allowRes.availableCreditPaise, 55000000n);
+
+  // Runtime JSON payloads may deliver grams_allocated as number or boxes_allocated as numeric string
+  const runtimeCoercedCtx = {
+    ...ctx,
+    allocations: ctx.allocations.map((a) => ({
+      ...a,
+      grams_allocated: Number(a.grams_allocated) as unknown as string,
+      boxes_allocated: String(a.boxes_allocated) as unknown as number,
+    })),
+  };
+  assert.equal(verifyGateExitPassQr(validPass.qrString, runtimeCoercedCtx).verdict, 'ALLOW_EXIT');
 
   // Negative credit buyer must be held even if QR status says CLEARED_FOR_GATE
   const holdPass = buildGateExitPass({
@@ -365,4 +377,40 @@ test('buildHarbourDailyBriefingText formats both English and Malayalam shift bri
   assert.match(mlText, /ദൈനംദിന ഹാർബർ റിപ്പോർട്ട്/);
   assert.match(mlText, /150\.000 kg/);
   assert.match(mlText, /abcdef123456/);
+});
+
+test('buildDocksideSlipPdfBytes generates valid formatted PDF 1.4 slips for 58mm, 80mm, and A4', () => {
+  const payload = {
+    harbourName: 'Munambam Fishing Harbour (HMS)',
+    slipTitle: 'DOCKSIDE LOT TAG',
+    referenceNo: 'MUN-261106-002',
+    timestampIso: '2026-11-06T05:25:00Z',
+    isReprint: true,
+    items: [
+      { label: 'Lot Code', value: 'MUN-261106-002', highlight: true },
+      { label: 'Vessel', value: 'Kadalamma (IND-KL-07-MM-2048)' },
+      { label: 'Species', value: 'Indian White Prawn (Naran Chemmeen)' },
+      { label: 'Net Weight (kg)', value: '200.000 kg', highlight: true },
+    ],
+    summaryRows: [
+      { label: 'Hammer Value', value: '₹1,40,000.00', bold: true },
+    ],
+    qrPayload: 'HARBOUROS|LOT|MUN-261106-002|SIG998877',
+    statutoryFooter: 'Statutory double-entry record under Kerala Fish Auctioning Act 16 of 2021',
+  };
+
+  const pdf80 = new TextDecoder().decode(buildDocksideSlipPdfBytes(payload, '80mm'));
+  assert.ok(pdf80.startsWith('%PDF-1.4\n'));
+  assert.ok(pdf80.trimEnd().endsWith('%%EOF'));
+  assert.match(pdf80, /\/MediaBox \[0 0 227 /);
+  assert.match(pdf80, /MUN-261106-002/);
+  assert.match(pdf80, /Rs\. 1,40,000\.00/);
+  assert.match(pdf80, /REPRINT - AUDITED COPY/);
+  assert.match(pdf80, /SCAN TO VERIFY AUDIT HASH/);
+
+  const pdf58 = new TextDecoder().decode(buildDocksideSlipPdfBytes(payload, '58mm'));
+  assert.match(pdf58, /\/MediaBox \[0 0 164 /);
+
+  const pdfA4 = new TextDecoder().decode(buildDocksideSlipPdfBytes(payload, 'A4'));
+  assert.match(pdfA4, /\/MediaBox \[0 0 595 842\]/);
 });

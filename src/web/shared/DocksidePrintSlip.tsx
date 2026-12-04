@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { Copy, Check, MessageSquare, Printer, Download } from 'lucide-react';
+import { Copy, Check, MessageSquare, Printer, FileDown } from 'lucide-react';
 import { QrCodeSvg } from './QrCodeSvg.tsx';
 import { useI18n } from '@web/i18n/index.tsx';
 import {
-  buildEscPosReceiptBytes,
   buildWhatsAppShareUrl,
   formatWhatsAppReceiptText,
 } from '@web/lib/escpos-receipt.ts';
+import { buildDocksideSlipPdfBytes } from '@web/lib/slip-pdf.ts';
 
 export interface DocksidePrintSlipProps {
   readonly slipType: 'LOT_TAG' | 'BUYER_SALE_SLIP' | 'FISHERMAN_SETTLEMENT_SLIP';
@@ -34,7 +34,7 @@ export interface DocksidePrintSlipProps {
 /**
  * Dockside Thermal & Office Slip Component with @page css rules
  * Supports 58mm (portable belt printer), 80mm (dock scale desk), and A4 formats,
- * direct ESC/POS thermal binary export, and 1-tap bilingual WhatsApp receipt sharing.
+ * formatted PDF voucher export, and 1-tap bilingual WhatsApp receipt sharing.
  */
 export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
   slipType,
@@ -104,13 +104,13 @@ export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
     }
   };
 
-  const handleDownloadEscPos = (): void => {
-    const bytes = buildEscPosReceiptBytes(receiptPayload);
-    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/octet-stream' });
+  const handleDownloadPdf = (): void => {
+    const bytes = buildDocksideSlipPdfBytes(receiptPayload, printFormat);
+    const blob = new Blob([bytes.buffer as ArrayBuffer], { type: 'application/pdf' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = `${referenceNo.replace(/[^A-Za-z0-9_-]/g, '')}-${printFormat}.escpos.bin`;
+    a.download = `${referenceNo.replace(/[^A-Za-z0-9_-]/g, '')}-${printFormat}.pdf`;
     document.body.appendChild(a);
     a.click();
     a.remove();
@@ -202,13 +202,13 @@ export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
         )}
         <button
           type="button"
-          data-testid="slip-download-escpos-btn"
-          onClick={handleDownloadEscPos}
-          title="Download ESC/POS raw bytes for 58mm/80mm Bluetooth or USB thermal printer"
+          data-testid="slip-download-pdf-btn"
+          onClick={handleDownloadPdf}
+          title={`Download formatted ${printFormat} PDF receipt`}
           className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
         >
-          <Download className="w-3.5 h-3.5 text-[var(--brand)]" />
-          ESC/POS (.bin)
+          <FileDown className="w-3.5 h-3.5 text-[var(--brand)]" />
+          Download PDF ({printFormat})
         </button>
         <a
           href={whatsAppHref}

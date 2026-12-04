@@ -121,7 +121,7 @@ export const GatePassVerifierModal: React.FC<{
             <textarea
               id="gate-verifier-qr-input"
               data-testid="gate-verifier-input"
-              rows={2}
+              rows={3}
               value={qrInput}
               onChange={(e) => setQrInput(e.target.value)}
               placeholder="Paste or scan HARBOUROS|GATEPASS|..."

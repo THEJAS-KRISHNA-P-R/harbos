@@ -54,9 +54,6 @@ import { BarcodeScannerModal } from '@web/shared/BarcodeScannerModal.tsx';
 import { useAuctionFloor } from '@web/lib/useAuctionFloor.ts';
 import { computeDutchClockCurrentPricePaise } from '@web/lib/market-intelligence.ts';
 import { HarbourTvBoardModal } from './HarbourTvBoardModal.tsx';
-import { useAuctionFloor } from '@web/lib/useAuctionFloor.ts';
-import { computeDutchClockCurrentPricePaise } from '@web/lib/market-intelligence.ts';
-import { HarbourTvBoardModal } from './HarbourTvBoardModal.tsx';
 
 const getAllocationRowId = (r: AllocationRow): string => r.allocation_id;
 

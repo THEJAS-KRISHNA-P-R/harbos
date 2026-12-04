@@ -64,7 +64,6 @@ import { HarbourCollectionsCard } from './HarbourCollectionsCard.tsx';
 import { DailyMarketRateTicker } from './DailyMarketRateTicker.tsx';
 import { GatePassVerifierModal } from './GatePassVerifierModal.tsx';
 import { DailyBriefingModal } from './DailyBriefingModal.tsx';
-import { DailyMarketRateTicker } from './DailyMarketRateTicker.tsx';
 
 const getBatchRowId = (r: PayoutBatchRow): string => r.batch_id;
 const getReversalRowId = (r: ReversalRow): string => r.reversal_id;

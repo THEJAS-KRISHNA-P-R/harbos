@@ -93,7 +93,10 @@ export function verifyGateExitPassQr(
     };
   }
 
-  if (alloc.boxes_allocated !== boxes || alloc.grams_allocated !== grams) {
+  if (
+    Number(alloc.boxes_allocated) !== boxes ||
+    String(alloc.grams_allocated).trim() !== String(grams).trim()
+  ) {
     return {
       verdict: 'REJECT_INVALID',
       headline: 'Tampered Dispatch Volume',
@@ -103,7 +106,7 @@ export function verifyGateExitPassQr(
     };
   }
 
-  if (buyer && buyer.paddle_no !== paddleNo) {
+  if (buyer && Number(buyer.paddle_no) !== paddleNo) {
     return {
       verdict: 'REJECT_INVALID',
       headline: 'Buyer Paddle Mismatch',
