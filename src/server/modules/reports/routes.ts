@@ -1,14 +1,22 @@
 import { route } from '@server/platform/http-route.ts';
+import { ALL_ROLES } from '@shared/contracts/rbac.ts';
 import {
   ReportParamsSchema,
   ReportQuerySchema,
   ShadowDiffBodySchema,
+  TrawlBanQuerySchema,
+  UpsertTrawlBanBodySchema,
 } from './schemas.ts';
 import {
   computeShadowPilotDiff,
   formatRowsAsCsv,
   generateHarbourReport,
 } from './service.ts';
+import {
+  buildSignedAuditArchiveSnapshot,
+  getTenantTrawlBanStatus,
+  saveTrawlBanWindow,
+} from './governance.ts';
 
 export const reportsRoutes = [
   route({
@@ -58,5 +66,56 @@ export const reportsRoutes = [
     useReadReplica: true,
     handler: async (ctx) =>
       computeShadowPilotDiff(ctx.db, ctx.auth!.tenantId, ctx.body.csvText),
+  }),
+
+  route({
+    method: 'GET',
+    path: '/api/v1/governance/trawl-ban',
+    roles: ALL_ROLES,
+    summary: 'Fetch Kerala seasonal monsoon trawl-ban calendar windows and active status for this harbour',
+    tags: ['reports'],
+    query: TrawlBanQuerySchema,
+    useReadReplica: true,
+    handler: async (ctx) =>
+      getTenantTrawlBanStatus(ctx.db, ctx.auth!.tenantId, ctx.query.asOfDate),
+  }),
+
+  route({
+    method: 'POST',
+    path: '/api/v1/governance/trawl-ban',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary: 'Create or update a seasonal monsoon trawl-ban governance window',
+    tags: ['reports'],
+    body: UpsertTrawlBanBodySchema,
+    audit: 'TRAWL_BAN_WINDOW_UPDATED',
+    handler: async (ctx) => {
+      const saved = await saveTrawlBanWindow(ctx.db, {
+        tenantId: ctx.auth!.tenantId,
+        actorUserId: ctx.auth!.sub,
+        actorRole: ctx.auth!.role,
+        windowId: ctx.body.windowId,
+        seasonLabel: ctx.body.seasonLabel,
+        startsOn: ctx.body.startsOn,
+        endsOn: ctx.body.endsOn,
+        exemptVesselClasses: ctx.body.exemptVesselClasses,
+        advisoryNote: ctx.body.advisoryNote,
+        isActive: ctx.body.isActive,
+      });
+      return {
+        status: 201,
+        body: saved,
+      };
+    },
+  }),
+
+  route({
+    method: 'GET',
+    path: '/api/v1/governance/audit-archive',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary: 'Export HMAC-SHA256 signed ledger & audit archive snapshot for off-site object storage',
+    tags: ['reports'],
+    useReadReplica: true,
+    handler: async (ctx) =>
+      buildSignedAuditArchiveSnapshot(ctx.db, ctx.auth!.tenantId),
   }),
 ];

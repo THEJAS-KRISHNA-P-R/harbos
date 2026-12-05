@@ -45,6 +45,9 @@ const RawEnvSchema = z.object({
   MSG91_BASE_URL: z.string().optional().default('https://control.msg91.com'),
   SMS_DAILY_CAP: z.coerce.number().int().positive().default(2000),
   WHATSAPP_PROVIDER: lowerPreprocess(z.enum(['console', 'noop', 'meta']).default('console')),
+  WHATSAPP_ACCESS_TOKEN: z.string().optional().default(''),
+  WHATSAPP_PHONE_NUMBER_ID: z.string().optional().default(''),
+  WHATSAPP_API_BASE_URL: z.string().optional().default('https://graph.facebook.com'),
   ANCHOR_SINK_DIR: z.string().optional().default(''),
   ANCHOR_WEBHOOK_URL: z.string().optional().default(''),
   DISABLE_HMR: boolEnvSchema,
@@ -78,6 +81,9 @@ export interface AppConfig {
   readonly MSG91_BASE_URL: string;
   readonly SMS_DAILY_CAP: number;
   readonly WHATSAPP_PROVIDER: 'console' | 'noop' | 'meta';
+  readonly WHATSAPP_ACCESS_TOKEN: string;
+  readonly WHATSAPP_PHONE_NUMBER_ID: string;
+  readonly WHATSAPP_API_BASE_URL: string;
   readonly ANCHOR_SINK_DIR: string;
   readonly ANCHOR_WEBHOOK_URL: string;
   readonly DISABLE_HMR: boolean;
@@ -143,6 +149,14 @@ export function parseEnvConfig(rawEnv: Record<string, string | undefined>): AppC
         'FATAL [config]: MSG91_AUTH_KEY, MSG91_SENDER_ID, and MSG91_OTP_TEMPLATE_ID are required when NODE_ENV=production and SMS_PROVIDER=msg91.'
       );
     }
+    if (
+      parsed.WHATSAPP_PROVIDER === 'meta' &&
+      (!parsed.WHATSAPP_ACCESS_TOKEN.trim() || !parsed.WHATSAPP_PHONE_NUMBER_ID.trim())
+    ) {
+      throw new Error(
+        'FATAL [config]: WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID are required when NODE_ENV=production and WHATSAPP_PROVIDER=meta.'
+      );
+    }
     if (Buffer.byteLength(rawQr, 'utf8') < 32) {
       throw new Error(
         'FATAL [config]: QR_HMAC_SECRET must be at least 32 bytes when NODE_ENV=production.'
@@ -204,6 +218,10 @@ export function parseEnvConfig(rawEnv: Record<string, string | undefined>): AppC
     MSG91_BASE_URL: parsed.MSG91_BASE_URL.trim() || 'https://control.msg91.com',
     SMS_DAILY_CAP: parsed.SMS_DAILY_CAP,
     WHATSAPP_PROVIDER: parsed.WHATSAPP_PROVIDER,
+    WHATSAPP_ACCESS_TOKEN: parsed.WHATSAPP_ACCESS_TOKEN.trim(),
+    WHATSAPP_PHONE_NUMBER_ID: parsed.WHATSAPP_PHONE_NUMBER_ID.trim(),
+    WHATSAPP_API_BASE_URL:
+      parsed.WHATSAPP_API_BASE_URL.trim() || 'https://graph.facebook.com',
     ANCHOR_SINK_DIR: parsed.ANCHOR_SINK_DIR.trim(),
     ANCHOR_WEBHOOK_URL: parsed.ANCHOR_WEBHOOK_URL.trim(),
     DISABLE_HMR: parsed.DISABLE_HMR,

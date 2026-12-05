@@ -423,6 +423,7 @@ export const FisherWorkspace: React.FC<{
       {/* Boat Owner Trip Economics & Crew Share ("Panku") */}
       <TripCrewShareCard
         harbourName={data.tenant?.name_en ?? 'Munambam Harbour'}
+        vesselId={vessel?.vessel_id}
         vesselName={vessel?.vessel_name_en ?? 'Vessel'}
         fishermanName={fisherman?.full_name ?? 'Boat Owner'}
         netAuctionProceedsPaise={totalNetPaise > 0n ? totalNetPaise : BigInt(payableAccount?.balance_paise ?? '0')}

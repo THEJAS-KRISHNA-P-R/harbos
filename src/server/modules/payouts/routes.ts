@@ -4,8 +4,10 @@ import { publishHarbourRealtimeEvent } from '@server/modules/realtime/index.ts';
 import {
   BuyerReceiptBodySchema,
   BuyerReceiptParamsSchema,
+  CreateTripSettlementBodySchema,
   ReconcileBatchBodySchema,
   ReconcileBatchParamsSchema,
+  UpiTopupWebhookBodySchema,
 } from './schemas.ts';
 import {
   createPayoutBatch,
@@ -14,6 +16,11 @@ import {
   reconcileSinglePayoutBatch,
   recordBuyerReceipt,
 } from './service.ts';
+import {
+  handleUpiEscrowTopupWebhook,
+  listTripSettlements,
+  recordTripSettlement,
+} from './upi-topup.ts';
 
 export const payoutsRoutes = [
   route({
@@ -165,6 +172,87 @@ export const payoutsRoutes = [
         idempotencyKeyHeader: ctx.idempotencyKey ?? undefined,
       });
       return result;
+    },
+  }),
+
+  route({
+    method: 'POST',
+    path: '/api/v1/webhooks/upi-topup',
+    roles: 'PUBLIC',
+    summary: 'Signed NPCI UPI buyer escrow auto-topup webhook with double-entry ledger credit',
+    tags: ['payouts'],
+    body: UpiTopupWebhookBodySchema,
+    idempotent: 'optional',
+    handler: async (ctx) => {
+      const signatureHeader = String(
+        ctx.req.headers['x-harbouros-webhook-signature'] ?? ''
+      );
+      const timestampHeader = String(
+        ctx.req.headers['x-harbouros-webhook-timestamp'] ?? ''
+      );
+      return handleUpiEscrowTopupWebhook(ctx.db, {
+        payload: {
+          eventId: ctx.body.eventId,
+          tenantId: ctx.body.tenantId,
+          buyerId: ctx.body.buyerId,
+          amountPaise: String(ctx.body.amountPaise),
+          npciUtr: ctx.body.npciUtr,
+          payerVpa: ctx.body.payerVpa,
+          timestampSec: ctx.body.timestampSec,
+        },
+        signatureHeader,
+        timestampHeader,
+        idempotencyKeyHeader: ctx.idempotencyKey ?? undefined,
+      });
+    },
+  }),
+
+  route({
+    method: 'GET',
+    path: '/api/v1/trip-settlements',
+    roles: ['FISHERMAN_BOAT_OWNER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary: 'List persisted boat trip economics & crew Panku settlement records',
+    tags: ['payouts'],
+    useReadReplica: true,
+    handler: async (ctx) => {
+      const rows = await listTripSettlements(ctx.db, {
+        tenantId: ctx.auth!.tenantId,
+        actorRole: ctx.auth!.role,
+        actorEntityRefId: ctx.auth!.entityRefId,
+      });
+      return { items: rows };
+    },
+  }),
+
+  route({
+    method: 'POST',
+    path: '/api/v1/trip-settlements',
+    roles: ['FISHERMAN_BOAT_OWNER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary: 'Persist a boat trip economics & crew Panku split into PostgreSQL',
+    tags: ['payouts'],
+    body: CreateTripSettlementBodySchema,
+    audit: 'TRIP_SETTLEMENT_RECORDED',
+    handler: async (ctx) => {
+      const saved = await recordTripSettlement(ctx.db, {
+        tenantId: ctx.auth!.tenantId,
+        actorUserId: ctx.auth!.sub,
+        actorRole: ctx.auth!.role,
+        actorEntityRefId: ctx.auth!.entityRefId,
+        vesselId: ctx.body.vesselId,
+        tripDate: ctx.body.tripDate,
+        netProceedsPaise: BigInt(String(ctx.body.netProceedsPaise)),
+        dieselPaise: BigInt(String(ctx.body.dieselPaise)),
+        icePaise: BigInt(String(ctx.body.icePaise)),
+        harbourFeesPaise: BigInt(String(ctx.body.harbourFeesPaise)),
+        provisionsPaise: BigInt(String(ctx.body.provisionsPaise)),
+        boatSharePct: ctx.body.boatSharePct,
+        crewCount: ctx.body.crewCount,
+        notes: ctx.body.notes,
+      });
+      return {
+        status: 201,
+        body: saved,
+      };
     },
   }),
 ];

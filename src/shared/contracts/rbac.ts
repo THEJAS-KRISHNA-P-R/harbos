@@ -351,4 +351,36 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
     pattern: '/api/v1/notifications/outbox',
     roles: ['HARBOUR_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'],
   },
+
+  // NPCI UPI Escrow Webhook, Persisted Boat Trip Ledger & Seasonal Governance
+  {
+    method: 'POST',
+    pattern: '/api/v1/webhooks/upi-topup',
+    roles: 'PUBLIC',
+  },
+  {
+    method: 'GET',
+    pattern: '/api/v1/trip-settlements',
+    roles: ['FISHERMAN_BOAT_OWNER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/trip-settlements',
+    roles: ['FISHERMAN_BOAT_OWNER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'GET',
+    pattern: '/api/v1/governance/trawl-ban',
+    roles: ALL_ROLES,
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/governance/trawl-ban',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'GET',
+    pattern: '/api/v1/governance/audit-archive',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
 ];

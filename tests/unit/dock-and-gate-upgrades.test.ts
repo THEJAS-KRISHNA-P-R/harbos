@@ -9,7 +9,14 @@ import { verifyGateExitPassQr } from '../../src/web/lib/gate-pass-verifier.ts';
 import { buildGateExitPass } from '../../src/web/lib/upi-and-gatepass.ts';
 import { buildHarbourDailyBriefingText } from '../../src/web/lib/harbour-briefing.ts';
 import { computeDailySpeciesMarketRates } from '../../src/web/lib/market-intelligence.ts';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { buildDocksideSlipPdfBytes } from '../../src/web/lib/slip-pdf.ts';
+import {
+  buildThermalPageCss,
+  getThermalPrintSpec,
+  THERMAL_PRINT_SPECS,
+} from '../../src/web/lib/thermal-print.ts';
 import type {
   AllocationRow,
   BootstrapData,
@@ -414,3 +421,47 @@ test('buildDocksideSlipPdfBytes generates valid formatted PDF 1.4 slips for 58mm
   const pdfA4 = new TextDecoder().decode(buildDocksideSlipPdfBytes(payload, 'A4'));
   assert.match(pdfA4, /\/MediaBox \[0 0 595 842\]/);
 });
+
+test('thermal-print specs and dynamic @page CSS match 58mm, 80mm, and A4 printer geometry', () => {
+  const spec58 = getThermalPrintSpec('58mm');
+  assert.equal(spec58.pageWidthMm, 58);
+  assert.equal(spec58.marginMm, 0);
+  assert.equal(spec58.pageSizeCss, '58mm auto');
+  assert.equal(spec58.qrSizePx, 100);
+
+  const spec80 = getThermalPrintSpec('80mm');
+  assert.equal(spec80.pageWidthMm, 80);
+  assert.equal(spec80.marginMm, 0);
+  assert.equal(spec80.pageSizeCss, '80mm auto');
+  assert.equal(spec80.qrSizePx, 120);
+
+  const specA4 = getThermalPrintSpec('A4');
+  assert.equal(specA4.pageWidthMm, 210);
+  assert.equal(specA4.marginMm, 10);
+  assert.equal(specA4.pageSizeCss, 'A4 portrait');
+  assert.equal(Object.keys(THERMAL_PRINT_SPECS).length, 3);
+
+  assert.equal(
+    buildThermalPageCss('58mm'),
+    '@media print { @page { size: 58mm auto; margin: 0mm; } }'
+  );
+  assert.equal(
+    buildThermalPageCss('80mm'),
+    '@media print { @page { size: 80mm auto; margin: 0mm; } }'
+  );
+  assert.equal(
+    buildThermalPageCss('A4'),
+    '@media print { @page { size: A4 portrait; margin: 10mm; } }'
+  );
+
+  const css = readFileSync(resolve(process.cwd(), 'src/web/ui/thermal-print.css'), 'utf8');
+  assert.match(css, /@page harbouros-thermal-58mm/);
+  assert.match(css, /@page harbouros-thermal-80mm/);
+  assert.match(css, /@page harbouros-voucher-a4/);
+  assert.match(css, /@media print/);
+  assert.match(css, /html\[data-dock-print-format\] #root/);
+  assert.match(css, /width:\s*58mm/);
+  assert.match(css, /width:\s*80mm/);
+  assert.match(css, /shape-rendering:\s*crispEdges/);
+});
+

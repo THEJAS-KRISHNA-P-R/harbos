@@ -1053,13 +1053,17 @@ export const Modal: React.FC<ModalProps> = ({
 
   return createPortal(
     <div
+      data-modal-overlay="true"
       className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[var(--scrim)]"
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
     >
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
-      <div className="relative z-10 w-full max-w-xl max-h-[92vh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--radius-card)] shadow-[var(--shadow-overlay)] overflow-hidden">
+      <div
+        data-modal-dialog="true"
+        className="relative z-10 w-full max-w-xl max-h-[92vh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--radius-card)] shadow-[var(--shadow-overlay)] overflow-hidden"
+      >
         <header className="px-4 py-3 sm:px-6 sm:py-4 bg-[var(--bg-sunken)] border-b border-[var(--border-hair)] flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <h2
@@ -1082,7 +1086,7 @@ export const Modal: React.FC<ModalProps> = ({
             Close
           </Button>
         </header>
-        <div className="p-4 sm:p-6 overflow-y-auto flex-1">{children}</div>
+        <div data-modal-body="true" className="p-4 sm:p-6 overflow-y-auto flex-1">{children}</div>
         {footer && (
           <footer className="px-4 py-3 sm:px-6 sm:py-4 bg-[var(--bg-sunken)] border-t border-[var(--border-hair)] flex items-center justify-end gap-2 sm:gap-3 shrink-0">
             {footer}

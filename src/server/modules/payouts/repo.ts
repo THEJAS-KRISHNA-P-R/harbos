@@ -327,3 +327,189 @@ export async function enqueuePayoutReadyOutboxEventsInTx(
     );
   }
 }
+
+export async function lockBuyerForTopupInTx(
+  tx: DbPort,
+  tenantId: string,
+  buyerId: string
+) {
+  const res = await tx.query<{
+    buyer_id: string;
+    buyer_name: string;
+    paddle_no: number;
+    escrow_balance_paise: string;
+    approved_credit_paise: string;
+    unsettled_payables_paise: string;
+    active_holds_paise: string;
+    receivable_account_id: string;
+  }>(
+    `SELECT buyer_id, buyer_name, paddle_no,
+            escrow_balance_paise::text AS escrow_balance_paise,
+            approved_credit_paise::text AS approved_credit_paise,
+            unsettled_payables_paise::text AS unsettled_payables_paise,
+            active_holds_paise::text AS active_holds_paise,
+            receivable_account_id
+     FROM harbour.buyers
+     WHERE buyer_id = $1 AND tenant_id = $2
+     FOR UPDATE`,
+    [buyerId, tenantId]
+  );
+  return res.rows[0] ?? null;
+}
+
+export async function applyBuyerEscrowTopupInTx(
+  tx: DbPort,
+  params: {
+    tenantId: string;
+    buyerId: string;
+    newEscrowBalancePaise: string;
+    newUnsettledPayablesPaise: string;
+    receiptId: string;
+    amountPaise: string;
+    referenceNo: string;
+    idempotencyKey: string;
+    journalId: string;
+    actorUserId: string;
+    nowIso: string;
+  }
+): Promise<void> {
+  await tx.query(
+    `UPDATE harbour.buyers
+     SET escrow_balance_paise = $1, unsettled_payables_paise = $2
+     WHERE buyer_id = $3 AND tenant_id = $4`,
+    [
+      params.newEscrowBalancePaise,
+      params.newUnsettledPayablesPaise,
+      params.buyerId,
+      params.tenantId,
+    ]
+  );
+  await tx.query(
+    `INSERT INTO ledger.buyer_receipts (
+      receipt_id, tenant_id, buyer_id, amount_paise, payment_reference,
+      idempotency_key, journal_id, recorded_by_user_id, created_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+    [
+      params.receiptId,
+      params.tenantId,
+      params.buyerId,
+      params.amountPaise,
+      params.referenceNo,
+      params.idempotencyKey,
+      params.journalId,
+      params.actorUserId,
+      params.nowIso,
+    ]
+  );
+}
+
+export interface PersistedTripSettlementRow {
+  readonly trip_settlement_id: string;
+  readonly tenant_id: string;
+  readonly vessel_id: string;
+  readonly fisherman_id: string;
+  readonly trip_date: string;
+  readonly net_proceeds_paise: string;
+  readonly diesel_paise: string;
+  readonly ice_paise: string;
+  readonly harbour_fees_paise: string;
+  readonly provisions_paise: string;
+  readonly total_expenses_paise: string;
+  readonly boat_share_pct: number;
+  readonly crew_count: number;
+  readonly boat_owner_net_paise: string;
+  readonly crew_pool_paise: string;
+  readonly per_crew_share_paise: string;
+  readonly notes: string | null;
+  readonly recorded_by_user_id: string;
+  readonly created_at: string;
+}
+
+export async function findVesselForTripInTx(
+  tx: DbPort,
+  tenantId: string,
+  vesselId: string
+) {
+  const res = await tx.query<{
+    vessel_id: string;
+    owner_fisherman_id: string;
+    vessel_name_en: string;
+  }>(
+    `SELECT vessel_id, owner_fisherman_id, vessel_name_en
+     FROM harbour.vessels
+     WHERE tenant_id = $1 AND vessel_id = $2`,
+    [tenantId, vesselId]
+  );
+  return res.rows[0] ?? null;
+}
+
+export async function insertTripSettlementInTx(
+  tx: DbPort,
+  row: PersistedTripSettlementRow
+): Promise<PersistedTripSettlementRow> {
+  await tx.query(
+    `INSERT INTO harbour.trip_settlements (
+      trip_settlement_id, tenant_id, vessel_id, fisherman_id, trip_date,
+      net_proceeds_paise, diesel_paise, ice_paise, harbour_fees_paise, provisions_paise,
+      total_expenses_paise, boat_share_pct, crew_count, boat_owner_net_paise,
+      crew_pool_paise, per_crew_share_paise, notes, recorded_by_user_id, created_at
+    ) VALUES (
+      $1, $2, $3, $4, $5,
+      $6, $7, $8, $9, $10,
+      $11, $12, $13, $14,
+      $15, $16, $17, $18, $19
+    )`,
+    [
+      row.trip_settlement_id,
+      row.tenant_id,
+      row.vessel_id,
+      row.fisherman_id,
+      row.trip_date,
+      row.net_proceeds_paise,
+      row.diesel_paise,
+      row.ice_paise,
+      row.harbour_fees_paise,
+      row.provisions_paise,
+      row.total_expenses_paise,
+      row.boat_share_pct,
+      row.crew_count,
+      row.boat_owner_net_paise,
+      row.crew_pool_paise,
+      row.per_crew_share_paise,
+      row.notes,
+      row.recorded_by_user_id,
+      row.created_at,
+    ]
+  );
+  return row;
+}
+
+export async function listTripSettlementsForTenant(
+  db: DbPort,
+  tenantId: string,
+  fishermanId?: string
+): Promise<ReadonlyArray<PersistedTripSettlementRow>> {
+  const filter = fishermanId ? `AND fisherman_id = $2` : '';
+  const params = fishermanId ? [tenantId, fishermanId] : [tenantId];
+  const res = await db.query<PersistedTripSettlementRow>(
+    `SELECT trip_settlement_id, tenant_id, vessel_id, fisherman_id, trip_date,
+            net_proceeds_paise::text AS net_proceeds_paise,
+            diesel_paise::text AS diesel_paise,
+            ice_paise::text AS ice_paise,
+            harbour_fees_paise::text AS harbour_fees_paise,
+            provisions_paise::text AS provisions_paise,
+            total_expenses_paise::text AS total_expenses_paise,
+            boat_share_pct, crew_count,
+            boat_owner_net_paise::text AS boat_owner_net_paise,
+            crew_pool_paise::text AS crew_pool_paise,
+            per_crew_share_paise::text AS per_crew_share_paise,
+            notes, recorded_by_user_id, created_at
+     FROM harbour.trip_settlements
+     WHERE tenant_id = $1 ${filter}
+     ORDER BY created_at DESC
+     LIMIT 50`,
+    params
+  );
+  return res.rows;
+}
+

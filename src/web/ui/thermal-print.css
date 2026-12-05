@@ -1,0 +1,298 @@
+/* ============================================================================
+ * HarbourOS Dedicated Thermal Receipt & Dockside Lot Tag Print Stylesheet
+ * Ensures exact physical roll widths (58mm / 80mm) and A4 office vouchers,
+ * crisp 203-DPI monochrome legibility, and full isolation from app/modal chrome.
+ * ============================================================================ */
+
+@page harbouros-thermal-58mm {
+  size: 58mm auto;
+  margin: 0mm;
+}
+
+@page harbouros-thermal-80mm {
+  size: 80mm auto;
+  margin: 0mm;
+}
+
+@page harbouros-voucher-a4 {
+  size: A4 portrait;
+  margin: 10mm;
+}
+
+/* Screen-side preview fidelity for thermal width containers */
+.dockside-thermal-slip[data-print-format="58mm"] .dockside-thermal-sheet {
+  width: 58mm;
+  max-width: 58mm;
+}
+
+.dockside-thermal-slip[data-print-format="80mm"] .dockside-thermal-sheet {
+  width: 80mm;
+  max-width: 80mm;
+}
+
+.dockside-thermal-slip[data-print-format="A4"] .dockside-thermal-sheet {
+  width: 100%;
+  max-width: 210mm;
+}
+
+@media print {
+  /* Isolate active dockside thermal slip from the main application shell */
+  html[data-dock-print-format],
+  html[data-dock-print-format] body {
+    margin: 0 !important;
+    padding: 0 !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    width: auto !important;
+    height: auto !important;
+    overflow: visible !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  html[data-dock-print-format] #root {
+    display: none !important;
+  }
+
+  /* Strip Modal portal chrome so only the thermal slip sheet prints */
+  html[data-dock-print-format] [data-modal-overlay="true"] {
+    position: static !important;
+    inset: auto !important;
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    background: #ffffff !important;
+    width: auto !important;
+    height: auto !important;
+  }
+
+  html[data-dock-print-format] [data-modal-overlay="true"] > [aria-hidden="true"] {
+    display: none !important;
+  }
+
+  html[data-dock-print-format] [data-modal-dialog="true"] {
+    position: static !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: none !important;
+    overflow: visible !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
+
+  html[data-dock-print-format] [data-modal-dialog="true"] > header,
+  html[data-dock-print-format] [data-modal-dialog="true"] > footer {
+    display: none !important;
+  }
+
+  html[data-dock-print-format] [data-modal-body="true"] {
+    padding: 0 !important;
+    margin: 0 !important;
+    overflow: visible !important;
+  }
+
+  /* Slip container reset: zero shadows, pure white ground, exact black ink */
+  .dockside-thermal-slip {
+    margin: 0 !important;
+    padding: 0 !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+    color: #000000 !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .dockside-thermal-slip .dockside-thermal-actions {
+    display: none !important;
+  }
+
+  /* Exact 58mm portable thermal roll geometry */
+  .dockside-thermal-slip[data-print-format="58mm"] {
+    page: harbouros-thermal-58mm;
+    width: 58mm !important;
+    max-width: 58mm !important;
+  }
+
+  .dockside-thermal-slip[data-print-format="58mm"] .dockside-thermal-sheet {
+    width: 58mm !important;
+    max-width: 58mm !important;
+    margin: 0 !important;
+    padding: 2.5mm 2.5mm 4mm 2.5mm !important;
+    font-size: 8.5pt !important;
+    line-height: 1.28 !important;
+  }
+
+  .dockside-thermal-slip[data-print-format="58mm"] .dockside-thermal-title {
+    font-size: 9.5pt !important;
+  }
+
+  .dockside-thermal-slip[data-print-format="58mm"] .dockside-thermal-subtitle {
+    font-size: 8.5pt !important;
+  }
+
+  .dockside-thermal-slip[data-print-format="58mm"] .dockside-thermal-qr svg {
+    width: 28mm !important;
+    height: 28mm !important;
+  }
+
+  /* Exact 80mm dock-desk thermal roll geometry */
+  .dockside-thermal-slip[data-print-format="80mm"] {
+    page: harbouros-thermal-80mm;
+    width: 80mm !important;
+    max-width: 80mm !important;
+  }
+
+  .dockside-thermal-slip[data-print-format="80mm"] .dockside-thermal-sheet {
+    width: 80mm !important;
+    max-width: 80mm !important;
+    margin: 0 !important;
+    padding: 3.5mm 4mm 5mm 4mm !important;
+    font-size: 10pt !important;
+    line-height: 1.35 !important;
+  }
+
+  .dockside-thermal-slip[data-print-format="80mm"] .dockside-thermal-title {
+    font-size: 11.5pt !important;
+  }
+
+  .dockside-thermal-slip[data-print-format="80mm"] .dockside-thermal-subtitle {
+    font-size: 9.5pt !important;
+  }
+
+  .dockside-thermal-slip[data-print-format="80mm"] .dockside-thermal-qr svg {
+    width: 34mm !important;
+    height: 34mm !important;
+  }
+
+  /* Clean centered A4 statutory voucher layout */
+  .dockside-thermal-slip[data-print-format="A4"] {
+    page: harbouros-voucher-a4;
+    width: 185mm !important;
+    max-width: 185mm !important;
+    margin: 0 auto !important;
+    border: 0.4mm solid #000000 !important;
+  }
+
+  .dockside-thermal-slip[data-print-format="A4"] .dockside-thermal-sheet {
+    width: 100% !important;
+    max-width: 185mm !important;
+    margin: 0 auto !important;
+    padding: 8mm !important;
+    font-size: 11pt !important;
+    line-height: 1.45 !important;
+  }
+
+  .dockside-thermal-slip[data-print-format="A4"] .dockside-thermal-qr svg {
+    width: 40mm !important;
+    height: 40mm !important;
+  }
+
+  /* High-contrast 203-DPI thermal typography & borders */
+  .dockside-thermal-header {
+    border-bottom: 0.4mm solid #000000 !important;
+    padding-bottom: 2mm !important;
+    margin-bottom: 2mm !important;
+    color: #000000 !important;
+  }
+
+  .dockside-thermal-meta {
+    color: #000000 !important;
+    font-size: 0.85em !important;
+  }
+
+  .dockside-thermal-items {
+    border-bottom: 0.3mm dashed #000000 !important;
+    padding-bottom: 2mm !important;
+    margin-bottom: 2mm !important;
+  }
+
+  .dockside-thermal-summary {
+    border-bottom: 0.4mm solid #000000 !important;
+    padding-bottom: 2mm !important;
+    margin-bottom: 2mm !important;
+  }
+
+  .dockside-thermal-row {
+    display: flex !important;
+    justify-content: space-between !important;
+    align-items: flex-start !important;
+    gap: 2mm !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .dockside-thermal-label {
+    color: #000000 !important;
+    font-weight: 500 !important;
+    flex-shrink: 0 !important;
+  }
+
+  /* Never clip or ellipsis-truncate vessel/species names on printed tags */
+  .dockside-thermal-value {
+    color: #000000 !important;
+    white-space: normal !important;
+    overflow: visible !important;
+    text-overflow: clip !important;
+    word-break: break-word !important;
+    text-align: right !important;
+    font-variant-numeric: tabular-nums !important;
+  }
+
+  .dockside-thermal-qr {
+    margin: 2.5mm 0 !important;
+    break-inside: avoid !important;
+    page-break-inside: avoid !important;
+  }
+
+  .dockside-thermal-qr svg {
+    shape-rendering: crispEdges !important;
+    color: #000000 !important;
+  }
+
+  .dockside-thermal-qr-caption {
+    color: #000000 !important;
+    font-size: 7pt !important;
+    font-weight: 600 !important;
+    letter-spacing: 0.04em !important;
+  }
+
+  .dockside-thermal-footer {
+    border-top: 0.3mm dashed #000000 !important;
+    padding-top: 1.5mm !important;
+    color: #000000 !important;
+    font-size: 7pt !important;
+    line-height: 1.25 !important;
+    text-align: center !important;
+  }
+
+  /* Thermal-safe monochrome reprint banner (replaces faint rotated red overlay) */
+  .dockside-thermal-reprint {
+    position: static !important;
+    inset: auto !important;
+    overflow: visible !important;
+    margin: 0 0 2mm 0 !important;
+    padding: 1.2mm 2mm !important;
+    border: 0.4mm dashed #000000 !important;
+    text-align: center !important;
+  }
+
+  .dockside-thermal-reprint span {
+    display: inline-block !important;
+    color: #000000 !important;
+    opacity: 1 !important;
+    border: none !important;
+    padding: 0 !important;
+    transform: none !important;
+    rotate: none !important;
+    translate: none !important;
+    scale: none !important;
+    font-size: 8.5pt !important;
+    line-height: 1.2 !important;
+    font-weight: 700 !important;
+    letter-spacing: 0.06em !important;
+  }
+}

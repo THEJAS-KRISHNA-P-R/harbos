@@ -266,3 +266,126 @@ export async function fetchShadowDiffAllocationsByLot(
   );
   return res.rows;
 }
+
+export interface TrawlBanWindowRow {
+  readonly window_id: string;
+  readonly tenant_id: string;
+  readonly season_label: string;
+  readonly starts_on: string;
+  readonly ends_on: string;
+  readonly exempt_vessel_classes: string;
+  readonly advisory_note: string;
+  readonly is_active: boolean;
+  readonly updated_by_user_id: string;
+  readonly updated_at: string;
+}
+
+export async function listTrawlBanWindowsForTenant(
+  db: DbPort,
+  tenantId: string
+): Promise<ReadonlyArray<TrawlBanWindowRow>> {
+  const res = await db.query<TrawlBanWindowRow>(
+    `SELECT window_id, tenant_id, season_label, starts_on, ends_on,
+            exempt_vessel_classes, advisory_note, is_active,
+            updated_by_user_id, updated_at
+     FROM harbour.trawl_ban_windows
+     WHERE tenant_id = $1
+     ORDER BY is_active DESC, starts_on DESC
+     LIMIT 20`,
+    [tenantId]
+  );
+  return res.rows;
+}
+
+export async function upsertTrawlBanWindowInTx(
+  tx: DbPort,
+  row: TrawlBanWindowRow
+): Promise<TrawlBanWindowRow> {
+  await tx.query(
+    `INSERT INTO harbour.trawl_ban_windows (
+      window_id, tenant_id, season_label, starts_on, ends_on,
+      exempt_vessel_classes, advisory_note, is_active,
+      updated_by_user_id, updated_at
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+    ON CONFLICT (window_id) DO UPDATE SET
+      season_label = EXCLUDED.season_label,
+      starts_on = EXCLUDED.starts_on,
+      ends_on = EXCLUDED.ends_on,
+      exempt_vessel_classes = EXCLUDED.exempt_vessel_classes,
+      advisory_note = EXCLUDED.advisory_note,
+      is_active = EXCLUDED.is_active,
+      updated_by_user_id = EXCLUDED.updated_by_user_id,
+      updated_at = EXCLUDED.updated_at`,
+    [
+      row.window_id,
+      row.tenant_id,
+      row.season_label,
+      row.starts_on,
+      row.ends_on,
+      row.exempt_vessel_classes,
+      row.advisory_note,
+      row.is_active,
+      row.updated_by_user_id,
+      row.updated_at,
+    ]
+  );
+  return row;
+}
+
+export async function fetchAuditArchiveDigestData(
+  db: DbPort,
+  tenantId: string
+) {
+  const [tenantRes, journalStatsRes, latestJournalRes, payoutRes, auditCountRes] =
+    await Promise.all([
+      db.query<{ tenant_id: string; slug: string; name_en: string }>(
+        `SELECT tenant_id, slug, name_en FROM core.tenants WHERE tenant_id = $1`,
+        [tenantId]
+      ),
+      db.query<{ journal_count: number; total_debits: string; total_credits: string }>(
+        `SELECT
+           (SELECT COUNT(*)::int FROM ledger.journals WHERE tenant_id = $1) AS journal_count,
+           COALESCE(SUM(CASE WHEN direction = 'D' THEN amount_paise ELSE 0 END), 0)::text AS total_debits,
+           COALESCE(SUM(CASE WHEN direction = 'C' THEN amount_paise ELSE 0 END), 0)::text AS total_credits
+         FROM ledger.entries WHERE tenant_id = $1`,
+        [tenantId]
+      ),
+      db.query<{ journal_id: string; row_hash: string; created_at: string }>(
+        `SELECT journal_id, row_hash, created_at_utc_iso_ms AS created_at
+         FROM ledger.entries
+         WHERE tenant_id = $1
+         ORDER BY entry_seq DESC
+         LIMIT 1`,
+        [tenantId]
+      ),
+      db.query<{
+        batch_id: string;
+        batch_code: string;
+        status: string;
+        total_amount_paise: string;
+        bank_utr: string | null;
+      }>(
+        `SELECT batch_id, batch_code, status, total_amount_paise::text AS total_amount_paise, bank_utr
+         FROM ledger.payout_batches
+         WHERE tenant_id = $1
+         ORDER BY created_at DESC
+         LIMIT 100`,
+        [tenantId]
+      ),
+      db.query<{ audit_count: number }>(
+        `SELECT COUNT(*)::int AS audit_count FROM core.audit_logs WHERE tenant_id = $1`,
+        [tenantId]
+      ),
+    ]);
+
+  return {
+    tenant: tenantRes.rows[0] ?? null,
+    journalCount: journalStatsRes.rows[0]?.journal_count ?? 0,
+    totalDebitsPaise: journalStatsRes.rows[0]?.total_debits ?? '0',
+    totalCreditsPaise: journalStatsRes.rows[0]?.total_credits ?? '0',
+    headJournal: latestJournalRes.rows[0] ?? null,
+    payoutBatches: payoutRes.rows,
+    auditLogCount: auditCountRes.rows[0]?.audit_count ?? 0,
+  };
+}
+

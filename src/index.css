@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @import "./web/ui/tokens.css";
+@import "./web/ui/thermal-print.css";
 
 /* Subset-only WOFF2 font declarations (Latin + Malayalam <= 250 KB total in dist) */
 @font-face {

@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Calculator, Copy, Check, MessageSquare, Users, AlertTriangle } from 'lucide-react';
+import { Calculator, Copy, Check, MessageSquare, Users, AlertTriangle, Save } from 'lucide-react';
 import { Button, Card, Input } from '@web/ui/index.tsx';
-import { formatInrFromPaise } from '@web/lib/api.ts';
+import { apiRequest, formatInrFromPaise } from '@web/lib/api.ts';
 import {
   buildCrewWhatsAppSlipText,
   computeTripCrewSettlement,
@@ -9,8 +9,21 @@ import {
 import { buildWhatsAppShareUrl } from '@web/lib/escpos-receipt.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 
+export interface SavedTripSettlementItem {
+  readonly trip_settlement_id: string;
+  readonly vessel_id: string;
+  readonly trip_date: string;
+  readonly net_proceeds_paise: string;
+  readonly total_expenses_paise: string;
+  readonly crew_count: number;
+  readonly boat_owner_net_paise: string;
+  readonly per_crew_share_paise: string;
+  readonly created_at: string;
+}
+
 export interface TripCrewShareCardProps {
   readonly harbourName: string;
+  readonly vesselId?: string | undefined;
   readonly vesselName: string;
   readonly fishermanName: string;
   readonly netAuctionProceedsPaise: bigint;
@@ -19,6 +32,7 @@ export interface TripCrewShareCardProps {
 
 export const TripCrewShareCard: React.FC<TripCrewShareCardProps> = ({
   harbourName,
+  vesselId,
   vesselName,
   fishermanName,
   netAuctionProceedsPaise,
@@ -32,6 +46,25 @@ export const TripCrewShareCard: React.FC<TripCrewShareCardProps> = ({
   const [boatSharePct, setBoatSharePct] = useState('50');
   const [crewCount, setCrewCount] = useState('6');
   const [copiedSlip, setCopiedSlip] = useState(false);
+  const [savingTrip, setSavingTrip] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
+  const [savedTrips, setSavedTrips] = useState<ReadonlyArray<SavedTripSettlementItem>>([]);
+
+  useEffect(() => {
+    let active = true;
+    void apiRequest<{ items: SavedTripSettlementItem[] }>('/api/v1/trip-settlements')
+      .then((res) => {
+        if (active && Array.isArray(res.items)) {
+          setSavedTrips(res.items);
+        }
+      })
+      .catch((err: unknown) => {
+        void err;
+      });
+    return () => {
+      active = false;
+    };
+  }, [vesselId]);
 
   const parsedCrewCount = Math.max(1, Math.min(60, Math.round(Number(crewCount) || 1)));
 
@@ -83,6 +116,35 @@ export const TripCrewShareCard: React.FC<TripCrewShareCardProps> = ({
       setTimeout(() => setCopiedSlip(false), 2500);
     } catch {
       setCopiedSlip(false);
+    }
+  };
+
+  const handleSaveTripLedger = async (): Promise<void> => {
+    if (!vesselId) return;
+    setSavingTrip(true);
+    setSaveFeedback(null);
+    try {
+      const toPaise = (val: string) => String(Math.max(0, Math.round((Number(val) || 0) * 100)));
+      const saved = await apiRequest<SavedTripSettlementItem>('/api/v1/trip-settlements', {
+        method: 'POST',
+        body: {
+          vesselId,
+          tripDate: new Date().toISOString().slice(0, 10),
+          netProceedsPaise: netAuctionProceedsPaise.toString(),
+          dieselPaise: toPaise(dieselRupees),
+          icePaise: toPaise(iceRupees),
+          harbourFeesPaise: toPaise(harbourFeesRupees),
+          provisionsPaise: toPaise(provisionsRupees),
+          boatSharePct: breakdown.boatSharePct,
+          crewCount: parsedCrewCount,
+        },
+      });
+      setSavedTrips((prev) => [saved, ...prev.filter((r) => r.trip_settlement_id !== saved.trip_settlement_id)]);
+      setSaveFeedback(`Saved trip ${saved.trip_settlement_id} to PostgreSQL ledger`);
+    } catch (err) {
+      setSaveFeedback(err instanceof Error ? err.message : 'Unable to save trip settlement');
+    } finally {
+      setSavingTrip(false);
     }
   };
 
@@ -217,6 +279,18 @@ export const TripCrewShareCard: React.FC<TripCrewShareCardProps> = ({
               : 'Exact paise division · zero rounding discrepancy across crew.'}
           </p>
           <div className="flex flex-wrap items-center gap-2">
+            {vesselId && (
+              <Button
+                variant="primary"
+                size="sm"
+                data-testid="save-trip-ledger-btn"
+                loading={savingTrip}
+                icon={<Save className="w-3.5 h-3.5" />}
+                onClick={() => void handleSaveTripLedger()}
+              >
+                Save Trip Ledger
+              </Button>
+            )}
             <a
               href={whatsAppUrl}
               target="_blank"
@@ -238,6 +312,44 @@ export const TripCrewShareCard: React.FC<TripCrewShareCardProps> = ({
             </Button>
           </div>
         </div>
+
+        {saveFeedback && (
+          <div
+            data-testid="trip-ledger-feedback"
+            className="text-xs font-medium text-[var(--brand)] bg-[var(--brand-soft)] border border-[var(--navy-200)] rounded-[var(--radius-control)] px-3 py-2"
+          >
+            {saveFeedback}
+          </div>
+        )}
+
+        {savedTrips.length > 0 && (
+          <div
+            data-testid="saved-trip-ledger-list"
+            className="rounded-[var(--radius-panel)] border border-[var(--border-hair)] bg-[var(--bg-surface)] px-3.5 py-2.5"
+          >
+            <div className="text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] mb-2">
+              Persisted Boat Trip Ledger ({savedTrips.length})
+            </div>
+            <ul className="divide-y divide-[var(--border-hair)]">
+              {savedTrips.slice(0, 5).map((trip) => (
+                <li
+                  key={trip.trip_settlement_id}
+                  className="py-2 flex flex-wrap items-center justify-between gap-2 text-xs"
+                >
+                  <span className="font-mono-code font-semibold text-[var(--text-primary)]">
+                    {trip.trip_settlement_id} · {trip.trip_date}
+                  </span>
+                  <span className="text-[var(--text-secondary)] tabular-nums">
+                    Expenses: {formatInrFromPaise(trip.total_expenses_paise)} · {trip.crew_count} crew
+                  </span>
+                  <span className="font-mono-code font-bold text-[var(--brand)] tabular-nums">
+                    Panku: {formatInrFromPaise(trip.per_crew_share_paise)} / crew
+                  </span>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
     </Card>
   );
