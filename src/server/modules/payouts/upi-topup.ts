@@ -243,6 +243,7 @@ export async function handleUpiEscrowTopupWebhook(
   if (out.status === 201) {
     const outBody = out.body as Record<string, unknown>;
     publishHarbourRealtimeEvent({
+      db,
       tenantId,
       type: 'BUYER_RECEIPT',
       targetId: String(outBody.receiptId ?? params.payload.buyerId),

@@ -37,6 +37,10 @@ export interface DbPort {
     fn: (tx: DbPort) => Promise<T>,
     options?: DbTransactionOptions
   ): Promise<T>;
+  subscribeChannel?(
+    channel: string,
+    onPayload: (payload: string) => void
+  ): Promise<() => Promise<void>>;
   close?(): Promise<void>;
 }
 

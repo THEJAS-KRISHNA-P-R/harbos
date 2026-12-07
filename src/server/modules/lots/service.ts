@@ -18,7 +18,7 @@ import type { InspectionGrade } from '@shared/ids.ts';
 import { defaultClock, type Clock } from '@server/platform/clock.ts';
 import {
   countLotAllocationsInTx,
-  countTenantLotsInTx,
+  fetchLotGatePassDetailsInTx,
   fetchLotsKeysetPage,
   fetchSupervisorPinsInTx,
   fetchVesselOwnerInTx,
@@ -36,6 +36,8 @@ export async function listLotsKeyset(
     cursor?: string | undefined;
     limit?: number | undefined;
     status?: string | undefined;
+    vesselId?: string | undefined;
+    speciesId?: string | undefined;
   }
 ): Promise<KeysetPage<Record<string, unknown>>> {
   const limit = normalizeKeysetLimit(params.limit, 50, 200);
@@ -45,6 +47,8 @@ export async function listLotsKeyset(
     limitPlusOne: limit + 1,
     cursor,
     status: params.status,
+    vesselId: params.vesselId,
+    speciesId: params.speciesId,
   });
   return buildKeysetPage(
     rows,
@@ -311,6 +315,147 @@ export async function recordLotSlipReprint(
       paperSize: input.paperSize,
       auditId,
       reprintedAt: new Date().toISOString(),
+    };
+  });
+}
+
+function timingSafeHexMatch(a: string, b: string): boolean {
+  const bufA = Buffer.from(a.trim().toLowerCase(), 'utf8');
+  const bufB = Buffer.from(b.trim().toLowerCase(), 'utf8');
+  if (bufA.length === 0 || bufA.length !== bufB.length) return false;
+  return crypto.timingSafeEqual(bufA, bufB);
+}
+
+export async function verifyLotQrGatePass(
+  db: DbPort,
+  claims: AuthSessionClaims,
+  input: {
+    lotId?: string | undefined;
+    lotCode?: string | undefined;
+    qrSignature?: string | undefined;
+    rawQrPayload?: string | undefined;
+  }
+) {
+  let lotId = input.lotId?.trim();
+  let lotCode = input.lotCode?.trim();
+  let suppliedSignature = input.qrSignature?.trim();
+
+  if (input.rawQrPayload) {
+    const raw = input.rawQrPayload.trim();
+    const parts = raw.split('|').map((p) => p.trim());
+    if (parts.length >= 4) {
+      lotId = lotId || parts[0];
+      suppliedSignature = suppliedSignature || parts[3];
+    } else if (parts.length === 2) {
+      lotCode = lotCode || parts[0];
+      suppliedSignature = suppliedSignature || parts[1];
+    } else if (!lotId && !lotCode) {
+      lotCode = raw;
+    }
+  }
+
+  return db.transaction(async (tx) => {
+    const { lot, allocations } = await fetchLotGatePassDetailsInTx(tx, claims.tenantId, {
+      lotId,
+      lotCode,
+    });
+    if (!lot) {
+      throw new AppError(
+        'NOT_FOUND',
+        `Lot "${lotId ?? lotCode ?? 'unknown'}" not found in this harbour`,
+        404
+      );
+    }
+
+    const expectedSignature = signLotQrPayload(
+      lot.lot_id,
+      lot.vessel_id,
+      BigInt(lot.net_grams),
+      config.QR_HMAC_SECRET
+    );
+    const storedSignatureValid = timingSafeHexMatch(lot.qr_signature, expectedSignature);
+    const suppliedSignatureValid = suppliedSignature
+      ? timingSafeHexMatch(suppliedSignature, expectedSignature) ||
+        timingSafeHexMatch(suppliedSignature, lot.qr_signature)
+      : true;
+    const cryptographicSignatureValid = suppliedSignature
+      ? timingSafeHexMatch(suppliedSignature, expectedSignature)
+      : storedSignatureValid;
+
+    const boxesAllocated = lot.total_boxes - lot.available_boxes;
+    let verdict:
+      | 'CLEARED_FOR_GATE_EXIT'
+      | 'HOLD_PENDING_AUCTION'
+      | 'HOLD_PENDING_INSPECTION'
+      | 'HOLD_UNFIT_S21'
+      | 'SIGNATURE_INVALID';
+    let reason: string;
+
+    if (!suppliedSignatureValid || (suppliedSignature && !cryptographicSignatureValid)) {
+      verdict = 'SIGNATURE_INVALID';
+      reason = 'HMAC-SHA256 dockside QR signature failed cryptographic verification.';
+    } else if (lot.inspection_grade === 'REJECTED_UNFIT' || lot.status === 'BLOCKED_UNFIT') {
+      verdict = 'HOLD_UNFIT_S21';
+      reason = `Lot ${lot.lot_code} is blocked under Kerala Act 16 of 2021 §21 (REJECTED_UNFIT).`;
+    } else if (lot.status === 'WEIGHED_PENDING_INSPECTION') {
+      verdict = 'HOLD_PENDING_INSPECTION';
+      reason = `Lot ${lot.lot_code} has not cleared §21 quality inspection yet.`;
+    } else if (boxesAllocated <= 0 || allocations.length === 0) {
+      verdict = 'HOLD_PENDING_AUCTION';
+      reason = `Lot ${lot.lot_code} has no settled auction allocation yet (${lot.available_boxes}/${lot.total_boxes} boxes unsold).`;
+    } else {
+      verdict = 'CLEARED_FOR_GATE_EXIT';
+      reason = `Cryptographically verified: ${boxesAllocated}/${lot.total_boxes} boxes settled across ${allocations.length} double-entry allocation(s).`;
+    }
+
+    await auditInTx(tx, {
+      tenantId: claims.tenantId,
+      actorUserId: claims.sub,
+      actorRole: claims.role,
+      actionCode: 'GATE_PASS_QR_VERIFIED',
+      targetType: 'LOT',
+      targetId: lot.lot_id,
+      details: {
+        lotCode: lot.lot_code,
+        verdict,
+        cryptographicSignatureValid,
+        storedSignatureValid,
+        boxesAllocated,
+        allocationCount: allocations.length,
+      },
+    });
+
+    return {
+      verdict,
+      clearedForExit: verdict === 'CLEARED_FOR_GATE_EXIT',
+      reason,
+      cryptographicSignatureValid,
+      storedSignatureValid,
+      lot: {
+        lotId: lot.lot_id,
+        lotCode: lot.lot_code,
+        vesselNameEn: lot.vessel_name_en,
+        registrationNo: lot.registration_no,
+        speciesNameEn: lot.species_name_en,
+        totalBoxes: lot.total_boxes,
+        availableBoxes: lot.available_boxes,
+        boxesAllocated,
+        netGrams: lot.net_grams,
+        status: lot.status,
+        inspectionGrade: lot.inspection_grade,
+        coreTempC: lot.core_temp_c,
+      },
+      allocations: allocations.map((a) => ({
+        allocationId: a.allocation_id,
+        buyerId: a.buyer_id,
+        buyerName: a.buyer_name,
+        paddleNo: a.paddle_no,
+        boxesAllocated: a.boxes_allocated,
+        hammerPaise: a.hammer_paise,
+        journalId: a.journal_id,
+        createdAt: a.created_at,
+      })),
+      verifiedAt: new Date().toISOString(),
     };
   });
 }

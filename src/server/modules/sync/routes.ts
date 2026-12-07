@@ -6,9 +6,15 @@ export const syncRoutes = [
   route({
     method: 'POST',
     path: '/api/v1/sync/commands',
-    roles: ['WEIGHING_OPERATOR', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    roles: [
+      'WEIGHING_OPERATOR',
+      'AUTHORIZED_INSPECTOR',
+      'LICENSED_AUCTIONEER',
+      'HARBOUR_ADMIN',
+      'SUPER_ADMIN',
+    ],
     summary:
-      'Apply dockside sync commands (creates WEIGHED_PENDING_INSPECTION lots)',
+      'Apply offline tablet sync commands (CREATE_LOT, INSPECT_LOT, ALLOCATE_SALE) with per-command SAVEPOINT conflict quarantine',
     tags: ['sync'],
     body: SyncCommandsBodySchema,
     audit: 'LOT_SYNCED_PENDING_INSPECTION',

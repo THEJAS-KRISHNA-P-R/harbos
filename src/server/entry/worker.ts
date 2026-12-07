@@ -3,6 +3,7 @@ import { config } from '@server/config.ts';
 import { PgPoolAdapter } from '@server/adapters/db-pg.ts';
 import { PGliteAdapter } from '@server/adapters/db-pglite.ts';
 import { createDefaultSmsAdapter } from '@server/adapters/sms-msg91.ts';
+import { createDefaultWhatsAppAdapter } from '@server/adapters/whatsapp-meta.ts';
 import { logger } from '@server/platform/logger.ts';
 import { processOutboxBatchOnce } from '@server/modules/notifications/index.ts';
 
@@ -15,6 +16,7 @@ export async function startOutboxWorker(options?: {
     ? new PgPoolAdapter(dbUrl)
     : new PGliteAdapter('memory://');
   const smsAdapter = createDefaultSmsAdapter();
+  const whatsappAdapter = createDefaultWhatsAppAdapter();
   const pollIntervalMs = options?.pollIntervalMs ?? 2_000;
 
   let stopping = false;
@@ -27,12 +29,15 @@ export async function startOutboxWorker(options?: {
 
   logger.info('HarbourOS outbox worker started', {
     smsProvider: config.SMS_PROVIDER,
+    whatsappProvider: config.WHATSAPP_PROVIDER,
     pollIntervalMs,
   });
 
   try {
     while (!stopping) {
-      const stats = await processOutboxBatchOnce(platformDb, smsAdapter);
+      const stats = await processOutboxBatchOnce(platformDb, smsAdapter, {
+        whatsappPort: whatsappAdapter,
+      });
       if (stats.claimed > 0) {
         logger.info('Processed outbox batch', stats);
       }

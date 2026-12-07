@@ -6,9 +6,12 @@ import { createApiApp } from '@server/app.ts';
 import { config } from '@server/config.ts';
 import { signAccessJwt } from '@server/platform/auth.ts';
 import { signUpiTopupWebhookPayload } from '@server/modules/payouts/index.ts';
+import { processOutboxBatchOnce } from '@server/modules/notifications/index.ts';
 import { bootstrapTestDatabase } from '../helpers/pg-bootstrap.ts';
 import { createIsolatedTenant } from '../helpers/fixtures.ts';
 import type { DbPort } from '@server/ports/db.ts';
+import type { SmsPort } from '@server/ports/sms.ts';
+import type { WhatsAppPort } from '@server/ports/whatsapp.ts';
 
 async function readSseUntil(
   url: string,
@@ -525,4 +528,181 @@ describe('Live Auction Floor, SSE Fanout, Signed UPI Escrow Webhook, Trip Ledger
     assert.equal(archive.integritySeal.sha256Digest.length, 64);
     assert.equal(archive.integritySeal.signature.length, 64);
   });
+
+  it('Outbox worker routes WHATSAPP channel events through WhatsAppPort and SMS channel events through SmsPort', async () => {
+    const iso = await createIsolatedTenant(platformDb, 'outwa');
+    const waEvtId = `OUT-WA-${crypto.randomUUID().slice(0, 8)}`;
+    const smsEvtId = `OUT-SMS-${crypto.randomUUID().slice(0, 8)}`;
+    const nowIso = new Date().toISOString();
+
+    await platformDb.query(
+      `INSERT INTO sync.outbox_events (
+        event_id, tenant_id, channel, recipient, template_code, payload_json, status, created_at
+      ) VALUES
+        ($1, $3, 'WHATSAPP', $4, 'LOT_SOLD', '{"lotCode":"MUN-WA-01","boxes":4,"fishermanNetPaise":"7030000"}', 'PENDING', $5),
+        ($2, $3, 'SMS', $4, 'PAYOUT_READY', '{"batchCode":"PB-01","bankUtr":"HDFCN261205001","amountPaise":"7030000"}', 'PENDING', $5)`,
+      [waEvtId, smsEvtId, iso.tenantId, iso.fishermanId, nowIso]
+    );
+
+    const waSent: string[] = [];
+    const smsSent: string[] = [];
+
+    const stubWhatsApp: WhatsAppPort = {
+      sendMessage: async (input) => {
+        waSent.push(input.eventId);
+        return { provider: 'meta', providerMessageId: `wamid.test.${input.eventId}` };
+      },
+    };
+    const stubSms: SmsPort = {
+      sendSms: async (input) => {
+        smsSent.push(input.eventId);
+        return { provider: 'msg91', providerMessageId: `sms.test.${input.eventId}` };
+      },
+    };
+
+    const stats = await processOutboxBatchOnce(platformDb, stubSms, {
+      whatsappPort: stubWhatsApp,
+      batchLimit: 50,
+    });
+    assert.ok(stats.dispatched >= 2);
+    assert.ok(waSent.includes(waEvtId), 'WHATSAPP event must dispatch through WhatsAppPort');
+    assert.ok(smsSent.includes(smsEvtId), 'SMS event must dispatch through SmsPort');
+
+    const rows = (
+      await platformDb.query<{ event_id: string; status: string; provider_message_id: string }>(
+        `SELECT event_id, status, provider_message_id
+         FROM sync.outbox_events
+         WHERE event_id IN ($1, $2)`,
+        [waEvtId, smsEvtId]
+      )
+    ).rows;
+    const waRow = rows.find((r) => r.event_id === waEvtId);
+    const smsRow = rows.find((r) => r.event_id === smsEvtId);
+    assert.equal(waRow?.status, 'DISPATCHED');
+    assert.equal(waRow?.provider_message_id, `wamid.test.${waEvtId}`);
+    assert.equal(smsRow?.status, 'DISPATCHED');
+    assert.equal(smsRow?.provider_message_id, `sms.test.${smsEvtId}`);
+  });
+
+  it('Live PostgreSQL Engineering Proofs verify concurrency-race, tamper-attempt, rls-isolation, and fencing-guard', async () => {
+    const tenantProof = await createIsolatedTenant(platformDb, 'proofs');
+    const adminToken = await signAccessJwt({
+      sub: `USR-HADMIN-${tenantProof.tenantId}`,
+      tenantId: tenantProof.tenantId,
+      role: 'HARBOUR_ADMIN',
+      fullName: 'Proof Admin',
+      phoneE164: '+919447991101',
+    });
+    const buyerToken = await signAccessJwt({
+      sub: `USR-BUY-${tenantProof.tenantId}`,
+      tenantId: tenantProof.tenantId,
+      role: 'WHOLESALE_BUYER',
+      fullName: 'Proof Buyer',
+      phoneE164: '+919447991102',
+      entityRefId: tenantProof.buyerId,
+    });
+
+    // Ensure there is an open lot for fencing-guard in this isolated tenant
+    const lotRes = await fetch(`${baseUrl}/api/v1/lots`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+        'Idempotency-Key': `PROOF-SETUP-${crypto.randomUUID()}`,
+      },
+      body: JSON.stringify({
+        vesselId: `VES-${tenantProof.tenantId}-01`,
+        speciesId: tenantProof.speciesId,
+        totalBoxes: 4,
+        netGrams: 80000,
+        weightSource: 'BLE_SCALE',
+      }),
+    });
+    assert.equal(lotRes.status, 201);
+    const setupLot = (await lotRes.json()) as { lotId: string };
+    const inspRes = await fetch(`${baseUrl}/api/v1/lots/${setupLot.lotId}/inspect`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${adminToken}`,
+      },
+      body: JSON.stringify({
+        grade: 'A_EXPORT',
+        coreTempC: 1.8,
+        overrideReason: 'Automated test audited §21 release',
+      }),
+    });
+    assert.equal(inspRes.status, 200);
+
+    // 1. 10-way concurrency race
+    const raceRes = await fetch(`${baseUrl}/api/v1/engineering/proofs/concurrency-race`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(raceRes.status, 200);
+    const raceBody = (await raceRes.json()) as {
+      proofKind: string;
+      passed: boolean;
+      rawPostgresOutput: string;
+    };
+    assert.equal(raceBody.proofKind, 'concurrency-race');
+    assert.equal(raceBody.passed, true);
+    assert.match(raceBody.rawPostgresOutput, /COMMITTED: 5\/5/);
+
+    // 2. Append-only ledger tamper trigger
+    const tamperRes = await fetch(`${baseUrl}/api/v1/engineering/proofs/tamper-attempt`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(tamperRes.status, 200);
+    const tamperBody = (await tamperRes.json()) as {
+      proofKind: string;
+      passed: boolean;
+      rawPostgresOutput: string;
+    };
+    assert.equal(tamperBody.proofKind, 'tamper-attempt');
+    assert.equal(tamperBody.passed, true);
+    assert.match(
+      tamperBody.rawPostgresOutput,
+      /(APPEND_ONLY_VIOLATION|permission denied for table entries)/
+    );
+
+    // 3. Forced RLS fail-closed isolation
+    const rlsRes = await fetch(`${baseUrl}/api/v1/engineering/proofs/rls-isolation`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(rlsRes.status, 200);
+    const rlsBody = (await rlsRes.json()) as {
+      proofKind: string;
+      passed: boolean;
+      rawPostgresOutput: string;
+    };
+    assert.equal(rlsBody.proofKind, 'rls-isolation');
+    assert.equal(rlsBody.passed, true);
+    assert.match(rlsBody.rawPostgresOutput, /returned 0 \(0 leaked\)/);
+
+    // 4. Stale fencing-token split-brain rejection
+    const fenceRes = await fetch(`${baseUrl}/api/v1/engineering/proofs/fencing-guard`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(fenceRes.status, 200);
+    const fenceBody = (await fenceRes.json()) as {
+      proofKind: string;
+      passed: boolean;
+      rawPostgresOutput: string;
+    };
+    assert.equal(fenceBody.proofKind, 'fencing-guard');
+    assert.equal(fenceBody.passed, true);
+    assert.match(fenceBody.rawPostgresOutput, /FENCING_TOKEN|REJECTED/);
+
+    // 5. Buyer role must be denied access to engineering proof probes
+    const deniedRes = await fetch(`${baseUrl}/api/v1/engineering/proofs/tamper-attempt`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${buyerToken}` },
+    });
+    assert.equal(deniedRes.status, 403);
+  });
 });
+

@@ -14,10 +14,10 @@ This guide is the technical map of HarbourOS for engineers, auditors, and operat
 │   ├── cloud-run-web.yaml          # Cloud Run Service manifest for HTTP API + SPA (`src/server/entry/web.ts`)
 │   └── cloud-run-worker.yaml       # Cloud Run Service manifest for outbox worker (`src/server/entry/worker.ts`)
 ├── db/
-│   └── migrations/                 # 14 immutable SQL migrations (001..014) — never edit shipped files <= 014
+│   └── migrations/                 # 15 immutable SQL migrations (001..015) — never edit shipped files <= 014
 ├── src/
 │   ├── shared/                     # Pure isomorphic code (zero server/web imports)
-│   │   ├── contracts/              # Statutory citations (Act 16 of 2021), 56-route RBAC matrix, Zod DTOs
+│   │   ├── contracts/              # Statutory citations (Act 16 of 2021), default-deny RBAC matrix, Zod DTOs
 │   │   ├── domain/                 # Integer-paise BigInt arithmetic, Modes A/B/C split, allocation rules, SHA-256 ledger hash, UTR validation
 │   │   ├── ids.ts                  # Typed prefixed ID generators
 │   │   ├── sdk/                    # Typed client SDK / error helpers
@@ -27,18 +27,18 @@ This guide is the technical map of HarbourOS for engineers, auditors, and operat
 │   │   ├── config.ts               # SOLE file permitted to read `process.env`; fail-closed production schema
 │   │   ├── main.ts                 # Shared server bootstrap helper
 │   │   ├── entry/                  # Runtime entrypoints: `web.ts`, `worker.ts`, `jobs.ts`
-│   │   ├── ports/                  # Port interfaces: `db.ts`, `sms.ts`
-│   │   ├── adapters/               # Concrete infrastructure: `db-pg.ts`, `db-pglite.ts`, `sms-msg91.ts`, `llm-gemini.ts`
-│   │   ├── platform/               # Cross-cutting infrastructure (auth, route wrapper, idempotency, ledger, observability, seed)
+│   │   ├── ports/                  # Port interfaces: `db.ts`, `sms.ts`, `whatsapp.ts`
+│   │   ├── adapters/               # Concrete infrastructure: `db-pg.ts`, `db-pglite.ts`, `sms-msg91.ts`, `whatsapp-meta.ts`, `llm-gemini.ts`
+│   │   ├── platform/               # Cross-cutting infrastructure (auth, route wrapper, idempotency, ledger, SSE hub, observability, seed)
 │   │   └── modules/                # 11 isolated domain modules (`index.ts`, `routes.ts`, `service.ts`, `repo.ts`)
 │   └── web/                        # React 19 + TypeScript + Tailwind v4 SPA
-│       ├── main.tsx                # SPA bootstrap & font imports (`@fontsource/inter`, `jetbrains-mono`, `noto-sans-malayalam`)
+│       ├── main.tsx                # SPA bootstrap (Plus Jakarta Sans + JetBrains Mono + Noto Sans Malayalam)
 │       ├── app/                    # App shell, router, RBAC workspace guard, auth modal, command palette, drawers
 │       ├── ui/                     # Reusable UI primitives (`DataTable` mobile cards + desktop table, `Card`, `Badge`, `Modal`, `tokens.css`)
 │       ├── workspaces/             # 7 lazy-loaded role workspaces (`weighing`, `pit`, `buyer`, `fisher`, `inspector`, `harbour`, `platform`)
 │       ├── i18n/                   # English (`en`) & Malayalam (`ml`) dictionaries (`npm run check:i18n` parity gated)
-│       ├── lib/                    # API client (in-memory JWT + cookie refresh), QR utilities, offline helpers
-│       └── shared/                 # Shared web formatting & print slip helpers
+│       ├── lib/                    # API client (in-memory JWT + cookie refresh), scale/BLE & thermal printer bridges, QR utilities, offline IndexedDB queue
+│       └── shared/                 # Shared web formatting & 58mm/80mm thermal print slip helpers
 ├── scripts/                        # Migrations, seeding, static gates, RLS/ledger verifiers, load & rehearsal harnesses
 ├── tests/                          # `unit`, `characterization`, `db`, `api`, `multi-instance` (`node:test`), and `e2e` (Playwright)
 ├── .github/workflows/              # SHA-pinned CI (`ci.yml`), Cloud Run deploy (`deploy.yml`), OWASP ZAP (`zap-nightly.yml`)
@@ -68,19 +68,20 @@ External callers may only import a module through its `index.ts` barrel (`script
 | `ledger` | Append-only double-entry journals & entries (`ledger.journals`, `ledger.entries`), SHA-256 hash chain verification (`GET /api/v1/ledger/verify`), dual-key reversals (`POST /api/v1/ledger/reversals`), and audit imports. |
 | `lots` | Dockside weighing lot capture (`POST /api/v1/lots`), HMAC-SHA256 QR sticker reprinting, Section 21 quality inspection grading (`A_EXPORT`, `A_DOMESTIC`, `B_PROCESS`, `REJECTED_UNFIT`), and optional advisory Gemini vision assist (`POST /api/v1/lots/:lotId/ai-assist`). |
 | `masterdata` | Harbour entities (co-operative societies, fishermen, vessels, buyers, licences, species, sessions, floor prices), deactivation, and bulk CSV import. |
-| `notifications` | Outbox status inspection (`GET /api/v1/notifications/outbox`) and MSG91 SMS delivery dispatch via the `SmsPort`. |
-| `payouts` | Fisherman payable payout batch creation, single/bulk UTR reconciliation, buyer receivable receipt clearing, and pre-DB HMAC-authenticated Bank Nodal webhook ingestion (`POST /api/v1/webhooks/bank-nodal`). |
-| `platform` | Readiness/liveness probes, Prometheus metrics (`GET /api/v1/metrics`), migration governance status, and cross-harbour benchmarks. |
-| `reports` | Section 22 statutory returns, daily secretary balance sheets, and shadow-pilot diff reconciliation (`POST /api/v1/reports/shadow-diff`). |
+| `notifications` | Outbox status inspection (`GET /api/v1/notifications/outbox`) and dual-channel MSG91 SMS + Meta WhatsApp Cloud API delivery dispatch. |
+| `payouts` | Fisherman payable payout batch creation, single/bulk UTR reconciliation, buyer receivable receipt clearing, pre-DB HMAC-authenticated Bank Nodal (`POST /api/v1/webhooks/bank-nodal`) & NPCI UPI Escrow (`POST /api/v1/webhooks/upi-topup`) webhooks, and persisted boat trip "panku" settlements (`GET/POST /api/v1/trip-settlements`). |
+| `platform` | Readiness/liveness probes, Prometheus metrics (`GET /api/v1/metrics`), migration governance status, cross-harbour benchmarks, and live PostgreSQL engineering proofs (`POST /api/v1/engineering/proofs/:proofKind`). |
+| `reports` | Section 22 statutory returns, daily secretary balance sheets, shadow-pilot diff reconciliation (`POST /api/v1/reports/shadow-diff`), Monsoon Trawl-Ban governance (`GET/POST /api/v1/governance/trawl-ban`), and signed audit archive exports (`GET /api/v1/governance/audit-archive`). |
 | `sync` | Idempotent offline dockside catch command ingestion (`POST /api/v1/sync/commands`). |
 | `tenancy` | Multi-tenant harbour provisioning (`POST /api/v1/tenants`), tenant user management, statutory policy sign-off modes, and role-filtered `/api/v1/bootstrap` payloads. |
 
 ### Ports & Adapters
-- **Ports (`src/server/ports/`):** `db.ts` (`DbPort`, `withTenant()` transaction helper), `sms.ts` (`SmsPort`).
+- **Ports (`src/server/ports/`):** `db.ts` (`DbPort`, `withTenant()` transaction helper), `sms.ts` (`SmsPort`), `whatsapp.ts` (`WhatsAppPort`).
 - **Adapters (`src/server/adapters/`):**
   - `db-pg.ts`: Production PostgreSQL 16 pool (`pg`) with dual pools (`harbour_app` tenant pool + `harbour_platform` pool + optional read replica) compatible with PgBouncer transaction mode.
   - `db-pglite.ts`: Embedded PGlite adapter for zero-setup local development and fast unit/API tests (explicitly blocked when `NODE_ENV=production`).
   - `sms-msg91.ts`: DLT-compliant MSG91 OTP/SMS gateway adapter with daily cap enforcement.
+  - `whatsapp-meta.ts`: Meta WhatsApp Cloud API adapter with graceful fallback when unconfigured.
   - `llm-gemini.ts`: Sole file permitted to import `@google/genai`; disabled by default (`LLM_PROVIDER=none`).
 
 ### Automated Boundary Rules (`scripts/check-boundaries.ts`)
@@ -99,7 +100,7 @@ Every commit is verified against static structural invariants:
 
 ## 3. Database Schema, RLS & PgBouncer (`db/migrations/`)
 
-HarbourOS ships 14 immutable migrations (`001` through `014`) across five PostgreSQL schemas: `core`, `harbour`, `auction`, `ledger`, and `sync`. **Never edit shipped migrations `<= 014`; always add a new numbered migration (`015_*.sql`).**
+HarbourOS ships 15 immutable migrations (`001` through `015`) across five PostgreSQL schemas: `core`, `harbour`, `auction`, `ledger`, and `sync`. **Never edit shipped migrations `<= 014`; always add a new numbered migration.**
 
 | Migration | Summary |
 | :--- | :--- |
@@ -116,7 +117,8 @@ HarbourOS ships 14 immutable migrations (`001` through `014`) across five Postgr
 | `011_rls_no_guc_bypass.sql` | Removes any unsafe GUC bypass paths; enforces strict transaction-local `set_config('app.tenant_id', ..., true)`. |
 | `012_scale_and_pilot.sql` | `fillfactor=50` HOT-update tuning, `core.auth_rate_limits`, and pilot reporting tables. |
 | `013_tenant_short_codes_and_lot_counter.sql` | Per-tenant atomic lot sequence counter (`harbour.lot_counters`) and short codes. |
-| `014_rls_lot_counter_and_scale_indexes.sql` | Enables permissive RLS on `harbour.lot_counters` (bringing total protected tenant tables to **33**) and adds scale-tested covering indexes. |
+| `014_rls_lot_counter_and_scale_indexes.sql` | Enables permissive RLS on `harbour.lot_counters` and adds scale-tested covering indexes. |
+| `015_trip_ledger_and_trawl_ban.sql` | Adds `harbour.trip_settlements` and `harbour.trawl_ban_windows` with `ENABLE + FORCE ROW LEVEL SECURITY` (**35 tenant-scoped RLS tables total**). |
 
 ### PgBouncer Transaction-Mode Safety
 - All tenant queries execute inside `db.transaction()` via `src/server/platform/http-route.ts` using `SELECT set_config('app.tenant_id', $1, true)` (transaction-local GUC). No session-level `SET` or advisory session state is used.

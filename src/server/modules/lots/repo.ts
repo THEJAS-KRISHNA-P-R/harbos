@@ -8,52 +8,39 @@ export async function fetchLotsKeysetPage(
     limitPlusOne: number;
     cursor?: { ts: string; id: string } | null | undefined;
     status?: string | undefined;
+    vesselId?: string | undefined;
+    speciesId?: string | undefined;
   }
 ) {
-  if (params.cursor && params.status) {
-    const res = await db.query<Record<string, unknown>>(
-      `SELECT * FROM auction.lots
-       WHERE tenant_id = $1 AND status = $2
-         AND (created_at, lot_id) < ($3, $4)
-       ORDER BY created_at DESC, lot_id DESC
-       LIMIT $5`,
-      [
-        params.tenantId,
-        params.status,
-        params.cursor.ts,
-        params.cursor.id,
-        params.limitPlusOne,
-      ]
-    );
-    return res.rows;
+  const conditions: string[] = ['tenant_id = $1'];
+  const values: unknown[] = [params.tenantId];
+
+  if (params.status) {
+    values.push(params.status);
+    conditions.push(`status = $${values.length}`);
+  }
+  if (params.vesselId) {
+    values.push(params.vesselId);
+    conditions.push(`vessel_id = $${values.length}`);
+  }
+  if (params.speciesId) {
+    values.push(params.speciesId);
+    conditions.push(`species_id = $${values.length}`);
   }
   if (params.cursor) {
-    const res = await db.query<Record<string, unknown>>(
-      `SELECT * FROM auction.lots
-       WHERE tenant_id = $1
-         AND (created_at, lot_id) < ($2, $3)
-       ORDER BY created_at DESC, lot_id DESC
-       LIMIT $4`,
-      [params.tenantId, params.cursor.ts, params.cursor.id, params.limitPlusOne]
+    values.push(params.cursor.ts, params.cursor.id);
+    conditions.push(
+      `(created_at, lot_id) < ($${values.length - 1}, $${values.length})`
     );
-    return res.rows;
   }
-  if (params.status) {
-    const res = await db.query<Record<string, unknown>>(
-      `SELECT * FROM auction.lots
-       WHERE tenant_id = $1 AND status = $2
-       ORDER BY created_at DESC, lot_id DESC
-       LIMIT $3`,
-      [params.tenantId, params.status, params.limitPlusOne]
-    );
-    return res.rows;
-  }
+
+  values.push(params.limitPlusOne);
   const res = await db.query<Record<string, unknown>>(
     `SELECT * FROM auction.lots
-     WHERE tenant_id = $1
+     WHERE ${conditions.join(' AND ')}
      ORDER BY created_at DESC, lot_id DESC
-     LIMIT $2`,
-    [params.tenantId, params.limitPlusOne]
+     LIMIT $${values.length}`,
+    values
   );
   return res.rows;
 }
@@ -239,4 +226,91 @@ export async function updateLotInspectionInTx(
     ]
   );
   return res.rows[0]!;
+}
+
+export interface GatePassLotRow {
+  readonly lot_id: string;
+  readonly lot_code: string;
+  readonly vessel_id: string;
+  readonly vessel_name_en: string;
+  readonly registration_no: string;
+  readonly species_id: string;
+  readonly species_name_en: string;
+  readonly total_boxes: number;
+  readonly available_boxes: number;
+  readonly net_grams: string;
+  readonly status: string;
+  readonly inspection_grade: string | null;
+  readonly core_temp_c: number | null;
+  readonly qr_signature: string;
+  readonly created_at: string;
+}
+
+export async function fetchLotGatePassDetailsInTx(
+  tx: DbPort,
+  tenantId: string,
+  lookup: { lotId?: string | undefined; lotCode?: string | undefined }
+): Promise<{
+  lot: GatePassLotRow | null;
+  allocations: ReadonlyArray<{
+    allocation_id: string;
+    buyer_id: string;
+    buyer_name: string;
+    paddle_no: number;
+    boxes_allocated: number;
+    hammer_paise: string;
+    journal_id: string;
+    created_at: string;
+  }>;
+}> {
+  const lotRes = lookup.lotId
+    ? await tx.query<GatePassLotRow>(
+        `SELECT l.lot_id, l.lot_code, l.vessel_id, v.vessel_name_en, v.registration_no,
+                l.species_id, s.name_en AS species_name_en, l.total_boxes, l.available_boxes,
+                l.net_grams::text AS net_grams, l.status, l.inspection_grade, l.core_temp_c,
+                l.qr_signature, l.created_at
+         FROM auction.lots l
+         JOIN harbour.vessels v ON v.vessel_id = l.vessel_id AND v.tenant_id = l.tenant_id
+         JOIN harbour.species s ON s.species_id = l.species_id AND s.tenant_id = l.tenant_id
+         WHERE l.tenant_id = $1 AND l.lot_id = $2
+         LIMIT 1`,
+        [tenantId, lookup.lotId]
+      )
+    : await tx.query<GatePassLotRow>(
+        `SELECT l.lot_id, l.lot_code, l.vessel_id, v.vessel_name_en, v.registration_no,
+                l.species_id, s.name_en AS species_name_en, l.total_boxes, l.available_boxes,
+                l.net_grams::text AS net_grams, l.status, l.inspection_grade, l.core_temp_c,
+                l.qr_signature, l.created_at
+         FROM auction.lots l
+         JOIN harbour.vessels v ON v.vessel_id = l.vessel_id AND v.tenant_id = l.tenant_id
+         JOIN harbour.species s ON s.species_id = l.species_id AND s.tenant_id = l.tenant_id
+         WHERE l.tenant_id = $1 AND UPPER(l.lot_code) = UPPER($2)
+         LIMIT 1`,
+        [tenantId, lookup.lotCode ?? '']
+      );
+
+  const lot = lotRes.rows[0] ?? null;
+  if (!lot) return { lot: null, allocations: [] };
+
+  const allocRes = await tx.query<{
+    allocation_id: string;
+    buyer_id: string;
+    buyer_name: string;
+    paddle_no: number;
+    boxes_allocated: number;
+    hammer_paise: string;
+    journal_id: string;
+    created_at: string;
+  }>(
+    `SELECT a.allocation_id, a.buyer_id, b.buyer_name, b.paddle_no,
+            a.boxes_allocated, a.hammer_paise::text AS hammer_paise,
+            a.journal_id, a.created_at
+     FROM auction.sale_allocations a
+     JOIN harbour.buyers b ON b.buyer_id = a.buyer_id AND b.tenant_id = a.tenant_id
+     WHERE a.tenant_id = $1 AND a.lot_id = $2
+     ORDER BY a.allocation_seq ASC`,
+    [tenantId, lot.lot_id]
+  );
+
+  return { lot, allocations: allocRes.rows };
 }

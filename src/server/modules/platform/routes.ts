@@ -4,7 +4,11 @@ import {
   getObservabilitySnapshot,
 } from '@server/platform/observability.ts';
 import { ledgerAuditSqlLruCache } from '@server/modules/ledger/index.ts';
-import { ListAuditLogsQuerySchema } from './schemas.ts';
+import {
+  EngineeringProofParamsSchema,
+  ListAuditLogsQuerySchema,
+} from './schemas.ts';
+import { runLiveEngineeringProof } from './proofs.ts';
 import {
   getGovernanceMigrations,
   getHarbourBenchmarks,
@@ -86,6 +90,21 @@ export const platformRoutes = [
         ctx.auth!.tenantId,
         ctx.auth!.role === 'SUPER_ADMIN'
       ),
+  }),
+
+  route({
+    method: 'POST',
+    path: '/api/v1/engineering/proofs/:proofKind',
+    roles: ['HARBOUR_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'],
+    summary: 'Execute real-time PostgreSQL invariant proofs (concurrency, tamper, RLS, fencing)',
+    tags: ['platform'],
+    params: EngineeringProofParamsSchema,
+    handler: async (ctx) =>
+      runLiveEngineeringProof(ctx.rawDb, {
+        tenantId: ctx.auth!.tenantId,
+        actorUserId: ctx.auth!.sub,
+        proofKind: ctx.params.proofKind,
+      }),
   }),
 
   route({

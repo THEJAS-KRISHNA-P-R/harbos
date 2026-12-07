@@ -1,18 +1,23 @@
 import crypto from 'node:crypto';
-import { withPlatform, type DbPort } from '@server/ports/db.ts';
+import { auditInTx, withPlatform, type DbPort } from '@server/ports/db.ts';
 import { config } from '@server/config.ts';
+import { AppError } from '@server/platform/errors.ts';
+import type { AuthSessionClaims } from '@server/platform/auth.ts';
 import { logger } from '@server/platform/logger.ts';
 import {
   getOutboxDeadLetterMetric,
   incrementOutboxDeadLetterMetric,
 } from '@server/platform/observability.ts';
 import type { SmsPort, SmsTemplateCode } from '@server/ports/sms.ts';
+import type { WhatsAppMessageKind, WhatsAppPort } from '@server/ports/whatsapp.ts';
 import {
   claimPendingOutboxEventsInTx,
   countRecentDispatchedSmsInTx,
+  countTenantOutboxStatuses,
   listTenantOutboxEvents,
   markOutboxEventDispatchedInTx,
   markOutboxEventRetryOrDeadLetterInTx,
+  requeueTenantOutboxEventInTx,
   resolveRecipientPhoneAndLocaleInTx,
 } from './repo.ts';
 
@@ -78,6 +83,8 @@ export async function processOutboxBatchOnce(
   platformDb: DbPort,
   smsPort: SmsPort,
   options?: {
+    whatsappPort?: WhatsAppPort | undefined;
+    tenantId?: string | undefined;
     batchLimit?: number;
     maxPhonePerHour?: number;
     maxPhonePerDay?: number;
@@ -100,7 +107,7 @@ export async function processOutboxBatchOnce(
   let deadLettered = 0;
 
   await withPlatform(platformDb, async (tx) => {
-    const events = await claimPendingOutboxEventsInTx(tx, batchLimit);
+    const events = await claimPendingOutboxEventsInTx(tx, batchLimit, options?.tenantId);
     claimed = events.length;
 
     for (const ev of events) {
@@ -166,19 +173,43 @@ export async function processOutboxBatchOnce(
       const rendered = renderSmsTemplate(templateCode, locale, parsedPayload);
 
       try {
-        const sendRes = await smsPort.sendSms({
-          eventId: ev.event_id,
-          tenantId: ev.tenant_id,
-          phoneE164,
-          templateCode,
-          locale,
-          variables: rendered.variables,
-          messageText: rendered.messageText,
-        });
+        const isWhatsAppChannel =
+          ev.channel.toUpperCase() === 'WHATSAPP' ||
+          ev.channel.toUpperCase() === 'WHATSAPP_RECEIPT';
+
+        let providerMessageId: string;
+        if (isWhatsAppChannel && options?.whatsappPort) {
+          const kind: WhatsAppMessageKind =
+            templateCode === 'PAYOUT_READY'
+              ? 'PAYOUT_ALERT'
+              : templateCode === 'LOT_SOLD'
+                ? 'RECEIPT'
+                : 'DAILY_BRIEFING';
+          const waRes = await options.whatsappPort.sendMessage({
+            eventId: ev.event_id,
+            tenantId: ev.tenant_id,
+            recipientPhoneE164: phoneE164,
+            kind,
+            locale,
+            bodyText: rendered.messageText,
+          });
+          providerMessageId = waRes.providerMessageId;
+        } else {
+          const sendRes = await smsPort.sendSms({
+            eventId: ev.event_id,
+            tenantId: ev.tenant_id,
+            phoneE164,
+            templateCode,
+            locale,
+            variables: rendered.variables,
+            messageText: rendered.messageText,
+          });
+          providerMessageId = sendRes.providerMessageId;
+        }
 
         await markOutboxEventDispatchedInTx(tx, {
           eventId: ev.event_id,
-          providerMessageId: sendRes.providerMessageId,
+          providerMessageId,
           sentAtIso: new Date().toISOString(),
         });
         dispatched += 1;
@@ -222,4 +253,74 @@ export async function processOutboxBatchOnce(
   };
 }
 
-export { listTenantOutboxEvents };
+export async function requeueTenantOutboxEvent(
+  db: DbPort,
+  claims: AuthSessionClaims,
+  eventId: string
+): Promise<{ eventId: string; previousStatus: string; status: string }> {
+  return db.transaction(async (tx) => {
+    const updated = await requeueTenantOutboxEventInTx(tx, claims.tenantId, eventId);
+    if (!updated) {
+      throw new AppError(
+        'NOT_FOUND',
+        `Outbox event ${eventId} not found for this harbour`,
+        404
+      );
+    }
+    if (
+      updated.previous_status === 'DISPATCHED' ||
+      updated.previous_status === 'DISPATCHED_CONSOLE'
+    ) {
+      throw new AppError(
+        'CONFLICT',
+        `Outbox event ${eventId} was already dispatched and cannot be requeued`,
+        409
+      );
+    }
+    await auditInTx(tx, {
+      tenantId: claims.tenantId,
+      actorUserId: claims.sub,
+      actorRole: claims.role,
+      actionCode: 'OUTBOX_EVENT_REQUEUED',
+      targetType: 'OUTBOX_EVENT',
+      targetId: eventId,
+      details: {
+        previousStatus: updated.previous_status,
+        newStatus: updated.status,
+      },
+    });
+    return {
+      eventId: updated.event_id,
+      previousStatus: updated.previous_status,
+      status: updated.status,
+    };
+  });
+}
+
+const auditConsoleSmsPort: SmsPort = {
+  async sendSms(params) {
+    logger.info('Outbox SMS dispatched via tenant admin drain', {
+      eventId: params.eventId,
+      tenantId: params.tenantId,
+      templateCode: params.templateCode,
+      locale: params.locale,
+    });
+    return {
+      provider: 'console',
+      providerMessageId: `CONSOLE-${params.eventId.slice(0, 12)}`,
+    };
+  },
+};
+
+export async function processTenantOutboxNow(
+  platformDb: DbPort,
+  tenantId: string,
+  batchLimit: number
+) {
+  return processOutboxBatchOnce(platformDb, auditConsoleSmsPort, {
+    tenantId,
+    batchLimit,
+  });
+}
+
+export { countTenantOutboxStatuses, listTenantOutboxEvents };

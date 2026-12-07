@@ -1,10 +1,22 @@
 import { z } from 'zod';
 import { KeysetQuerySchema } from '@server/platform/pagination.ts';
 
-export const ListAllocationsQuerySchema = KeysetQuerySchema;
+export const ListAllocationsQuerySchema = KeysetQuerySchema.extend({
+  buyerId: z.string().min(1).optional(),
+  lotId: z.string().min(1).optional(),
+  sessionId: z.string().min(1).optional(),
+});
 
 export const AllocateLotParamsSchema = z.object({
   lotId: z.string().min(1),
+});
+
+export const FloorBidParamsSchema = z.object({
+  bidId: z.string().min(1),
+});
+
+export const SessionIdParamsSchema = z.object({
+  sessionId: z.string().min(1),
 });
 
 const AuctionModeInputSchema = z
@@ -62,3 +74,13 @@ export const PlaceFloorBidBodySchema = z.object({
   ]),
 });
 
+export const AcquireSessionLeaseBodySchema = z.object({
+  deviceId: z.string().min(2).max(120),
+  leaseTtlSec: z.number().int().min(15).max(300).default(90),
+  forceTakeover: z.boolean().default(false),
+});
+
+export const CloseSessionBodySchema = z.object({
+  reason: z.string().max(400).optional(),
+  releaseOpenFloorHolds: z.boolean().default(true),
+});

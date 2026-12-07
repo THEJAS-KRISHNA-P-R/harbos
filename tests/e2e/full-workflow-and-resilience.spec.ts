@@ -231,4 +231,135 @@ test.describe('HarbourOS Full Multi-Role E2E, Print Media, Offline IndexedDB & A
 
     expect(filterFatalConsoleErrors(consoleErrors)).toHaveLength(0);
   });
+
+  test('Harbour Admin configures Monsoon Trawl-Ban window, Weighing Desk shows live ban banner, and Signed Audit Archive downloads cleanly', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    const today = new Date().toISOString().slice(0, 10);
+    const year = today.slice(0, 4);
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/w/harbour', { waitUntil: 'domcontentloaded' });
+
+    const reportsTab = page.getByRole('tab', { name: /Reports/i });
+    await expect(reportsTab).toBeVisible({ timeout: 15_000 });
+    await reportsTab.click();
+
+    await expect(page.getByTestId('governance-archive-panel')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('trawl-ban-label-input').fill(`Kerala Monsoon Ban E2E ${year}`);
+    await page.getByTestId('trawl-ban-start-input').fill(`${year}-01-01`);
+    await page.getByTestId('trawl-ban-end-input').fill(`${year}-12-31`);
+    await page.getByTestId('save-trawl-ban-btn').click();
+
+    await expect(page.getByTestId('active-trawl-ban-banner')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('persisted-trawl-ban-list')).toContainText(
+      `Kerala Monsoon Ban E2E ${year}`
+    );
+
+    // Download HMAC-SHA256 Signed Off-Site Audit Archive JSON
+    const downloadPromise = page.waitForEvent('download');
+    await page.getByTestId('download-signed-archive-btn').click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/^HarbourOS-Audit-Archive-.*\.json$/);
+    await expect(page.getByTestId('signed-audit-archive-seal')).toContainText('HMAC-SHA256');
+
+    // Navigate to Weighing Desk and verify active Trawl-Ban advisory banner surfaces automatically
+    await page.goto('/w/weighing', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('weighing-trawl-ban-banner')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('weighing-trawl-ban-banner')).toContainText(
+      `Kerala Monsoon Ban E2E ${year}`
+    );
+
+    expect(filterFatalConsoleErrors(consoleErrors)).toHaveLength(0);
+  });
+
+  test('Operator DPDP consent & export, live SHA-256 ledger verification, Section 5 auctioneer licence issuance, and outbox monitor work end-to-end', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.goto('/w/harbour', { waitUntil: 'domcontentloaded' });
+    await expect(page.locator('main').first()).toBeVisible({ timeout: 15_000 });
+
+    // 1. Live SHA-256 Chain Verification inside Ledger Inspector Drawer
+    await page.getByRole('button', { name: 'Open Ledger Inspector' }).click();
+    await expect(page.getByTestId('verify-ledger-chain-btn')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('verify-ledger-chain-btn').click();
+    await expect(page.getByText(/SHA-256 Chain Verified \(\d+ entries\)/i)).toBeVisible({ timeout: 10_000 });
+    await page.keyboard.press('Escape');
+
+    // 2. DPDP Act 2023 Consent & Personal Data JSON Export inside Operator Profile Drawer
+    await page.getByRole('button', { name: 'Open Operator Profile & Session Settings' }).click();
+    const sessionTab = page.getByRole('tab', { name: /Session|Activity/i }).first();
+    await expect(sessionTab).toBeVisible({ timeout: 10_000 });
+    await sessionTab.click();
+    await expect(page.getByTestId('dpdp-privacy-section')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('dpdp-consent-btn').click();
+    await expect(page.getByText(/DPDP Consent Recorded/i)).toBeVisible({ timeout: 10_000 });
+
+    const dpdpDownloadPromise = page.waitForEvent('download');
+    await page.getByTestId('dpdp-export-btn').click();
+    const dpdpDownload = await dpdpDownloadPromise;
+    expect(dpdpDownload.suggestedFilename()).toMatch(/^HarbourOS-DPDP-PersonalData-.*\.json$/);
+    await page.keyboard.press('Escape');
+
+    // 3. Harbour Clerk Section 5 Auctioneer Licence Issuance
+    const masterdataTab = page.getByRole('tab', { name: /Masterdata|Registry/i }).first();
+    await expect(masterdataTab).toBeVisible({ timeout: 10_000 });
+    await masterdataTab.click();
+    await page.getByRole('tab', { name: /Issue Licence/i }).click();
+    await page.getByTestId('clerk-licence-name-input').fill('Rajan Menon');
+    await page.getByTestId('clerk-licence-no-input').fill(`KL-MUN-AUC-${Date.now().toString().slice(-4)}`);
+    await page.getByTestId('clerk-submit-licence-btn').click();
+    await expect(page.getByText(/Auctioneer Licence Issued/i)).toBeVisible({ timeout: 10_000 });
+
+    // 4. Transactional Outbox Monitor under Reports tab
+    await page.getByRole('tab', { name: /Reports/i }).click();
+    await expect(page.getByTestId('outbox-monitor-panel')).toBeVisible({ timeout: 10_000 });
+
+    expect(filterFatalConsoleErrors(consoleErrors)).toHaveLength(0);
+  });
+
+  test('Harbour Overview Command Hero, SVG Clearing Charts, Live 5:00 AM Rush, and Live PostgreSQL Engineering Proofs work end-to-end', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/w/harbour', { waitUntil: 'domcontentloaded' });
+
+    await expect(page.getByTestId('harbour-command-hero')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByTestId('harbour-clearing-charts')).toBeVisible({ timeout: 15_000 });
+
+    // 1. Run Live 5:00 AM Auction Rush end-to-end
+    await page.getByTestId('open-harbour-rush-btn').click();
+    await expect(page.getByTestId('engineering-showcase-modal')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('run-harbour-rush-exec-btn').click();
+    await expect(page.getByTestId('rush-summary-banner')).toBeVisible({ timeout: 25_000 });
+    await expect(page.getByTestId('rush-step-verify')).toHaveAttribute('data-step-status', 'done');
+
+    // 2. Switch to Prove Engineering tab and execute all 4 real PostgreSQL invariant proofs
+    await page.getByTestId('showcase-tab-proofs').click();
+    await page.getByTestId('run-all-proofs-btn').click();
+
+    await expect(page.getByTestId('proof-status-concurrency-race')).toContainText('PASS', { timeout: 25_000 });
+    await expect(page.getByTestId('proof-status-tamper-attempt')).toContainText('PASS', { timeout: 25_000 });
+    await expect(page.getByTestId('proof-status-rls-isolation')).toContainText('PASS', { timeout: 25_000 });
+    await expect(page.getByTestId('proof-status-fencing-guard')).toContainText('PASS', { timeout: 25_000 });
+
+    expect(filterFatalConsoleErrors(consoleErrors)).toHaveLength(0);
+  });
 });
+

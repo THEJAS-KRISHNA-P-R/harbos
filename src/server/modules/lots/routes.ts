@@ -9,12 +9,14 @@ import {
   ListLotsQuerySchema,
   LotIdParamsSchema,
   ReprintLotSlipBodySchema,
+  VerifyLotQrBodySchema,
 } from './schemas.ts';
 import {
   createAndTagLot,
   inspectLotQuality,
   listLotsKeyset,
   recordLotSlipReprint,
+  verifyLotQrGatePass,
 } from './service.ts';
 
 export interface CatchAssistFn {
@@ -46,6 +48,8 @@ export function createLotsRoutes(runCatchAssist?: CatchAssistFn) {
           cursor: ctx.query.cursor,
           limit: ctx.query.limit,
           status: ctx.query.status,
+          vesselId: ctx.query.vesselId,
+          speciesId: ctx.query.speciesId,
         });
         return {
           status: 200,
@@ -67,6 +71,7 @@ export function createLotsRoutes(runCatchAssist?: CatchAssistFn) {
       handler: async (ctx) => {
         const created = await createAndTagLot(ctx.db, ctx.auth!, ctx.body);
         publishHarbourRealtimeEvent({
+          db: ctx.rawDb,
           tenantId: ctx.auth!.tenantId,
           type: 'LOT_WEIGHED',
           targetId: created.lotId,
@@ -78,6 +83,18 @@ export function createLotsRoutes(runCatchAssist?: CatchAssistFn) {
           body: created,
         };
       },
+    }),
+
+    route({
+      method: 'POST',
+      path: '/api/v1/lots/verify-qr',
+      roles: ALL_ROLES,
+      summary:
+        'Cryptographically verify dockside lot tag / gate-pass HMAC-SHA256 QR signature and auction settlement release status',
+      tags: ['lots'],
+      body: VerifyLotQrBodySchema,
+      audit: 'GATE_PASS_QR_VERIFIED',
+      handler: async (ctx) => verifyLotQrGatePass(ctx.db, ctx.auth!, ctx.body),
     }),
 
     route({
@@ -100,6 +117,7 @@ export function createLotsRoutes(runCatchAssist?: CatchAssistFn) {
           overrideReason: ctx.body.overrideReason,
         });
         publishHarbourRealtimeEvent({
+          db: ctx.rawDb,
           tenantId: ctx.auth!.tenantId,
           type: 'LOT_INSPECTED',
           targetId: ctx.params.lotId,

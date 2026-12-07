@@ -18,8 +18,23 @@ export interface OutboxPollRow {
 
 export async function claimPendingOutboxEventsInTx(
   tx: DbPort,
-  batchLimit: number
+  batchLimit: number,
+  tenantId?: string | undefined
 ): Promise<ReadonlyArray<OutboxPollRow>> {
+  if (tenantId) {
+    const res = await tx.query<OutboxPollRow>(
+      `SELECT event_id, tenant_id, channel, recipient, template_code, payload_json,
+              status, attempts, next_attempt_at::text AS next_attempt_at,
+              last_error, sent_at::text AS sent_at, provider_message_id, created_at::text AS created_at
+       FROM sync.outbox_events
+       WHERE tenant_id = $1 AND status = 'PENDING' AND next_attempt_at <= now()
+       ORDER BY created_at ASC
+       LIMIT $2
+       FOR UPDATE SKIP LOCKED`,
+      [tenantId, batchLimit]
+    );
+    return res.rows;
+  }
   const res = await tx.query<OutboxPollRow>(
     `SELECT event_id, tenant_id, channel, recipient, template_code, payload_json,
             status, attempts, next_attempt_at::text AS next_attempt_at,
@@ -160,4 +175,65 @@ export async function listTenantOutboxEvents(
     [tenantId, limit]
   );
   return res.rows;
+}
+
+export async function countTenantOutboxStatuses(
+  db: DbPort,
+  tenantId: string
+): Promise<{ pending: number; dispatched: number; deadLetter: number }> {
+  const res = await db.query<{ status: string; cnt: number }>(
+    `SELECT status, COUNT(*)::int AS cnt
+     FROM sync.outbox_events
+     WHERE tenant_id = $1
+     GROUP BY status`,
+    [tenantId]
+  );
+  let pending = 0;
+  let dispatched = 0;
+  let deadLetter = 0;
+  for (const r of res.rows) {
+    if (r.status === 'PENDING') pending += r.cnt;
+    else if (r.status === 'DEAD_LETTER') deadLetter += r.cnt;
+    else dispatched += r.cnt;
+  }
+  return { pending, dispatched, deadLetter };
+}
+
+export async function requeueTenantOutboxEventInTx(
+  tx: DbPort,
+  tenantId: string,
+  eventId: string
+): Promise<{ event_id: string; previous_status: string; status: string } | null> {
+  const existingRes = await tx.query<{ event_id: string; status: string }>(
+    `SELECT event_id, status
+     FROM sync.outbox_events
+     WHERE tenant_id = $1 AND event_id = $2
+     FOR UPDATE`,
+    [tenantId, eventId]
+  );
+  const existing = existingRes.rows[0];
+  if (!existing) return null;
+  if (existing.status === 'DISPATCHED' || existing.status === 'DISPATCHED_CONSOLE') {
+    return {
+      event_id: existing.event_id,
+      previous_status: existing.status,
+      status: existing.status,
+    };
+  }
+
+  await tx.query(
+    `UPDATE sync.outbox_events
+     SET status = 'PENDING',
+         attempts = 0,
+         next_attempt_at = now(),
+         last_error = NULL
+     WHERE tenant_id = $1 AND event_id = $2`,
+    [tenantId, eventId]
+  );
+
+  return {
+    event_id: existing.event_id,
+    previous_status: existing.status,
+    status: 'PENDING',
+  };
 }

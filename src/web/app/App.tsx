@@ -1305,14 +1305,13 @@ export const App: React.FC = () => {
           data-network-status={realtimeConnected ? 'live-sync' : 'online'}
           aria-label={realtimeConnected ? `${networkStatus.ariaLabel} · Live multi-device sync active` : networkStatus.ariaLabel}
           title={realtimeConnected ? 'Online · Live multi-device harbour stream connected' : networkStatus.ariaLabel}
-          className="h-8 w-8 lg:w-auto lg:px-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hair)] inline-flex items-center justify-center gap-1.5 text-xs font-medium shrink-0"
+          className="h-8 w-8 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hair)] inline-flex items-center justify-center shrink-0"
         >
           {realtimeConnected ? (
             <Radio className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
           ) : (
             <Wifi className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
           )}
-          <span className="hidden lg:inline">{realtimeConnected ? 'Live' : networkStatus.shortLabel}</span>
         </span>
       )}
 
@@ -1328,13 +1327,13 @@ export const App: React.FC = () => {
               token,
               body: { locale: nextLocale },
             }).catch((err) => {
-              void err;
+              console.warn('Failed to persist locale preference:', err);
             });
           }
         }}
         aria-label={locale === 'en' ? 'Switch interface language to Malayalam' : 'Switch interface language to English'}
         title={locale === 'en' ? 'Switch to Malayalam (മലയാളം)' : 'Switch to English'}
-        className="h-8 px-2.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] hover:bg-[var(--bg-tint)] text-[var(--text-primary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+        className="h-8 px-2.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] hover:bg-[var(--bg-tint)] text-[var(--text-primary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center justify-center gap-1 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
       >
         <Languages className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
         <span>{locale === 'en' ? 'മലയാളം' : 'EN'}</span>
@@ -1350,10 +1349,9 @@ export const App: React.FC = () => {
         }}
         aria-label="Open Command Palette"
         title="Command Palette (⌘K)"
-        className="hidden sm:inline-flex h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] text-[var(--text-secondary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] items-center justify-center gap-1.5 text-xs font-medium cursor-pointer shrink-0 transition-colors"
+        className="hidden sm:inline-flex h-8 w-8 rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] text-[var(--text-secondary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] items-center justify-center cursor-pointer shrink-0 transition-colors"
       >
         <Search className="w-3.5 h-3.5" />
-        <span className="text-[11px]">⌘K</span>
       </button>
 
       {screenMode === 'workspace' && (
@@ -1366,7 +1364,7 @@ export const App: React.FC = () => {
       )}
 
       {!import.meta.env.PROD && (
-        <div className="hidden xl:block shrink-0 w-[166px]">
+        <div className="hidden xl:block shrink-0 w-[138px]">
           <Select
             label=""
             pill
@@ -1377,14 +1375,14 @@ export const App: React.FC = () => {
               void handlePersonaSwitch(nextRole);
             }}
             options={[
-              { value: 'HARBOUR_ADMIN', label: 'Role: HMS Admin' },
-              { value: 'ACCOUNTANT', label: 'Role: Accountant' },
-              { value: 'WEIGHING_OPERATOR', label: 'Role: Weighing' },
-              { value: 'LICENSED_AUCTIONEER', label: 'Role: Auctioneer' },
-              { value: 'WHOLESALE_BUYER', label: 'Role: Buyer #101' },
-              { value: 'FISHERMAN_BOAT_OWNER', label: 'Role: Vessel Owner' },
-              { value: 'AUTHORIZED_INSPECTOR', label: 'Role: Quality Inspector' },
-              { value: 'SUPER_ADMIN', label: 'Role: Super Admin' },
+              { value: 'HARBOUR_ADMIN', label: 'HMS Admin' },
+              { value: 'ACCOUNTANT', label: 'Accountant' },
+              { value: 'WEIGHING_OPERATOR', label: 'Weighing' },
+              { value: 'LICENSED_AUCTIONEER', label: 'Auctioneer' },
+              { value: 'WHOLESALE_BUYER', label: 'Buyer #101' },
+              { value: 'FISHERMAN_BOAT_OWNER', label: 'Vessel Owner' },
+              { value: 'AUTHORIZED_INSPECTOR', label: 'QC Inspector' },
+              { value: 'SUPER_ADMIN', label: 'Super Admin' },
             ]}
           />
         </div>
@@ -1397,7 +1395,7 @@ export const App: React.FC = () => {
           type="button"
           onClick={() => setLedgerDrawerOpen(true)}
           aria-label="Open Ledger Inspector"
-          className="h-8 w-8 sm:w-auto sm:px-3.5 rounded-[var(--radius-pill)] bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-[var(--brand-fg)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-[var(--shadow-subtle)]"
+          className="h-8 w-8 sm:w-auto sm:px-3 rounded-[var(--radius-pill)] bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-[var(--brand-fg)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-[var(--shadow-subtle)]"
         >
           <BookOpen className="w-3.5 h-3.5 shrink-0" />
           <span className="hidden sm:inline">Ledger</span>
@@ -1413,13 +1411,10 @@ export const App: React.FC = () => {
         }}
         title={`${shortOperatorName} (${activeRoleMeta.shortBadge})`}
         aria-label="Open Operator Profile & Session Settings"
-        className="h-8 w-8 sm:w-auto sm:pl-1 sm:pr-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer shrink-0"
+        className="h-8 w-8 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
       >
         <span className="w-6 h-6 rounded-full bg-[var(--brand)] text-[var(--brand-fg)] text-[10px] font-bold inline-flex items-center justify-center shrink-0">
           {activeInitials}
-        </span>
-        <span className="hidden lg:inline text-xs font-semibold text-[var(--text-primary)] whitespace-nowrap">
-          {activeRoleMeta.shortBadge}
         </span>
       </button>
     </>
@@ -1771,6 +1766,7 @@ export const App: React.FC = () => {
       <OperatorProfileDrawer
         open={profileDrawerOpen}
         onClose={() => setProfileDrawerOpen(false)}
+        token={token}
         user={user}
         profileTab={profileTab}
         onChangeTab={setProfileTab}
@@ -1786,6 +1782,26 @@ export const App: React.FC = () => {
         onSaveProfile={handleSaveProfile}
         onPersonaSwitch={handlePersonaSwitch}
         onSelectWorkspace={handleSelectWorkspace}
+        onSignOut={async () => {
+          try {
+            await fetch('/api/v1/auth/logout', {
+              method: 'POST',
+              credentials: 'include',
+            });
+          } catch (err) {
+            console.warn('Server logout revocation failed; clearing local session', err);
+          }
+          clearStoredSession(getBrowserLocalStorage());
+          setToken(null);
+          setUser(null);
+          setBootstrap(null);
+          setProfileData(null);
+          setProfileDrawerOpen(false);
+          setScreenMode('login');
+          if (typeof window !== 'undefined') {
+            window.history.replaceState({}, '', '/login');
+          }
+        }}
         onOpenFullLoginPortal={() => {
           setProfileDrawerOpen(false);
           setScreenMode('login');

@@ -7,7 +7,9 @@ import {
   verifyAccessJwt,
 } from '@server/platform/auth.ts';
 import {
+  ensurePgRealtimeBridge,
   formatSseFrame,
+  replayTenantRealtimeEventsSince,
   subscribeTenantRealtimeEvents,
   type HarbourRealtimeEvent,
 } from './hub.ts';
@@ -15,6 +17,8 @@ import {
 type FlushableResponse = Response & { flush?: () => void };
 
 export function mountRealtimeStreamRoute(app: Express, db: DbPort): void {
+  ensurePgRealtimeBridge(db);
+
   app.get(
     '/api/v1/events/stream',
     async (req: Request, res: Response, next: NextFunction) => {
@@ -36,6 +40,18 @@ export function mountRealtimeStreamRoute(app: Express, db: DbPort): void {
           throw new AppError('UNAUTHORIZED', 'Operator account is deactivated', 401);
         }
 
+        const rawLastEventId =
+          (typeof req.headers['last-event-id'] === 'string'
+            ? req.headers['last-event-id']
+            : typeof req.query.lastEventId === 'string'
+              ? req.query.lastEventId
+              : ''
+          ).trim();
+
+        const missedEvents = rawLastEventId
+          ? await replayTenantRealtimeEventsSince(db, claims.tenantId, rawLastEventId, 100)
+          : [];
+
         res.status(200);
         res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
         res.setHeader('Cache-Control', 'no-cache, no-transform');
@@ -54,10 +70,17 @@ export function mountRealtimeStreamRoute(app: Express, db: DbPort): void {
           eventId: `EVT-${crypto.randomUUID().slice(0, 12)}`,
           type: 'CONNECTED',
           tenantId: claims.tenantId,
-          summary: 'Live harbour synchronization active',
+          summary:
+            missedEvents.length > 0
+              ? `Live harbour synchronization active (replayed ${missedEvents.length} missed events)`
+              : 'Live harbour synchronization active',
           emittedAt: new Date().toISOString(),
         };
         writeFrame(formatSseFrame(connectedEvent));
+
+        for (const ev of missedEvents) {
+          writeFrame(formatSseFrame(ev));
+        }
 
         const unsubscribe = subscribeTenantRealtimeEvents(claims.tenantId, (ev) => {
           writeFrame(formatSseFrame(ev));

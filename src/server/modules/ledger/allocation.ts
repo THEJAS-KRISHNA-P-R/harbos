@@ -23,6 +23,7 @@ import {
   lockBuyerInTx,
   lockLotInTx,
   lockSessionInTx,
+  releaseLotFloorHoldsInTx,
 } from './repo.ts';
 
 export interface AllocateLotSaleInput {
@@ -272,6 +273,15 @@ export async function allocateLotSale(
     };
 
     const settlement = computeSaleSettlement(hammerPaise, policyConfig, input.auctionMode);
+
+    // Release any active floor-bid escrow holds on this lot BEFORE locking buyer for credit check
+    // so the winning buyer's own floor bid hold never blocks settlement and losing bidders are freed immediately.
+    await releaseLotFloorHoldsInTx(tx, {
+      tenantId: input.tenantId,
+      lotId: input.lotId,
+      winningBuyerId: input.buyerId,
+      resolvedAtIso: input.nowIso,
+    });
 
     // Lock 3: Buyer FOR UPDATE
     const buyer = await lockBuyerInTx(tx, input.tenantId, input.buyerId);

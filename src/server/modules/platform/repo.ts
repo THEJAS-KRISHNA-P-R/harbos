@@ -228,3 +228,270 @@ export async function deleteExpiredRetentionRowsInTx(tx: DbPort) {
   };
 }
 
+export async function probeAppendOnlyTriggerInTx(
+  tx: DbPort,
+  tenantId: string
+): Promise<{
+  targetEntryId: string;
+  targetEntrySeq: string;
+  targetRowHash: string;
+  blockedByPostgres: boolean;
+  pgErrorCode: string | null;
+  pgErrorMessage: string;
+}> {
+  const latestRes = await tx.query<{
+    journal_id: string;
+    entry_seq: string;
+    row_hash: string;
+  }>(
+    `SELECT journal_id, entry_seq::text AS entry_seq, row_hash
+     FROM ledger.entries
+     WHERE tenant_id = $1
+     ORDER BY entry_seq DESC
+     LIMIT 1`,
+    [tenantId]
+  );
+  const latest = latestRes.rows[0];
+  if (!latest) {
+    return {
+      targetEntryId: 'NONE',
+      targetEntrySeq: '0',
+      targetRowHash: 'NONE',
+      blockedByPostgres: false,
+      pgErrorCode: null,
+      pgErrorMessage: 'No ledger entries exist yet in this tenant.',
+    };
+  }
+
+  await tx.query(`SAVEPOINT tamper_probe_sp`);
+  try {
+    await tx.query(
+      `UPDATE ledger.entries
+       SET amount_paise = amount_paise + 100
+       WHERE tenant_id = $1 AND entry_seq = $2`,
+      [tenantId, latest.entry_seq]
+    );
+    await tx.query(`ROLLBACK TO SAVEPOINT tamper_probe_sp`);
+    return {
+      targetEntryId: latest.journal_id,
+      targetEntrySeq: latest.entry_seq,
+      targetRowHash: latest.row_hash,
+      blockedByPostgres: false,
+      pgErrorCode: null,
+      pgErrorMessage: 'UNEXPECTED: UPDATE succeeded without trigger rejection.',
+    };
+  } catch (err) {
+    await tx.query(`ROLLBACK TO SAVEPOINT tamper_probe_sp`);
+    const pgErr = err as { code?: string; message?: string };
+    return {
+      targetEntryId: latest.journal_id,
+      targetEntrySeq: latest.entry_seq,
+      targetRowHash: latest.row_hash,
+      blockedByPostgres: true,
+      pgErrorCode: pgErr.code ?? 'P0001',
+      pgErrorMessage: pgErr.message ?? String(err),
+    };
+  }
+}
+
+export async function probeRlsIsolationInTx(
+  tx: DbPort,
+  probeTenantId: string
+): Promise<{
+  pgUser: string;
+  bypassRls: boolean;
+  visibleEntriesCount: number;
+  visibleLotsCount: number;
+  rlsPolicyCount: number;
+}> {
+  await tx.query(`SAVEPOINT role_drop_sp`);
+  try {
+    await tx.query(`SET LOCAL ROLE harbour_app`);
+  } catch (err) {
+    await tx.query(`ROLLBACK TO SAVEPOINT role_drop_sp`);
+    const msg = err instanceof Error ? err.message : String(err);
+    if (!msg.includes('permission') && !msg.includes('does not exist')) {
+      throw err;
+    }
+  }
+  await tx.query(`SELECT set_config('app.tenant_id', $1, true)`, [probeTenantId]);
+  await tx.query(`SELECT set_config('app.platform_admin', 'false', true)`);
+
+  const [roleRes, entriesRes, lotsRes, policyRes] = await Promise.all([
+    tx.query<{ current_user: string; rolbypassrls: boolean }>(
+      `SELECT current_user, COALESCE(r.rolbypassrls, false) AS rolbypassrls
+       FROM pg_roles r
+       WHERE r.rolname = current_user`
+    ),
+    tx.query<{ cnt: number }>(`SELECT COUNT(*)::int AS cnt FROM ledger.entries`),
+    tx.query<{ cnt: number }>(`SELECT COUNT(*)::int AS cnt FROM auction.lots`),
+    tx.query<{ cnt: number }>(
+      `SELECT COUNT(*)::int AS cnt
+       FROM pg_policies
+       WHERE schemaname IN ('core', 'harbour', 'auction', 'ledger')`
+    ),
+  ]);
+
+  return {
+    pgUser: roleRes.rows[0]?.current_user ?? 'unknown',
+    bypassRls: roleRes.rows[0]?.rolbypassrls ?? false,
+    visibleEntriesCount: entriesRes.rows[0]?.cnt ?? 0,
+    visibleLotsCount: lotsRes.rows[0]?.cnt ?? 0,
+    rlsPolicyCount: policyRes.rows[0]?.cnt ?? 0,
+  };
+}
+
+export async function fetchTenantProofCountsInTx(
+  tx: DbPort,
+  tenantId: string
+): Promise<{ entriesCount: number; lotsCount: number }> {
+  const [entriesRes, lotsRes] = await Promise.all([
+    tx.query<{ cnt: number }>(
+      `SELECT COUNT(*)::int AS cnt FROM ledger.entries WHERE tenant_id = $1`,
+      [tenantId]
+    ),
+    tx.query<{ cnt: number }>(
+      `SELECT COUNT(*)::int AS cnt FROM auction.lots WHERE tenant_id = $1`,
+      [tenantId]
+    ),
+  ]);
+  return {
+    entriesCount: entriesRes.rows[0]?.cnt ?? 0,
+    lotsCount: lotsRes.rows[0]?.cnt ?? 0,
+  };
+}
+
+export async function fetchProofFixturesInTx(
+  tx: DbPort,
+  tenantId: string
+): Promise<{
+  sessionId: string;
+  fencingToken: number;
+  licenceId: string;
+  buyerId: string;
+  buyerName: string;
+  vesselId: string;
+  fishermanId: string;
+  speciesId: string;
+  speciesFloorPaise: bigint;
+  openLotId: string | null;
+} | null> {
+  const [sessRes, licRes, buyerRes, vesselRes, speciesRes, openLotRes] = await Promise.all([
+    tx.query<{ session_id: string; fencing_token: number }>(
+      `SELECT session_id, fencing_token FROM auction.sessions WHERE tenant_id = $1 AND status = 'OPEN' ORDER BY session_id ASC LIMIT 1`,
+      [tenantId]
+    ),
+    tx.query<{ licence_id: string }>(
+      `SELECT licence_id FROM harbour.auctioneer_licences WHERE tenant_id = $1 AND status = 'ACTIVE' ORDER BY licence_id ASC LIMIT 1`,
+      [tenantId]
+    ),
+    tx.query<{ buyer_id: string; buyer_name: string }>(
+      `SELECT buyer_id, buyer_name
+       FROM harbour.buyers
+       WHERE tenant_id = $1 AND is_active = true
+       ORDER BY (escrow_balance_paise + approved_credit_paise - unsettled_payables_paise - active_holds_paise) DESC
+       LIMIT 1`,
+      [tenantId]
+    ),
+    tx.query<{ vessel_id: string; owner_fisherman_id: string }>(
+      `SELECT vessel_id, owner_fisherman_id FROM harbour.vessels WHERE tenant_id = $1 ORDER BY has_active_society_loan ASC, vessel_id ASC LIMIT 1`,
+      [tenantId]
+    ),
+    tx.query<{ species_id: string; floor_price_paise_per_kg: string }>(
+      `SELECT species_id, floor_price_paise_per_kg::text FROM harbour.species WHERE tenant_id = $1 ORDER BY floor_price_paise_per_kg ASC LIMIT 1`,
+      [tenantId]
+    ),
+    tx.query<{ lot_id: string }>(
+      `SELECT lot_id FROM auction.lots WHERE tenant_id = $1 AND status IN ('OPEN_FOR_AUCTION', 'PARTIALLY_SOLD') AND available_boxes > 0 ORDER BY created_at ASC LIMIT 1`,
+      [tenantId]
+    ),
+  ]);
+
+  const sess = sessRes.rows[0];
+  const lic = licRes.rows[0];
+  const buyer = buyerRes.rows[0];
+  const vessel = vesselRes.rows[0];
+  const species = speciesRes.rows[0];
+  if (!sess || !lic || !buyer || !vessel || !species) return null;
+
+  return {
+    sessionId: sess.session_id,
+    fencingToken: sess.fencing_token,
+    licenceId: lic.licence_id,
+    buyerId: buyer.buyer_id,
+    buyerName: buyer.buyer_name,
+    vesselId: vessel.vessel_id,
+    fishermanId: vessel.owner_fisherman_id,
+    speciesId: species.species_id,
+    speciesFloorPaise: BigInt(species.floor_price_paise_per_kg),
+    openLotId: openLotRes.rows[0]?.lot_id ?? null,
+  };
+}
+
+export async function insertProofLotInTx(
+  tx: DbPort,
+  params: {
+    lotId: string;
+    tenantId: string;
+    lotCode: string;
+    vesselId: string;
+    fishermanId: string;
+    speciesId: string;
+    totalBoxes: number;
+    netGrams: bigint;
+    weighedByUserId: string;
+    qrSignature: string;
+  }
+): Promise<void> {
+  await tx.query(
+    `INSERT INTO auction.lots (
+      lot_id, tenant_id, lot_code, vessel_id, fisherman_id, species_id,
+      sale_unit_type, total_boxes, available_boxes, net_grams, available_grams,
+      core_temp_c, inspection_grade, inspection_notes, inspected_by_user_id, weighed_by_user_id,
+      weight_source, qr_signature, status, created_at
+    ) VALUES (
+      $1, $2, $3, $4, $5, $6,
+      'BOX', $7, $7, $8, $8,
+      1.8, 'A_EXPORT', 'Automated concurrency stress-proof lot (5 x 1 kg micro-crates)', $9, $9,
+      'BLE_SCALE', $10, 'OPEN_FOR_AUCTION', now()
+    )`,
+    [
+      params.lotId,
+      params.tenantId,
+      params.lotCode,
+      params.vesselId,
+      params.fishermanId,
+      params.speciesId,
+      params.totalBoxes,
+      params.netGrams.toString(),
+      params.weighedByUserId,
+      params.qrSignature,
+    ]
+  );
+}
+
+export async function fetchLotBoxInventoryInTx(
+  tx: DbPort,
+  tenantId: string,
+  lotId: string
+): Promise<{ totalBoxes: number; availableBoxes: number; status: string } | null> {
+  const res = await tx.query<{
+    total_boxes: number;
+    available_boxes: number;
+    status: string;
+  }>(
+    `SELECT total_boxes, available_boxes, status
+     FROM auction.lots
+     WHERE tenant_id = $1 AND lot_id = $2`,
+    [tenantId, lotId]
+  );
+  const row = res.rows[0];
+  if (!row) return null;
+  return {
+    totalBoxes: row.total_boxes,
+    availableBoxes: row.available_boxes,
+    status: row.status,
+  };
+}
+
+

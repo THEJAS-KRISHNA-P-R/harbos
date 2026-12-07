@@ -87,9 +87,18 @@
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --dur: 150ms;
 
-  /* Unified Typography: same crisp Inter face for prose AND all numbers (with tabular-nums) */
-  --font-sans: 'Inter', 'Noto Sans Malayalam', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'Inter', 'Noto Sans Malayalam', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  /* Maritime Command Hero Band Tokens (High-Contrast Dark Navy Anchor) */
+  --hero-bg: #0F1F3D;
+  --hero-bg-elevated: #162A4F;
+  --hero-border: #253E6B;
+  --hero-fg: #FFFFFF;
+  --hero-fg-muted: #B8C7E0;
+  --hero-accent: #52C5D6;
+  --hero-amber: #F5B452;
+
+  /* Editorial-Industrial Typography: Plus Jakarta Sans + JetBrains Mono + Malayalam */
+  --font-sans: 'Plus Jakarta Sans', 'Noto Sans Malayalam', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 [data-theme="dark-predawn"] {
@@ -162,13 +171,17 @@ body {
   }
 }
 
-/* Unified tabular numbers using the same crisp sans face */
+/* Tabular numerals for prose figures & crisp monospace for hashes, lot codes, UTRs, SQL */
 .tabular-nums,
 .font-mono-tabular,
-.font-mono-code,
 table td,
 table th {
   font-family: var(--font-sans);
+  font-variant-numeric: tabular-nums;
+}
+
+.font-mono-code {
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 

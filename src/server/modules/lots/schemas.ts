@@ -4,6 +4,8 @@ import { ACT_16_2021_CITATIONS } from '@shared/contracts/statute.ts';
 
 export const ListLotsQuerySchema = KeysetQuerySchema.extend({
   status: z.string().optional(),
+  vesselId: z.string().min(1).optional(),
+  speciesId: z.string().min(1).optional(),
 });
 
 export const CreateLotBodySchema = z.object({
@@ -55,3 +57,18 @@ export const ReprintLotSlipBodySchema = z.object({
   paperSize: z.enum(['58mm', '80mm', 'A4']).optional().default('80mm'),
   reason: z.string().max(250).optional().default('Dockside thermal slip reprint'),
 });
+
+export const VerifyLotQrBodySchema = z
+  .object({
+    lotId: z.string().min(1).optional(),
+    lotCode: z.string().min(1).optional(),
+    qrSignature: z.string().min(8).optional(),
+    rawQrPayload: z.string().min(4).optional(),
+  })
+  .refine(
+    (d) => Boolean(d.lotId || d.lotCode || d.rawQrPayload),
+    {
+      message: 'Provide lotId, lotCode, or rawQrPayload to verify a dockside gate pass',
+      path: ['lotCode'],
+    }
+  );

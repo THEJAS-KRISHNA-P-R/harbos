@@ -40,6 +40,7 @@ export const payoutsRoutes = [
       });
       invalidateLedgerAuditSqlLruCache(tenantId);
       publishHarbourRealtimeEvent({
+        db: ctx.rawDb,
         tenantId,
         type: 'PAYOUT_BATCH_CREATED',
         targetId: result.batchId,
@@ -74,6 +75,7 @@ export const payoutsRoutes = [
       });
       invalidateLedgerAuditSqlLruCache(ctx.auth!.tenantId);
       publishHarbourRealtimeEvent({
+        db: ctx.rawDb,
         tenantId: ctx.auth!.tenantId,
         type: 'PAYOUT_RECONCILED',
         targetId: ctx.params.batchId,
@@ -137,6 +139,7 @@ export const payoutsRoutes = [
       invalidateLedgerAuditSqlLruCache(ctx.auth!.tenantId);
       if (!result.idempotentReplay) {
         publishHarbourRealtimeEvent({
+          db: ctx.rawDb,
           tenantId: ctx.auth!.tenantId,
           type: 'BUYER_RECEIPT',
           targetId: result.receiptId,

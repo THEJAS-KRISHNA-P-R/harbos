@@ -8,6 +8,8 @@ import {
   Monitor,
   ShieldCheck,
   AlertTriangle,
+  FileDown,
+  UserX,
 } from 'lucide-react';
 import {
   Button,
@@ -20,6 +22,8 @@ import {
   SkeletonList,
 } from '@web/ui/index.tsx';
 import {
+  apiRequest,
+  downloadTextFile,
   getRoleDisplayMeta,
   formatOperatorInitials,
   type OperatorProfileResponse,
@@ -37,6 +41,7 @@ import type { Role, WorkspaceId } from '@shared/contracts/rbac.ts';
 export interface OperatorProfileDrawerProps {
   open: boolean;
   onClose: () => void;
+  token: string | null;
   user: SessionUser | null;
   profileTab: 'identity' | 'switch' | 'session';
   onChangeTab: (tab: 'identity' | 'switch' | 'session') => void;
@@ -56,12 +61,14 @@ export interface OperatorProfileDrawerProps {
   onSaveProfile: (e: React.FormEvent) => Promise<void>;
   onPersonaSwitch: (role: Role) => Promise<void>;
   onSelectWorkspace: (wsId: WorkspaceId) => void;
+  onSignOut: () => Promise<void>;
   onOpenFullLoginPortal: () => void;
 }
 
 export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
   open,
   onClose,
+  token,
   user,
   profileTab,
   onChangeTab,
@@ -77,8 +84,101 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
   onSaveProfile,
   onPersonaSwitch,
   onSelectWorkspace,
+  onSignOut,
   onOpenFullLoginPortal,
 }) => {
+  const [signingOut, setSigningOut] = React.useState(false);
+  const [dpdpBusy, setDpdpBusy] = React.useState<'consent' | 'export' | 'erase' | null>(null);
+  const [confirmEraseStep, setConfirmEraseStep] = React.useState(false);
+  const [dpdpFeedback, setDpdpFeedback] = React.useState<{
+    tone: 'ok' | 'danger' | 'info';
+    title: string;
+    msg: string;
+  } | null>(null);
+
+  const handleRecordConsent = async (): Promise<void> => {
+    if (!token) return;
+    setDpdpBusy('consent');
+    setDpdpFeedback(null);
+    try {
+      await apiRequest('/api/v1/auth/consent', {
+        method: 'POST',
+        token,
+        body: { consentVersion: 'DPDP-2023-v1.0' },
+      });
+      setDpdpFeedback({
+        tone: 'ok',
+        title: 'DPDP Consent Recorded',
+        msg: 'Consent version DPDP-2023-v1.0 logged to your immutable operator audit trail.',
+      });
+    } catch (err: unknown) {
+      setDpdpFeedback({
+        tone: 'danger',
+        title: 'Consent Recording Failed',
+        msg: err instanceof Error ? err.message : 'Unable to record consent.',
+      });
+    } finally {
+      setDpdpBusy(null);
+    }
+  };
+
+  const handleExportPersonalData = async (): Promise<void> => {
+    if (!token) return;
+    setDpdpBusy('export');
+    setDpdpFeedback(null);
+    try {
+      const exported = await apiRequest<Record<string, unknown>>('/api/v1/privacy/export', {
+        method: 'GET',
+        token,
+      });
+      downloadTextFile(
+        `HarbourOS-DPDP-PersonalData-${user?.userId ?? 'operator'}.json`,
+        JSON.stringify(exported, null, 2),
+        'application/json;charset=utf-8'
+      );
+      setDpdpFeedback({
+        tone: 'ok',
+        title: 'Personal Data Export Downloaded',
+        msg: 'DPDP Act 2023 portability bundle exported as JSON.',
+      });
+    } catch (err: unknown) {
+      setDpdpFeedback({
+        tone: 'danger',
+        title: 'Data Export Failed',
+        msg: err instanceof Error ? err.message : 'Unable to export personal data.',
+      });
+    } finally {
+      setDpdpBusy(null);
+    }
+  };
+
+  const handlePseudonymizePii = async (): Promise<void> => {
+    if (!token) return;
+    setDpdpBusy('erase');
+    setDpdpFeedback(null);
+    try {
+      await apiRequest('/api/v1/privacy/erase', {
+        method: 'POST',
+        token,
+        body: { reason: 'Operator requested DPDP Act 2023 personal data pseudonymization' },
+      });
+      setConfirmEraseStep(false);
+      setDpdpFeedback({
+        tone: 'info',
+        title: 'PII Pseudonymized (DPDP Act 2023)',
+        msg: 'Personal identifiers pseudonymized while preserving mandatory Act 16 ledger records.',
+      });
+    } catch (err: unknown) {
+      setDpdpFeedback({
+        tone: 'danger',
+        title: 'Pseudonymization Failed',
+        msg: err instanceof Error ? err.message : 'Unable to process erasure request.',
+      });
+    } finally {
+      setDpdpBusy(null);
+    }
+  };
+
   const activeRoleMeta = getRoleDisplayMeta(user?.role ?? 'HARBOUR_ADMIN');
   const cleanOperatorName = (user?.fullName ?? 'Capt. Mathew Thomas')
     .replace(/\([^)]*\)/g, '')
@@ -110,10 +210,22 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
           <Button
             variant="outline"
             size="sm"
+            loading={signingOut}
+            data-testid="operator-sign-out-btn"
             icon={<LogOut className="w-3.5 h-3.5" />}
-            onClick={onOpenFullLoginPortal}
+            onClick={async () => {
+              setSigningOut(true);
+              try {
+                await onSignOut();
+              } finally {
+                setSigningOut(false);
+              }
+            }}
           >
-            Open Full Sign-In Portal
+            Sign Out
+          </Button>
+          <Button variant="ghost" size="sm" onClick={onOpenFullLoginPortal}>
+            Switch Account
           </Button>
           <Button variant="primary" size="sm" onClick={onClose}>
             Done
@@ -480,6 +592,88 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
                   No login sessions recorded yet for this operator.
                 </div>
               )}
+            </section>
+
+            <section
+              data-testid="dpdp-privacy-section"
+              className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] p-4 flex flex-col gap-3"
+            >
+              <div className="flex items-center justify-between gap-2">
+                <h4 className="text-sm font-semibold text-[var(--text-primary)] inline-flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-[var(--brand)]" />
+                  DPDP Act 2023 Privacy &amp; Consent
+                </h4>
+                <Badge tone="info" label="DPDP-2023-v1.0" />
+              </div>
+              <p className="text-xs text-[var(--text-secondary)]">
+                Record consent, download your personal data export, or request PII pseudonymization
+                while preserving statutory Kerala Act 16 ledger records.
+              </p>
+
+              {dpdpFeedback && (
+                <Toast
+                  tone={dpdpFeedback.tone}
+                  title={dpdpFeedback.title}
+                  message={dpdpFeedback.msg}
+                  onDismiss={() => setDpdpFeedback(null)}
+                />
+              )}
+
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  data-testid="dpdp-consent-btn"
+                  loading={dpdpBusy === 'consent'}
+                  disabled={!token || dpdpBusy !== null}
+                  icon={<CheckCircle2 className="w-3.5 h-3.5" />}
+                  onClick={() => void handleRecordConsent()}
+                >
+                  Confirm DPDP Consent
+                </Button>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  data-testid="dpdp-export-btn"
+                  loading={dpdpBusy === 'export'}
+                  disabled={!token || dpdpBusy !== null}
+                  icon={<FileDown className="w-3.5 h-3.5" />}
+                  onClick={() => void handleExportPersonalData()}
+                >
+                  Export My Data (JSON)
+                </Button>
+                {!confirmEraseStep ? (
+                  <Button
+                    variant="ghost"
+                    size="sm"
+                    data-testid="dpdp-erase-trigger-btn"
+                    disabled={!token || dpdpBusy !== null}
+                    icon={<UserX className="w-3.5 h-3.5" />}
+                    onClick={() => setConfirmEraseStep(true)}
+                  >
+                    Pseudonymize PII
+                  </Button>
+                ) : (
+                  <div className="flex items-center gap-1.5">
+                    <Button
+                      variant="danger"
+                      size="sm"
+                      data-testid="dpdp-erase-confirm-btn"
+                      loading={dpdpBusy === 'erase'}
+                      onClick={() => void handlePseudonymizePii()}
+                    >
+                      Confirm Erasure
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => setConfirmEraseStep(false)}
+                    >
+                      Cancel
+                    </Button>
+                  </div>
+                )}
+              </div>
             </section>
 
             <section className="flex flex-col gap-2">

@@ -3,6 +3,7 @@ import { FileDown, FileCheck2, Scale } from 'lucide-react';
 import { Button, Card, Badge, Select, Toast, Skeleton, SkeletonTable } from '@web/ui/index.tsx';
 import { apiRequest, downloadTextFile, type BootstrapData } from '@web/lib/api.ts';
 import { useI18n } from '@web/i18n/index.tsx';
+import { GovernanceAndArchiveCard } from './GovernanceAndArchiveCard.tsx';
 
 type ReportType =
   | 'daily-auction'
@@ -387,6 +388,8 @@ export const ReportsShadowPanel: React.FC<{
           )}
         </div>
       </Card>
+
+      <GovernanceAndArchiveCard token={token} />
     </div>
   );
 };

@@ -12,12 +12,13 @@ import {
   ArchiveRestore,
   QrCode,
   MessageSquare,
+  Zap,
+  Terminal,
 } from 'lucide-react';
 import {
   Button,
   Card,
   Badge,
-  Metric,
   Tabs,
   DataTable,
   Input,
@@ -64,6 +65,8 @@ import { HarbourCollectionsCard } from './HarbourCollectionsCard.tsx';
 import { DailyMarketRateTicker } from './DailyMarketRateTicker.tsx';
 import { GatePassVerifierModal } from './GatePassVerifierModal.tsx';
 import { DailyBriefingModal } from './DailyBriefingModal.tsx';
+import { HarbourClearingCharts } from './HarbourClearingCharts.tsx';
+import { EngineeringShowcaseModal } from './EngineeringShowcaseModal.tsx';
 
 const getBatchRowId = (r: PayoutBatchRow): string => r.batch_id;
 const getReversalRowId = (r: ReversalRow): string => r.reversal_id;
@@ -104,6 +107,8 @@ export const HarbourWorkspace: React.FC<{
   const [bankExportFormat, setBankExportFormat] = useState<BankPayoutFormat>('FEDERAL_BANK');
   const [gateVerifierOpen, setGateVerifierOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
+  const [showcaseOpen, setShowcaseOpen] = useState(false);
+  const [showcaseTab, setShowcaseTab] = useState<'rush' | 'proofs'>('rush');
   const [reversalJournalId, setReversalJournalId] = useState('');
   const [reversalReason, setReversalReason] = useState('');
   const [showRequestReversal, setShowRequestReversal] = useState(false);
@@ -606,16 +611,22 @@ export const HarbourWorkspace: React.FC<{
       key: 'status',
       header: t('harbour.reconciliationStatus'),
       render: (r) => (
-        <Badge
-          tone={r.status === 'RECONCILED_UTR' ? 'ok' : 'warn'}
-          label={r.status}
-          code={r.bank_utr ?? undefined}
-        />
+        <div className="flex flex-col items-start gap-1">
+          <Badge
+            tone={r.status === 'RECONCILED_UTR' ? 'ok' : 'warn'}
+            label={r.status}
+          />
+          {r.bank_utr && (
+            <span className="text-[11px] font-mono-code text-[var(--text-muted)]">
+              {r.bank_utr}
+            </span>
+          )}
+        </div>
       ),
     },
     {
       key: 'action',
-      header: t('harbour.bankUtrAction'),
+      header: 'Actions',
       align: 'right',
       render: (r) => (
         <div className="inline-flex flex-wrap items-center justify-end gap-1.5">
@@ -626,9 +637,9 @@ export const HarbourWorkspace: React.FC<{
             icon={<FileDown className="w-3.5 h-3.5" />}
             onClick={() => handleDownloadBankPayoutCsv(r)}
           >
-            Bank CSV
+            CSV
           </Button>
-          {r.status === 'GENERATED_CSV' ? (
+          {r.status === 'GENERATED_CSV' && (
             <Button
               variant="primary"
               size="sm"
@@ -636,10 +647,6 @@ export const HarbourWorkspace: React.FC<{
             >
               {t('harbour.reconcileUtr')}
             </Button>
-          ) : (
-            <span className="text-xs font-mono-code text-[var(--text-secondary)]">
-              {t('harbour.verifiedUtr')}: {r.bank_utr}
-            </span>
           )}
         </div>
       ),
@@ -1013,41 +1020,126 @@ export const HarbourWorkspace: React.FC<{
         />
       )}
 
-      {/* 4-Column Executive KPI Strip */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <Metric
-          featured
-          label={t('harbour.gtv')}
-          value={formatInrFromPaise(totalGtvPaise)}
-          sublabel={`${data.allocations.length} ${t('harbour.allocationsSettled')}`}
-        />
-        <Metric
-          label={t('harbour.fisherBonus')}
-          value={formatInrFromPaise(totalBonusEscrowPaise)}
-          sublabel={t('harbour.bonusSub')}
-        />
-        <Metric
-          label="Clearing Progress"
-          value={`${executiveSummary.reconciliationRatePct}%`}
-          unit="UTR"
-          sublabel={`${executiveSummary.reconciledBatchesCount} of ${data.payoutBatches.length} batches reconciled`}
-          {...(executiveSummary.pendingBatchesCount > 0
-            ? { status: { tone: 'warn' as const, label: `${executiveSummary.pendingBatchesCount} Pending` } }
-            : {})}
-        />
-        <Metric
-          label={t('harbour.ledger')}
-          value={`${data.ledgerVerification.entryCount}`}
-          unit="ROWS"
-          sublabel={`SHA-256 ${data.ledgerVerification.headHash.slice(0, 12)}…`}
-          {...(!data.ledgerVerification.verified
-            ? { status: { tone: 'danger' as const, label: 'ALERT' } }
-            : { status: { tone: 'ok' as const, label: 'Verified' } })}
-        />
-      </div>
+      {/* Maritime Navy Command Hero Band (Single High-Contrast Focal Anchor) */}
+      <section
+        aria-label="Harbour Clearing Command Summary"
+        data-testid="harbour-command-hero"
+        className="rounded-[var(--radius-card)] bg-[var(--hero-bg)] text-[var(--hero-fg)] border border-[var(--hero-border)] p-5 sm:p-6 flex flex-col gap-5"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+          <div className="min-w-0">
+            <div className="text-[11px] font-mono-code uppercase tracking-[0.08em] text-[var(--hero-accent)] flex items-center gap-2">
+              <span>Act 16 Double-Entry Clearing House</span>
+              <span aria-hidden="true">·</span>
+              <span>
+                {data.ledgerVerification.verified ? 'SHA-256 Chain Verified' : 'Integrity Alert'}
+              </span>
+            </div>
+            <div className="mt-1.5 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+              <span
+                data-testid="hero-gtv-value"
+                className="text-3xl sm:text-4xl font-extrabold tracking-[-0.03em] tabular-nums text-[var(--hero-fg)]"
+              >
+                {formatInrFromPaise(totalGtvPaise)}
+              </span>
+              <span className="text-xs sm:text-sm font-mono-code text-[var(--hero-fg-muted)]">
+                {data.allocations.length} {t('harbour.allocationsSettled')} ·{' '}
+                {formatKgFromGrams(
+                  data.allocations.reduce((acc, a) => acc + BigInt(a.grams_allocated), 0n)
+                )}{' '}
+                cleared
+              </span>
+            </div>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              data-testid="open-harbour-rush-btn"
+              onClick={() => {
+                setShowcaseTab('rush');
+                setShowcaseOpen(true);
+              }}
+              className="h-10 px-4 rounded-[var(--radius-control)] bg-[var(--bg-surface)] hover:bg-[var(--navy-50)] text-[var(--hero-bg)] font-bold text-xs sm:text-sm inline-flex items-center gap-2 cursor-pointer transition-colors shadow-[var(--shadow-subtle)]"
+            >
+              <Zap className="w-4 h-4 shrink-0" />
+              Run 5:00 AM Auction Rush
+            </button>
+            <button
+              type="button"
+              data-testid="open-engineering-proofs-btn"
+              onClick={() => {
+                setShowcaseTab('proofs');
+                setShowcaseOpen(true);
+              }}
+              className="h-10 px-3.5 rounded-[var(--radius-control)] bg-[var(--hero-bg-elevated)] hover:bg-[var(--brand-hover)] text-[var(--hero-fg)] border border-[var(--hero-border)] font-semibold text-xs sm:text-sm inline-flex items-center gap-2 cursor-pointer transition-colors"
+            >
+              <Terminal className="w-3.5 h-3.5 text-[var(--hero-accent)] shrink-0" />
+              Prove Engineering
+            </button>
+          </div>
+        </div>
+
+        {/* Hairline-divided Secondary Clearing Metrics Strip */}
+        <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[var(--hero-border)] rounded-[var(--radius-panel)] bg-[var(--hero-bg-elevated)] border border-[var(--hero-border)]">
+          <div className="px-4 py-3 flex flex-col gap-0.5">
+            <span className="text-[11px] font-medium text-[var(--hero-fg-muted)]">
+              {t('harbour.fisherBonus')}
+            </span>
+            <span className="text-lg font-bold tabular-nums text-[var(--hero-fg)]">
+              {formatInrFromPaise(totalBonusEscrowPaise)}
+            </span>
+            <span className="text-[11px] text-[var(--hero-fg-muted)]">
+              {t('harbour.bonusSub')}
+            </span>
+          </div>
+
+          <div className="px-4 py-3 flex flex-col gap-0.5">
+            <span className="text-[11px] font-medium text-[var(--hero-fg-muted)]">
+              Nodal Bank UTR Clearing
+            </span>
+            <div className="flex items-baseline gap-2">
+              <span className="text-lg font-bold tabular-nums text-[var(--hero-accent)]">
+                {executiveSummary.reconciliationRatePct}%
+              </span>
+              <span className="text-xs font-mono-code text-[var(--hero-fg-muted)]">
+                {executiveSummary.reconciledBatchesCount} of {data.payoutBatches.length} batches
+              </span>
+            </div>
+            <span className="text-[11px] text-[var(--hero-amber)]">
+              {executiveSummary.pendingBatchesCount > 0
+                ? `${executiveSummary.pendingBatchesCount} batch awaiting bank UTR`
+                : 'All generated batches reconciled'}
+            </span>
+          </div>
+
+          <div className="px-4 py-3 flex flex-col gap-0.5">
+            <span className="text-[11px] font-medium text-[var(--hero-fg-muted)]">
+              Cryptographic Hash Chain
+            </span>
+            <div className="flex items-baseline gap-2">
+              <span className="text-lg font-bold tabular-nums text-[var(--hero-fg)]">
+                {data.ledgerVerification.entryCount}
+              </span>
+              <span className="text-xs font-mono-code text-[var(--hero-accent)]">
+                ROWS · {data.ledgerVerification.verified ? 'VERIFIED' : 'ALERT'}
+              </span>
+            </div>
+            <span className="text-[11px] font-mono-code text-[var(--hero-fg-muted)] truncate">
+              SHA-256 {data.ledgerVerification.headHash.slice(0, 18)}…
+            </span>
+          </div>
+        </div>
+      </section>
 
       {activeTab === 'today' && (
         <div className="flex flex-col gap-5">
+          <HarbourClearingCharts
+            data={data}
+            reconciliationRatePct={executiveSummary.reconciliationRatePct}
+            reconciledBatchesCount={executiveSummary.reconciledBatchesCount}
+          />
+
           {/* Operational Clearing Pipeline Strip (Single-Elevation Architectural Band) */}
           <section
             aria-label="Daily Harbour Clearing Pipeline"
@@ -1643,6 +1735,15 @@ export const HarbourWorkspace: React.FC<{
         open={briefingOpen}
         onClose={() => setBriefingOpen(false)}
         data={data}
+      />
+
+      <EngineeringShowcaseModal
+        open={showcaseOpen}
+        initialTab={showcaseTab}
+        token={token}
+        data={data}
+        onClose={() => setShowcaseOpen(false)}
+        onRefresh={onRefresh}
       />
     </div>
   );

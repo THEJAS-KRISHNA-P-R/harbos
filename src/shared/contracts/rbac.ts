@@ -158,6 +158,21 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
     roles: ['WHOLESALE_BUYER', 'LICENSED_AUCTIONEER', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
   },
   {
+    method: 'DELETE',
+    pattern: '/api/v1/auction/floor/bids/:bidId',
+    roles: ['WHOLESALE_BUYER', 'LICENSED_AUCTIONEER', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/auction/sessions/:sessionId/lease',
+    roles: ['LICENSED_AUCTIONEER', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/auction/sessions/:sessionId/close',
+    roles: ['LICENSED_AUCTIONEER', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
     method: 'GET',
     pattern: '/api/v1/ledger/journals',
     roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
@@ -184,6 +199,11 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
     pattern: '/api/v1/benchmarks/harbours',
     roles: ['SUPER_ADMIN', 'HARBOUR_ADMIN', 'ACCOUNTANT'],
   },
+  {
+    method: 'POST',
+    pattern: '/api/v1/engineering/proofs/:proofKind',
+    roles: ['HARBOUR_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'],
+  },
 
   // Lots, Sync, Quality Inspection & Auction Allocation
   {
@@ -193,13 +213,18 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
   },
   {
     method: 'POST',
+    pattern: '/api/v1/lots/verify-qr',
+    roles: ALL_ROLES,
+  },
+  {
+    method: 'POST',
     pattern: '/api/v1/lots/:lotId/reprint',
     roles: ['WEIGHING_OPERATOR', 'LICENSED_AUCTIONEER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
   },
   {
     method: 'POST',
     pattern: '/api/v1/sync/commands',
-    roles: ['WEIGHING_OPERATOR', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    roles: ['WEIGHING_OPERATOR', 'AUTHORIZED_INSPECTOR', 'LICENSED_AUCTIONEER', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
   },
   {
     method: 'POST',
@@ -345,11 +370,21 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
     roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
   },
 
-  // Outbox Notifications Status (Phase 3.1)
+  // Outbox Notifications Status & Dead-Letter Ops (Phase 3.1+)
   {
     method: 'GET',
     pattern: '/api/v1/notifications/outbox',
     roles: ['HARBOUR_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/notifications/outbox/:eventId/requeue',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/notifications/outbox/process',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
   },
 
   // NPCI UPI Escrow Webhook, Persisted Boat Trip Ledger & Seasonal Governance

@@ -56,9 +56,46 @@ In high-throughput dockside operations, intermittent cellular connectivity cause
 To defend against SQL injection and unauthorized tenant data leakage, the database connection must not operate as a database superuser.
 
 ### Decision
-- **`harbour_app` Role**: Restricted operational role (`LOGIN, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE`) with zero table-owner privileges, denied access to `core.schema_migrations`, `core.otp_challenges`, and `core.refresh_tokens`, and strictly bound by PostgreSQL Row-Level Security across all **33 tenant-scoped tables**.
+- **`harbour_app` Role**: Restricted operational role (`LOGIN, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE`) with zero table-owner privileges, denied access to `core.schema_migrations`, `core.otp_challenges`, and `core.refresh_tokens`, and strictly bound by PostgreSQL Row-Level Security across all **38 tenant-scoped tables** (including Migration `015` `harbour.trip_settlements` / `harbour.trawl_ban_windows` and Migration `016` `auction.live_floor_state` / `auction.live_floor_bids` / `core.realtime_events`).
 - **`harbour_platform` Role**: Multi-tenant administrative role used for pre-auth phone/OTP lookups, rotating refresh tokens, migrations, daily ledger anchoring, and cross-tenant governance. Supports two deployment modes via `RLS_PLATFORM_MODE`:
-  - `bypassrls` (self-hosted Postgres, default): `harbour_platform` holds `BYPASSRLS`; all 33 tenant tables retain `FORCE ROW LEVEL SECURITY`.
-  - `owner` (managed Postgres such as Cloud SQL / RDS / Supabase): `harbour_platform` is `NOBYPASSRLS` and owns the schema tables with `NO FORCE ROW LEVEL SECURITY`, while `harbour_app` remains strictly constrained by RLS on all 33 tenant tables.
+  - `bypassrls` (self-hosted Postgres, default): `harbour_platform` holds `BYPASSRLS`; all 38 tenant tables retain `FORCE ROW LEVEL SECURITY`.
+  - `owner` (managed Postgres such as Cloud SQL / RDS / Supabase): `harbour_platform` is `NOBYPASSRLS` and owns the schema tables with `NO FORCE ROW LEVEL SECURITY`, while `harbour_app` remains strictly constrained by RLS on all 38 tenant tables.
 - **Fail-Closed Isolation**: When no session context (`set_config('app.tenant_id', ..., true)`) is set, `core.tenant_access_allowed(tenant_id)` evaluates to `false`, returning 0 rows across every tenant table.
+
+---
+
+## ADR-017: Live SSE Auction Floor & Dual-Channel Outbox Dispatch
+
+### Context
+5:00 AM harbour auctions involve auctioneer tablets, overhead TV boards, and remote wholesale buyers competing on the same active lot, while fishermen expect immediate SMS/WhatsApp settlement receipts without adding latency to hammer commit transactions.
+
+### Decision
+1. **Tenant-Scoped SSE Stream (`/api/v1/events/stream`)**: Broadcasts active lot transitions, competing bids (`POST /api/v1/auction/floor/bid`), and settled hammer allocations to connected tablets and TV displays without polling storms.
+2. **Transactional Outbox (`sync.outbox_events`)**: Hammer commits insert notification jobs atomically inside the same DB transaction; `src/server/entry/worker.ts` dispatches them asynchronously via **MSG91 SMS** and **Meta WhatsApp Cloud API** with exponential backoff.
+
+---
+
+## ADR-018: Live PostgreSQL Invariant Proofs (`POST /api/v1/engineering/proofs/:proofKind`)
+
+### Context
+Auditors, harbour secretaries, and technical reviewers need runtime verification—not static documentation claims—that concurrency locking, append-only ledger triggers, forced RLS, and leader fencing are actively enforced by the live database instance.
+
+### Decision
+Expose four authenticated, real-SQL verification probes (`concurrency-race`, `tamper-attempt`, `rls-isolation`, `fencing-guard`) under `src/server/modules/platform/proofs.ts` that run genuine PostgreSQL transactions (using rolled-back savepoints for tamper probes and micro-lots for 10-way oversell races) and return raw PostgreSQL outputs and measured latencies directly to the Harbour Operations UI.
+
+---
+
+## ADR-019: Distributed Multi-Replica Floor, Buyer Escrow Holds, PG `LISTEN/NOTIFY` Replay & Savepoint Sync (Migration `016`)
+
+### Context
+Running multiple stateless API replicas behind Cloud Run or Kubernetes requires zero volatile in-memory floor/bid state, real buyer credit holds during concurrent bidding, cross-replica SSE fanout with reconnect catch-up, real leader lease rotation, server-side cryptographic gate verification, and conflict-isolated offline tablet sync.
+
+### Decision
+1. **PostgreSQL-Persisted Live Floor & Atomic Escrow Holds (`auction.live_floor_state`, `auction.live_floor_bids`)**: Active block state and bids persist under RLS. Placing a bid locks `lot -> buyer` (`FOR UPDATE`, matching `allocateLotSale` lock order), reserves `hold_paise` into `harbour.buyers.active_holds_paise`, replaces prior same-lot bids atomically, and releases all lot holds inside `allocateLotSale` or `DELETE /api/v1/auction/floor/bids/:bidId`.
+2. **Distributed Leader Lease & Session Lifecycle (`POST /api/v1/auction/sessions/:sessionId/lease` & `/close`)**: Supports same-device TTL renewal, contention rejection (`409 LEASE_HELD_BY_ANOTHER_DEVICE`), failover takeover bumping `fencing_token` monotonically, and atomic session closure with clearing totals.
+3. **Cross-Replica PG `LISTEN/NOTIFY` & SSE `Last-Event-ID` Replay (`core.realtime_events`)**: `PgPoolAdapter.subscribeChannel` listens on `harbouros_events`, deduplicates local echoes via a bounded ring, and `GET /api/v1/events/stream` replays missed tenant events via `Last-Event-ID`.
+4. **Server-Side Cryptographic QR Gate Pass (`POST /api/v1/lots/verify-qr`)**: Recomputes HMAC-SHA256 signatures using `crypto.timingSafeEqual` and checks §21 inspection and settlement status before clearing harbour exit.
+5. **Savepoint-Isolated Offline Sync (`POST /api/v1/sync/commands`) & Outbox DLQ Ops (`POST /api/v1/notifications/outbox/:eventId/requeue`, `/process`)**: Offline batches support `CREATE_LOT`, `INSPECT_LOT`, and `ALLOCATE_SALE` with per-command `SAVEPOINT` quarantine so one conflicted command never rolls back valid sibling commands; admins can requeue dead-lettered notifications and drain pending tenant queues safely via `FOR UPDATE SKIP LOCKED`.
+
+
 

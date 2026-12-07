@@ -35,12 +35,16 @@ async function main() {
   createApiApp(dummyDb);
   const routes = getRegisteredRoutes();
 
+  const DIRECT_STREAMING_ROUTES = new Set(['GET /api/v1/events/stream']);
+
   if (routes.length !== ROUTE_RBAC_MATRIX.length) {
     const registeredKeys = new Set(
       routes.map((r) => `${r.method} ${r.path}`)
     );
     const missingFromApp = ROUTE_RBAC_MATRIX.filter(
-      (m) => !registeredKeys.has(`${m.method} ${m.pattern}`)
+      (m) =>
+        !registeredKeys.has(`${m.method} ${m.pattern}`) &&
+        !DIRECT_STREAMING_ROUTES.has(`${m.method} ${m.pattern}`)
     );
     if (missingFromApp.length > 0) {
       throw new Error(

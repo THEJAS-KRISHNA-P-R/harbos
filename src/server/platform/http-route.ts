@@ -32,6 +32,7 @@ export interface RouteContext<
   readonly res: Response;
   readonly auth: AuthSessionClaims | undefined;
   readonly db: DbPort;
+  readonly rawDb: DbPort;
   readonly platformDb: DbPort;
   readonly readDb: DbPort;
   readonly params: TParams;
@@ -301,6 +302,7 @@ export function mountDeclarativeRoutes(
                     res,
                     auth: claims,
                     db: lazyDb,
+                    rawDb: deps.db,
                     platformDb: deps.platformDb,
                     readDb: effectiveReadDb,
                     params,
@@ -319,6 +321,7 @@ export function mountDeclarativeRoutes(
               res,
               auth: claims,
               db: targetBaseDb,
+              rawDb: deps.db,
               platformDb: deps.platformDb,
               readDb: effectiveReadDb,
               params,

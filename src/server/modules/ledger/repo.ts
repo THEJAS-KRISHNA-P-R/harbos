@@ -536,3 +536,47 @@ export async function fetchJournalsKeysetPage(
   );
   return res.rows;
 }
+
+export async function releaseLotFloorHoldsInTx(
+  tx: DbPort,
+  params: { tenantId: string; lotId: string; winningBuyerId: string; resolvedAtIso: string }
+): Promise<{ releasedBids: number; releasedHoldPaise: string }> {
+  const activeRes = await tx.query<{ bid_id: string; buyer_id: string; hold_paise: string }>(
+    `SELECT bid_id, buyer_id, hold_paise::text AS hold_paise
+     FROM auction.live_floor_bids
+     WHERE tenant_id = $1 AND lot_id = $2 AND status = 'ACTIVE'
+     ORDER BY buyer_id ASC, price_per_kg_paise DESC, created_at DESC
+     FOR UPDATE`,
+    [params.tenantId, params.lotId]
+  );
+  if (activeRes.rows.length === 0) return { releasedBids: 0, releasedHoldPaise: '0' };
+
+  const byBuyer = new Map<string, bigint>();
+  let totalReleased = 0n;
+  let winnerBidId: string | null = null;
+  for (const row of activeRes.rows) {
+    const hold = BigInt(row.hold_paise);
+    totalReleased += hold;
+    byBuyer.set(row.buyer_id, (byBuyer.get(row.buyer_id) ?? 0n) + hold);
+    if (!winnerBidId && row.buyer_id === params.winningBuyerId) winnerBidId = row.bid_id;
+  }
+
+  for (const buyerId of [...byBuyer.keys()].sort()) {
+    const holdAmt = byBuyer.get(buyerId) ?? 0n;
+    if (holdAmt > 0n) {
+      await tx.query(
+        `UPDATE harbour.buyers SET active_holds_paise = GREATEST(0, active_holds_paise - $1) WHERE tenant_id = $2 AND buyer_id = $3`,
+        [holdAmt.toString(), params.tenantId, buyerId]
+      );
+    }
+  }
+
+  await tx.query(
+    `UPDATE auction.live_floor_bids
+     SET status = CASE WHEN bid_id = $1 THEN 'WON' ELSE 'RELEASED' END, resolved_at = $2
+     WHERE tenant_id = $3 AND lot_id = $4 AND status = 'ACTIVE'`,
+    [winnerBidId ?? '', params.resolvedAtIso, params.tenantId, params.lotId]
+  );
+  return { releasedBids: activeRes.rows.length, releasedHoldPaise: totalReleased.toString() };
+}
+

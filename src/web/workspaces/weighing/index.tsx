@@ -108,6 +108,7 @@ export const WeighingWorkspace: React.FC<{
   const [isReprint, setIsReprint] = useState(false);
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'warn' | 'danger' | 'info'; title: string; msg: string } | null>(null);
   const [stickerModalLot, setStickerModalLot] = useState<{
+    lotId: string;
     lotCode: string;
     vesselName: string;
     speciesName: string;
@@ -119,8 +120,40 @@ export const WeighingWorkspace: React.FC<{
   const [scaleDeviceName, setScaleDeviceName] = useState<string | null>(null);
   const [lastScaleReading, setLastScaleReading] = useState<ScaleReading | null>(null);
   const [tarePanelOpen, setTarePanelOpen] = useState(true);
+  const [activeTrawlBan, setActiveTrawlBan] = useState<{
+    season_label: string;
+    starts_on: string;
+    ends_on: string;
+    exempt_vessel_classes: string;
+    advisory_note: string;
+  } | null>(null);
   const scaleDisconnectRef = useRef<(() => void | Promise<void>) | null>(null);
   const hardwareCaps = detectScaleHardwareCapabilities();
+
+  useEffect(() => {
+    let cancelled = false;
+    apiRequest<{
+      banActiveToday: boolean;
+      activeWindow: {
+        season_label: string;
+        starts_on: string;
+        ends_on: string;
+        exempt_vessel_classes: string;
+        advisory_note: string;
+      } | null;
+    }>('/api/v1/governance/trawl-ban', { method: 'GET', token })
+      .then((res) => {
+        if (!cancelled) {
+          setActiveTrawlBan(res.banActiveToday ? res.activeWindow : null);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setActiveTrawlBan(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token]);
 
   const vesselTally = useMemo(() => {
     const vesselLots = data.lots.filter((l) => l.vessel_id === selectedVesselId);
@@ -309,6 +342,7 @@ export const WeighingWorkspace: React.FC<{
 
       setIsReprint(false);
       setStickerModalLot({
+        lotId: res.lotId,
         lotCode: res.lotCode,
         vesselName: v ? `${v.vessel_name_en} (${v.registration_no})` : selectedVesselId,
         speciesName: s
@@ -510,6 +544,26 @@ export const WeighingWorkspace: React.FC<{
           )}
         </div>
       </div>
+
+      {activeTrawlBan && (
+        <div
+          data-testid="weighing-trawl-ban-banner"
+          role="alert"
+          className="flex items-start gap-2.5 rounded-[var(--radius-panel)] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-4 py-3 text-xs text-[var(--warning)]"
+        >
+          <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" />
+          <div className="min-w-0">
+            <div className="font-bold">
+              Active Monsoon Trawl Ban: {activeTrawlBan.season_label} ({activeTrawlBan.starts_on} –{' '}
+              {activeTrawlBan.ends_on})
+            </div>
+            <div className="mt-0.5">
+              Only exempt traditional craft ({activeTrawlBan.exempt_vessel_classes}) may land catch.{' '}
+              {activeTrawlBan.advisory_note}
+            </div>
+          </div>
+        </div>
+      )}
 
       {feedback && (
         <Toast
@@ -846,6 +900,7 @@ export const WeighingWorkspace: React.FC<{
             const s = data.species.find((x) => x.species_id === r.species_id);
             setIsReprint(true);
             setStickerModalLot({
+              lotId: r.lot_id,
               lotCode: r.lot_code,
               vesselName: v ? `${v.vessel_name_en} (${v.registration_no})` : r.vessel_id,
               speciesName: s
@@ -873,8 +928,31 @@ export const WeighingWorkspace: React.FC<{
             </Button>
             <Button
               variant="primary"
+              data-testid="print-dockside-slip-btn"
               icon={<Printer className="w-4 h-4" />}
-              onClick={() => window.print()}
+              onClick={async () => {
+                if (isReprint && stickerModalLot?.lotId) {
+                  try {
+                    await apiRequest(`/api/v1/lots/${encodeURIComponent(stickerModalLot.lotId)}/reprint`, {
+                      method: 'POST',
+                      token,
+                      body: { reason: `Dockside ${printFormat} thermal tag reprint` },
+                    });
+                    setFeedback({
+                      tone: 'info',
+                      title: 'Audited Reprint Logged',
+                      msg: `Lot ${stickerModalLot.lotCode} reprint recorded in the immutable harbour audit log.`,
+                    });
+                  } catch (err) {
+                    setFeedback({
+                      tone: 'warn',
+                      title: 'Reprint Audit Sync Deferred',
+                      msg: err instanceof Error ? err.message : 'Unable to log reprint audit right now.',
+                    });
+                  }
+                }
+                window.print();
+              }}
             >
               {t('actions.printSlip')} ({printFormat})
             </Button>

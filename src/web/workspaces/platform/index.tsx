@@ -129,6 +129,7 @@ export const PlatformWorkspace: React.FC<{
   const [loadingMigrations, setLoadingMigrations] = useState(true);
   const [scaleMetrics, setScaleMetrics] = useState<SystemObservabilityMetrics | null>(null);
   const [loadingMetrics, setLoadingMetrics] = useState(true);
+  const [liveBenchmarks, setLiveBenchmarks] = useState<ReadonlyArray<CrossHarbourBenchmarkRow> | null>(null);
 
   const [submitting, setSubmitting] = useState(false);
   const [feedback, setFeedback] = useState<{
@@ -171,10 +172,28 @@ export const PlatformWorkspace: React.FC<{
     }
   }, [token]);
 
+  const loadLiveBenchmarks = useCallback(async () => {
+    try {
+      const res = await apiRequest<{ benchmarks: ReadonlyArray<CrossHarbourBenchmarkRow> }>(
+        '/api/v1/benchmarks/harbours',
+        {
+          method: 'GET',
+          token,
+        }
+      );
+      if (Array.isArray(res.benchmarks)) {
+        setLiveBenchmarks(res.benchmarks);
+      }
+    } catch {
+      setLiveBenchmarks(null);
+    }
+  }, [token]);
+
   useEffect(() => {
     void loadGovernanceMigrations();
     void loadScaleMetrics();
-  }, [loadGovernanceMigrations, loadScaleMetrics]);
+    void loadLiveBenchmarks();
+  }, [loadGovernanceMigrations, loadScaleMetrics, loadLiveBenchmarks]);
 
   const handleProvisionTenant = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
@@ -458,8 +477,8 @@ export const PlatformWorkspace: React.FC<{
   ];
 
   const crossHarbourBenchmarks = useMemo(
-    () => computeCrossHarbourBenchmarks(data.allTenants),
-    [data.allTenants]
+    () => liveBenchmarks ?? computeCrossHarbourBenchmarks(data.allTenants),
+    [liveBenchmarks, data.allTenants]
   );
 
   const fleetSummary = useMemo(

@@ -81,6 +81,7 @@ export async function seedDemoData(db: DbPort): Promise<void> {
   try {
     const tenantCheck = await db.query<{ tenant_id: string }>(`SELECT tenant_id FROM core.tenants WHERE tenant_id = $1`, [DEMO_TENANT_ID]);
     if (tenantCheck.rows.length > 0) {
+      await seedMidMorningActivityIfMissing(db, DEMO_TENANT_ID);
       await seedAuditLogsIfEmpty(db, DEMO_TENANT_ID);
       await seedSessionHistoryIfEmpty(db, DEMO_TENANT_ID);
       return;
@@ -314,6 +315,7 @@ export async function seedDemoData(db: DbPort): Promise<void> {
       [tId]
     );
 
+    await seedMidMorningActivityIfMissing(db, tId);
     await seedAuditLogsIfEmpty(db, tId, {
       alloc1Id: alloc1.allocationId,
       alloc2Id: alloc2.allocationId,
@@ -323,6 +325,81 @@ export async function seedDemoData(db: DbPort): Promise<void> {
   } finally {
     await db.query(`SELECT set_config('app.tenant_id', '', false)`);
   }
+}
+
+async function seedMidMorningActivityIfMissing(db: DbPort, tId: string): Promise<void> {
+  const existing = await db.query<{ lot_id: string }>(
+    `SELECT lot_id FROM auction.lots WHERE tenant_id = $1 AND lot_id = 'LOT-2026-006'`,
+    [tId]
+  );
+  if (existing.rows.length > 0) return;
+
+  const extraLots = [
+    { lotId: 'LOT-2026-006', lotCode: 'MUN-261106-006', vesselId: 'VSL-01', fishermanId: 'FSH-01', speciesId: 'SPC-03', totalBoxes: 10, netGrams: 300_000n, coreTempC: 1.4, grade: 'A_EXPORT', inspectedBy: 'USR-INSP-01', status: 'OPEN_FOR_AUCTION', createdAt: '2026-11-06T05:18:00.000Z' },
+    { lotId: 'LOT-2026-007', lotCode: 'MUN-261106-007', vesselId: 'VSL-02', fishermanId: 'FSH-02', speciesId: 'SPC-04', totalBoxes: 5, netGrams: 100_000n, coreTempC: 1.9, grade: 'A_EXPORT', inspectedBy: 'USR-INSP-01', status: 'OPEN_FOR_AUCTION', createdAt: '2026-11-06T05:22:00.000Z' },
+    { lotId: 'LOT-2026-008', lotCode: 'MUN-261106-008', vesselId: 'VSL-02', fishermanId: 'FSH-02', speciesId: 'SPC-05', totalBoxes: 10, netGrams: 250_000n, coreTempC: 1.6, grade: 'A_EXPORT', inspectedBy: 'USR-INSP-01', status: 'OPEN_FOR_AUCTION', createdAt: '2026-11-06T05:28:00.000Z' },
+    { lotId: 'LOT-2026-009', lotCode: 'MUN-261106-009', vesselId: 'VSL-03', fishermanId: 'FSH-03', speciesId: 'SPC-06', totalBoxes: 8, netGrams: 200_000n, coreTempC: 2.0, grade: 'A_EXPORT', inspectedBy: 'USR-INSP-01', status: 'OPEN_FOR_AUCTION', createdAt: '2026-11-06T05:34:00.000Z' },
+    { lotId: 'LOT-2026-010', lotCode: 'MUN-261106-010', vesselId: 'VSL-03', fishermanId: 'FSH-03', speciesId: 'SPC-07', totalBoxes: 16, netGrams: 400_000n, coreTempC: 2.3, grade: 'A_DOMESTIC', inspectedBy: 'USR-INSP-01', status: 'OPEN_FOR_AUCTION', createdAt: '2026-11-06T05:44:00.000Z' },
+  ] as const;
+
+  for (const l of extraLots) {
+    const qrSig = signLotQrPayload(l.lotId, l.vesselId, l.netGrams, config.QR_HMAC_SECRET);
+    await db.query(
+      `INSERT INTO auction.lots (
+        lot_id, tenant_id, lot_code, vessel_id, fisherman_id, species_id,
+        sale_unit_type, total_boxes, available_boxes, net_grams, available_grams,
+        core_temp_c, inspection_grade, inspection_notes, inspected_by_user_id, weighed_by_user_id,
+        weight_source, qr_signature, status, created_at
+      ) VALUES ($1, $2, $3, $4, $5, $6, 'BOX', $7, $7, $8, $8, $9, $10, $11, $12, 'USR-WEIGH-01', 'BLE_SCALE', $13, $14, $15)
+      ON CONFLICT (lot_id) DO NOTHING`,
+      [
+        l.lotId, tId, l.lotCode, l.vesselId, l.fishermanId, l.speciesId, l.totalBoxes, l.netGrams.toString(), l.coreTempC, l.grade,
+        `Organoleptic & core temperature check passed (${ACT_16_2021_CITATIONS.QUALITY_INSPECTION_GATE})`,
+        l.inspectedBy, qrSig, l.status, l.createdAt,
+      ]
+    );
+  }
+
+  const sessionRes = await db.query<{ fencing_token: number }>(
+    `SELECT fencing_token FROM auction.sessions WHERE tenant_id = $1 AND session_id = 'SES-MUN-MORNING-01'`,
+    [tId]
+  );
+  const fencingToken = sessionRes.rows[0]?.fencing_token ?? 10;
+
+  const extraAllocations = [
+    { lotId: 'LOT-2026-006', auctionMode: 'PHYSICAL_SHOUT' as const, licenceId: 'LIC-MUN-001', buyerId: 'BUY-05', boxes: 10, pricePerKgPaise: 375_00n, key: 'SEED-ALLOC-003', at: '2026-11-06T05:42:00.000Z' },
+    { lotId: 'LOT-2026-007', auctionMode: 'HYBRID_REMOTE' as const, licenceId: 'LIC-MUN-002', buyerId: 'BUY-04', boxes: 5, pricePerKgPaise: 610_00n, key: 'SEED-ALLOC-004', at: '2026-11-06T05:46:00.000Z' },
+    { lotId: 'LOT-2026-008', auctionMode: 'PHYSICAL_SHOUT' as const, licenceId: 'LIC-MUN-001', buyerId: 'BUY-01', boxes: 6, pricePerKgPaise: 785_00n, key: 'SEED-ALLOC-005', at: '2026-11-06T05:51:00.000Z' },
+    { lotId: 'LOT-2026-009', auctionMode: 'HYBRID_REMOTE' as const, licenceId: 'LIC-MUN-002', buyerId: 'BUY-03', boxes: 8, pricePerKgPaise: 315_00n, key: 'SEED-ALLOC-006', at: '2026-11-06T05:58:00.000Z' },
+    { lotId: 'LOT-2026-010', auctionMode: 'PHYSICAL_SHOUT' as const, licenceId: 'LIC-MUN-001', buyerId: 'BUY-06', boxes: 10, pricePerKgPaise: 195_00n, key: 'SEED-ALLOC-007', at: '2026-11-06T06:04:00.000Z' },
+  ];
+
+  for (const a of extraAllocations) {
+    await allocateLotSale(db, {
+      tenantId: tId,
+      lotId: a.lotId,
+      sessionId: 'SES-MUN-MORNING-01',
+      auctionMode: a.auctionMode,
+      auctioneerLicenceId: a.licenceId,
+      buyerId: a.buyerId,
+      boxesRequested: a.boxes,
+      pricePerKgPaise: a.pricePerKgPaise,
+      idempotencyKey: a.key,
+      fencingToken,
+      nowIso: a.at,
+    });
+  }
+
+  await db.query(
+    `INSERT INTO ledger.payout_batches (
+      batch_id, tenant_id, batch_code, beneficiary_kind,
+      total_amount_paise, item_count, status, bank_utr, reconciled_at, created_at
+    ) VALUES (
+      'BATCH-20261106-00', $1, 'MUN-PAY-20261106-00', 'FISHERMAN_NET_SETTLEMENT',
+      38285000, 5, 'RECONCILED_UTR', 'HDFCN261106088412', '2026-11-06T06:08:00.000Z', '2026-11-06T06:05:00.000Z'
+    ) ON CONFLICT (batch_id) DO NOTHING`,
+    [tId]
+  );
 }
 
 async function seedAuditLogsIfEmpty(

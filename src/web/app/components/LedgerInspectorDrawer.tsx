@@ -4,6 +4,7 @@ import {
   FileUp,
   ArrowRight,
   Sparkles,
+  ShieldCheck,
 } from 'lucide-react';
 import {
   Button,
@@ -101,6 +102,48 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
   >(null);
   const [lruCacheInfo, setLruCacheInfo] = useState<SqlLruCacheBadgeInfo | null>(null);
   const [loadingAuditImports, setLoadingAuditImports] = useState(false);
+  const [verifyingChain, setVerifyingChain] = useState(false);
+  const [liveVerifyResult, setLiveVerifyResult] = useState<{
+    verified: boolean;
+    entryCount: number;
+    lastEntrySeq: string;
+    headHash: string;
+  } | null>(null);
+
+  const handleVerifyLedgerChain = async (): Promise<void> => {
+    if (!token) return;
+    setVerifyingChain(true);
+    setUtrFeedback(null);
+    try {
+      const res = await apiRequest<{
+        verified: boolean;
+        entryCount: number;
+        lastEntrySeq: string;
+        headHash: string;
+      }>('/api/v1/ledger/verify', {
+        method: 'GET',
+        token,
+      });
+      setLiveVerifyResult(res);
+      setUtrFeedback({
+        tone: res.verified ? 'ok' : 'danger',
+        title: res.verified
+          ? `SHA-256 Chain Verified (${res.entryCount} entries)`
+          : 'Ledger Chain Integrity Alert',
+        msg: res.verified
+          ? `Every append-only entry through Seq #${res.lastEntrySeq} re-hashed cleanly (head ${res.headHash.slice(0, 14)}…).`
+          : 'One or more ledger entry hashes failed verification.',
+      });
+    } catch (err) {
+      setUtrFeedback({
+        tone: 'danger',
+        title: 'Ledger Verification Failed',
+        msg: err instanceof Error ? err.message : 'Unable to verify ledger chain.',
+      });
+    } finally {
+      setVerifyingChain(false);
+    }
+  };
 
   const utrCsvInputRef = useRef<HTMLInputElement | null>(null);
   const prevRowsRef = useRef<ReadonlyArray<BankUtrCsvMappedRow>>([]);
@@ -573,23 +616,44 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
 
         {/* Compact 3-column Chain & Clearing Summary */}
         <section className="rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] overflow-hidden">
-          <div className="px-4 py-2.5 flex items-center justify-between gap-2 border-b border-[var(--border-hair)]">
+          <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 border-b border-[var(--border-hair)]">
             <span className="text-xs font-semibold text-[var(--text-primary)]">
               SHA-256 Chain Verification
             </span>
-            <Badge
-              tone={bootstrap?.ledgerVerification.verified ? 'ok' : 'danger'}
-              label={bootstrap?.ledgerVerification.verified ? 'VERIFIED' : 'FAILED'}
-            />
+            <div className="flex items-center gap-2">
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="verify-ledger-chain-btn"
+                loading={verifyingChain}
+                disabled={!token}
+                icon={<ShieldCheck className="w-3.5 h-3.5" />}
+                onClick={() => void handleVerifyLedgerChain()}
+              >
+                Verify Live Chain
+              </Button>
+              <Badge
+                tone={
+                  (liveVerifyResult?.verified ?? bootstrap?.ledgerVerification.verified)
+                    ? 'ok'
+                    : 'danger'
+                }
+                label={
+                  (liveVerifyResult?.verified ?? bootstrap?.ledgerVerification.verified)
+                    ? 'VERIFIED'
+                    : 'FAILED'
+                }
+              />
+            </div>
           </div>
           <dl className="grid grid-cols-3 divide-x divide-[var(--border-hair)] bg-[var(--bg-surface)] text-xs">
             <div className="px-3.5 py-2.5 flex flex-col gap-0.5">
               <dt className="text-[11px] font-medium text-[var(--text-muted)]">Ledger Entries</dt>
               <dd className="text-sm font-bold text-[var(--text-primary)] tabular-nums">
-                {bootstrap?.ledgerVerification.entryCount ?? 0}
+                {liveVerifyResult?.entryCount ?? bootstrap?.ledgerVerification.entryCount ?? 0}
               </dd>
               <dd className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                Seq #{bootstrap?.ledgerVerification.lastEntrySeq ?? '0'}
+                Seq #{liveVerifyResult?.lastEntrySeq ?? bootstrap?.ledgerVerification.lastEntrySeq ?? '0'}
               </dd>
             </div>
             <div className="px-3.5 py-2.5 flex flex-col gap-0.5">
@@ -603,9 +667,11 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
               <dt className="text-[11px] font-medium text-[var(--text-muted)]">Head Hash</dt>
               <dd
                 className="text-xs font-semibold text-[var(--text-primary)] tabular-nums truncate mt-0.5"
-                title={headHashFull}
+                title={liveVerifyResult?.headHash ?? headHashFull}
               >
-                {headHashCompact}
+                {liveVerifyResult?.headHash
+                  ? `${liveVerifyResult.headHash.slice(0, 10)}…${liveVerifyResult.headHash.slice(-8)}`
+                  : headHashCompact}
               </dd>
               <dd className="text-[11px] text-[var(--text-muted)]">Immutable proof</dd>
             </div>

@@ -181,6 +181,47 @@ export class PgPoolAdapter implements DbPort {
     }
   }
 
+  public async subscribeChannel(
+    channel: string,
+    onPayload: (payload: string) => void
+  ): Promise<() => Promise<void>> {
+    if (!/^[a-z_][a-z0-9_]*$/i.test(channel)) {
+      throw new Error(`Invalid PostgreSQL LISTEN channel name: ${channel}`);
+    }
+    const client = await this.pool.connect();
+    const handleNotification = (msg: pg.Notification) => {
+      if (msg.channel === channel && typeof msg.payload === 'string') {
+        onPayload(msg.payload);
+      }
+    };
+    const handleError = (err: Error) => {
+      recordCentralizedLog({
+        level: 'warn',
+        service: 'db-pg-pool',
+        actionCode: 'PG_LISTEN_CLIENT_ERROR',
+        message: `PostgreSQL LISTEN client error on ${channel}: ${err.message}`,
+      });
+    };
+    client.on('notification', handleNotification);
+    client.on('error', handleError);
+    await client.query(`LISTEN ${channel}`);
+
+    let closed = false;
+    return async () => {
+      if (closed) return;
+      closed = true;
+      client.off('notification', handleNotification);
+      client.off('error', handleError);
+      try {
+        await client.query(`UNLISTEN ${channel}`);
+      } catch (err) {
+        void err;
+      } finally {
+        client.release();
+      }
+    };
+  }
+
   public async close(): Promise<void> {
     await this.pool.end();
   }
