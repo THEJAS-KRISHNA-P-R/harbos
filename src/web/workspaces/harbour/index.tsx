@@ -1729,6 +1729,7 @@ export const HarbourWorkspace: React.FC<{
         open={gateVerifierOpen}
         onClose={() => setGateVerifierOpen(false)}
         data={data}
+        token={token}
       />
 
       <DailyBriefingModal

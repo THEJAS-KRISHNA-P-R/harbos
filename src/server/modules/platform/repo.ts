@@ -210,7 +210,7 @@ export async function upsertDailyAnchorInTx(
 }
 
 export async function deleteExpiredRetentionRowsInTx(tx: DbPort) {
-  const [idemRes, rlRes, otpRes, rtRes] = await Promise.all([
+  const [idemRes, rlRes, otpRes, rtRes, evRes, bidsRes] = await Promise.all([
     tx.query(`DELETE FROM core.idempotency_keys WHERE expires_at < now() RETURNING 1`),
     tx.query(`DELETE FROM core.auth_rate_limits WHERE expires_at < now() RETURNING 1`),
     tx.query(
@@ -219,12 +219,20 @@ export async function deleteExpiredRetentionRowsInTx(tx: DbPort) {
     tx.query(
       `DELETE FROM core.refresh_tokens WHERE expires_at < now() - interval '7 days' RETURNING 1`
     ),
+    tx.query(
+      `DELETE FROM core.realtime_events WHERE emitted_at::timestamptz < now() - interval '7 days' RETURNING 1`
+    ),
+    tx.query(
+      `DELETE FROM auction.live_floor_bids WHERE status <> 'ACTIVE' AND resolved_at IS NOT NULL AND resolved_at::timestamptz < now() - interval '30 days' RETURNING 1`
+    ),
   ]);
   return {
     deletedIdempotencyKeys: idemRes.rows.length,
     deletedRateLimitBuckets: rlRes.rows.length,
     deletedOtpChallenges: otpRes.rows.length,
     deletedRefreshTokens: rtRes.rows.length,
+    deletedRealtimeEvents: evRes.rows.length,
+    deletedResolvedFloorBids: bidsRes.rows.length,
   };
 }
 

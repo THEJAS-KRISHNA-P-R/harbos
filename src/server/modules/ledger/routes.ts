@@ -85,6 +85,7 @@ export const ledgerRoutes = [
         reversalId: ctx.body.reversalId,
       });
       publishHarbourRealtimeEvent({
+        db: ctx.rawDb,
         tenantId: ctx.auth!.tenantId,
         type: 'REVERSAL_UPDATED',
         targetId: ctx.body.reversalId ?? ctx.body.originalJournalId,

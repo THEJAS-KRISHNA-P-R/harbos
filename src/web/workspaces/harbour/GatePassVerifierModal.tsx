@@ -3,6 +3,7 @@ import {
   AlertTriangle,
   Camera,
   CheckCircle2,
+  KeyRound,
   QrCode,
   ShieldAlert,
   ShieldCheck,
@@ -11,6 +12,7 @@ import {
 import { Badge, Button, Modal } from '@web/ui/index.tsx';
 import { BarcodeScannerModal } from '@web/shared/BarcodeScannerModal.tsx';
 import {
+  apiRequest,
   formatInrFromPaise,
   formatKgFromGrams,
   type BootstrapData,
@@ -18,13 +20,46 @@ import {
 import { buildGateExitPass } from '@web/lib/upi-and-gatepass.ts';
 import { verifyGateExitPassQr } from '@web/lib/gate-pass-verifier.ts';
 
+interface ServerLotQrVerificationResponse {
+  readonly verdict:
+    | 'CLEARED_FOR_GATE_EXIT'
+    | 'HOLD_PENDING_INSPECTION'
+    | 'HOLD_UNSOLD'
+    | 'REJECTED_QUALITY'
+    | 'SIGNATURE_INVALID'
+    | 'NOT_FOUND';
+  readonly clearedForExit: boolean;
+  readonly cryptographicSignatureValid: boolean;
+  readonly reason: string;
+  readonly lot?: {
+    readonly lotId: string;
+    readonly lotCode: string;
+    readonly status: string;
+    readonly inspectionGrade: string | null;
+    readonly totalBoxes: number;
+    readonly availableBoxes: number;
+    readonly netGrams: string;
+  };
+  readonly allocations: ReadonlyArray<{
+    readonly allocationId: string;
+    readonly buyerName: string;
+    readonly paddleNo: number;
+    readonly boxesAllocated: number;
+    readonly hammerPaise: string;
+  }>;
+}
+
 export const GatePassVerifierModal: React.FC<{
   readonly open: boolean;
   readonly onClose: () => void;
   readonly data: BootstrapData;
-}> = ({ open, onClose, data }) => {
+  readonly token?: string;
+}> = ({ open, onClose, data, token }) => {
   const [qrInput, setQrInput] = useState('');
   const [scannerOpen, setScannerOpen] = useState(false);
+  const [verifyingServer, setVerifyingServer] = useState(false);
+  const [serverResult, setServerResult] = useState<ServerLotQrVerificationResponse | null>(null);
+  const [serverError, setServerError] = useState<string | null>(null);
 
   const recentQuickPasses = useMemo(() => {
     const lotById = new Map(data.lots.map((l) => [l.lot_id, l]));
@@ -60,8 +95,19 @@ export const GatePassVerifierModal: React.FC<{
     });
   }, [data.allocations, data.buyers, data.lots]);
 
+  const signedLotTags = useMemo(
+    () =>
+      data.lots.slice(0, 2).map((lot) => ({
+        lotId: lot.lot_id,
+        lotCode: lot.lot_code,
+        status: lot.status,
+        rawQrPayload: `${lot.lot_id}|${lot.vessel_id}|${lot.net_grams}|${lot.qr_signature}`,
+      })),
+    [data.lots]
+  );
+
   const verification = useMemo(() => {
-    if (!qrInput.trim()) return null;
+    if (!qrInput.trim() || !qrInput.trim().startsWith('HARBOUROS|GATEPASS|')) return null;
     return verifyGateExitPassQr(qrInput, {
       allocations: data.allocations,
       lots: data.lots,
@@ -70,7 +116,44 @@ export const GatePassVerifierModal: React.FC<{
     });
   }, [qrInput, data.allocations, data.lots, data.buyers, data.species]);
 
+  const runServerCryptographicVerify = async (rawPayload: string): Promise<void> => {
+    const trimmed = rawPayload.trim();
+    if (!trimmed || !token) return;
+    setVerifyingServer(true);
+    setServerError(null);
+    try {
+      let body: Record<string, string>;
+      if (trimmed.startsWith('HARBOUROS|GATEPASS|')) {
+        const parts = trimmed.split('|');
+        const lotCode = parts[4] ?? '';
+        const matchedLot = data.lots.find((l) => l.lot_code === lotCode);
+        if (!matchedLot) {
+          setServerResult(null);
+          setServerError(`No lot matching ${lotCode} found for server HMAC check.`);
+          return;
+        }
+        body = { lotCode: matchedLot.lot_code, qrSignature: matchedLot.qr_signature };
+      } else {
+        body = { rawQrPayload: trimmed };
+      }
+
+      const res = await apiRequest<ServerLotQrVerificationResponse>('/api/v1/lots/verify-qr', {
+        method: 'POST',
+        token,
+        body,
+      });
+      setServerResult(res);
+    } catch (err: unknown) {
+      setServerResult(null);
+      setServerError(err instanceof Error ? err.message : 'Server cryptographic verification failed.');
+    } finally {
+      setVerifyingServer(false);
+    }
+  };
+
   const handleLoadTamperedSample = () => {
+    setServerResult(null);
+    setServerError(null);
     const first = recentQuickPasses[0];
     if (!first) {
       setQrInput('HARBOUROS|GATEPASS|GP-FAKE-0000|ALLOC-UNKNOWN|LOT-999|P99|99BOX|99000G|KL-07-XX-0000|CLEARED_FOR_GATE');
@@ -86,13 +169,33 @@ export const GatePassVerifierModal: React.FC<{
       <Modal
         open={open}
         onClose={onClose}
-        title="Harbour Gate Exit QR Verifier"
-        description="Verify outgoing ice-truck QR passes against the audited allocation ledger and live buyer credit standing."
+        title="Harbour Gate Exit & Cryptographic QR Verifier"
+        description="Verify outgoing truck gate passes and dockside HMAC-SHA256 signed lot tags against the live PostgreSQL ledger."
         footer={
           <>
-            <Button variant="outline" onClick={() => setQrInput('')} disabled={!qrInput}>
+            <Button
+              variant="outline"
+              onClick={() => {
+                setQrInput('');
+                setServerResult(null);
+                setServerError(null);
+              }}
+              disabled={!qrInput && !serverResult}
+            >
               Clear Input
             </Button>
+            {token && (
+              <Button
+                variant="secondary"
+                loading={verifyingServer}
+                disabled={!qrInput.trim()}
+                icon={<KeyRound className="w-3.5 h-3.5" />}
+                onClick={() => void runServerCryptographicVerify(qrInput)}
+                data-testid="gate-verifier-server-btn"
+              >
+                Verify Server HMAC
+              </Button>
+            )}
             <Button variant="primary" onClick={onClose}>
               Done
             </Button>
@@ -106,7 +209,7 @@ export const GatePassVerifierModal: React.FC<{
                 htmlFor="gate-verifier-qr-input"
                 className="text-xs font-semibold text-[var(--text-secondary)]"
               >
-                Gate Exit QR Payload
+                Gate Exit QR or Signed Lot Tag Payload
               </label>
               <Button
                 type="button"
@@ -123,11 +226,47 @@ export const GatePassVerifierModal: React.FC<{
               data-testid="gate-verifier-input"
               rows={3}
               value={qrInput}
-              onChange={(e) => setQrInput(e.target.value)}
-              placeholder="Paste or scan HARBOUROS|GATEPASS|..."
+              onChange={(e) => {
+                setQrInput(e.target.value);
+                setServerResult(null);
+                setServerError(null);
+              }}
+              placeholder="Paste HARBOUROS|GATEPASS|... or signed lot tag LOT_ID|VESSEL_ID|NET_GRAMS|HMAC_HEX"
               className="w-full rounded-[var(--radius-control)] border border-[var(--border-hair)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-mono-code text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--brand)]"
             />
           </div>
+
+          {signedLotTags.length > 0 && token && (
+            <div className="flex flex-col gap-2">
+              <span className="text-[11px] font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Cryptographic Dockside Lot Tags (Server HMAC-SHA256 Check)
+              </span>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                {signedLotTags.map((tag, idx) => (
+                  <button
+                    key={tag.lotId}
+                    type="button"
+                    data-testid={`gate-signed-lot-${idx}`}
+                    onClick={() => {
+                      setQrInput(tag.rawQrPayload);
+                      void runServerCryptographicVerify(tag.rawQrPayload);
+                    }}
+                    className="flex items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border-hair)] bg-[var(--bg-sunken)]/60 px-3 py-2 text-left hover:border-[var(--brand)] transition-colors cursor-pointer"
+                  >
+                    <div className="min-w-0">
+                      <div className="text-xs font-bold font-mono-code text-[var(--text-primary)] truncate">
+                        {tag.lotCode}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] truncate">
+                        HMAC Signed · {tag.status}
+                      </div>
+                    </div>
+                    <KeyRound className="w-4 h-4 text-[var(--brand)] shrink-0" />
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
 
           {recentQuickPasses.length > 0 && (
             <div className="flex flex-col gap-2">
@@ -150,7 +289,11 @@ export const GatePassVerifierModal: React.FC<{
                     key={item.allocationId}
                     type="button"
                     data-testid={`gate-quick-pass-${idx}`}
-                    onClick={() => setQrInput(item.pass.qrString)}
+                    onClick={() => {
+                      setServerResult(null);
+                      setServerError(null);
+                      setQrInput(item.pass.qrString);
+                    }}
                     className="flex items-center justify-between gap-2 rounded-[var(--radius-control)] border border-[var(--border-hair)] bg-[var(--bg-sunken)]/60 px-3 py-2 text-left hover:border-[var(--brand)] transition-colors cursor-pointer"
                   >
                     <div className="min-w-0">
@@ -168,6 +311,69 @@ export const GatePassVerifierModal: React.FC<{
             </div>
           )}
 
+          {serverError && (
+            <div className="rounded-[var(--radius-control)] border border-[var(--danger)] bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger-fg)]">
+              {serverError}
+            </div>
+          )}
+
+          {serverResult && (
+            <div
+              data-testid="gate-verifier-server-verdict"
+              data-verdict={serverResult.verdict}
+              className={`rounded-[var(--radius-panel)] border p-4 flex flex-col gap-2.5 ${
+                serverResult.clearedForExit
+                  ? 'bg-[var(--brand-soft)]/50 border-[var(--brand)]'
+                  : serverResult.cryptographicSignatureValid
+                    ? 'bg-[var(--warn-bg)] border-[var(--warn)]'
+                    : 'bg-[var(--danger-bg)] border-[var(--danger)]'
+              }`}
+            >
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="text-sm font-bold text-[var(--text-primary)]">
+                    Server Cryptographic Verification ({serverResult.cryptographicSignatureValid ? 'HMAC VALID' : 'SIGNATURE INVALID'})
+                  </div>
+                  <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">
+                    {serverResult.reason}
+                  </p>
+                </div>
+                <Badge
+                  tone={
+                    serverResult.clearedForExit
+                      ? 'ok'
+                      : serverResult.cryptographicSignatureValid
+                        ? 'warn'
+                        : 'danger'
+                  }
+                  label={serverResult.verdict}
+                />
+              </div>
+              {serverResult.lot && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2 pt-2 border-t border-[var(--border-hair)] text-xs">
+                  <div>
+                    <span className="text-[var(--text-muted)] block">Lot Code</span>
+                    <span className="font-mono-code font-bold text-[var(--text-primary)]">
+                      {serverResult.lot.lotCode}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[var(--text-muted)] block">§21 Grade</span>
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      {serverResult.lot.inspectionGrade ?? 'PENDING'}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="text-[var(--text-muted)] block">Settled Sales</span>
+                    <span className="font-semibold text-[var(--text-primary)]">
+                      {serverResult.allocations.length} allocation(s)
+                    </span>
+                  </div>
+                </div>
+              )}
+            </div>
+          )}
+
           {verification ? (
             <div
               data-testid="gate-verifier-verdict"
@@ -176,8 +382,8 @@ export const GatePassVerifierModal: React.FC<{
                 verification.verdict === 'ALLOW_EXIT'
                   ? 'bg-[var(--brand-soft)]/50 border-[var(--brand)]'
                   : verification.verdict === 'HOLD_PAYMENT'
-                  ? 'bg-[var(--warn-bg)] border-[var(--warn)]'
-                  : 'bg-[var(--danger-bg)] border-[var(--danger)]'
+                    ? 'bg-[var(--warn-bg)] border-[var(--warn)]'
+                    : 'bg-[var(--danger-bg)] border-[var(--danger)]'
               }`}
             >
               <div className="flex items-start justify-between gap-3">
@@ -203,8 +409,8 @@ export const GatePassVerifierModal: React.FC<{
                     verification.verdict === 'ALLOW_EXIT'
                       ? 'ok'
                       : verification.verdict === 'HOLD_PAYMENT'
-                      ? 'warn'
-                      : 'danger'
+                        ? 'warn'
+                        : 'danger'
                   }
                   label={verification.verdict}
                 />
@@ -260,17 +466,17 @@ export const GatePassVerifierModal: React.FC<{
                 </dl>
               )}
             </div>
-          ) : (
+          ) : !serverResult ? (
             <div className="rounded-[var(--radius-panel)] border border-dashed border-[var(--border-hair)] bg-[var(--bg-sunken)]/50 p-5 text-center flex flex-col items-center gap-1.5">
               <ShieldCheck className="w-6 h-6 text-[var(--text-muted)]" />
               <div className="text-xs font-semibold text-[var(--text-secondary)]">
                 Ready for Gate Inspection
               </div>
               <p className="text-[11px] text-[var(--text-muted)] max-w-sm">
-                Scan a buyer’s Gate Exit QR pass or pick a live dispatch above to verify boxes, lot code, and payment clearance against the audited ledger.
+                Scan a buyer’s Gate Exit QR pass or pick a signed lot tag above to verify HMAC signatures, §21 inspection status, and payment clearance on the backend.
               </p>
             </div>
-          )}
+          ) : null}
         </div>
       </Modal>
 
@@ -280,9 +486,12 @@ export const GatePassVerifierModal: React.FC<{
         onScanSuccess={(scanned) => {
           setQrInput(scanned);
           setScannerOpen(false);
+          if (!scanned.trim().startsWith('HARBOUROS|GATEPASS|') && token) {
+            void runServerCryptographicVerify(scanned);
+          }
         }}
-        title="Scan Outgoing Truck Gate Pass QR"
-        placeholder="HARBOUROS|GATEPASS|..."
+        title="Scan Outgoing Truck Gate Pass or Lot Tag QR"
+        placeholder="HARBOUROS|GATEPASS|... or LOT|VESSEL|GRAMS|HMAC"
       />
     </>
   );

@@ -1312,10 +1312,11 @@ export const Keypad: React.FC<KeypadProps> = ({
           <button
             key={k}
             type="button"
+            aria-label={k === 'BACK' ? 'Backspace' : k === 'C' ? 'Clear' : undefined}
             onClick={() => handleKey(k)}
             className="min-h-[46px] sm:min-h-[50px] rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-strong)] hover:bg-[var(--brand-soft)] text-base sm:text-xl font-bold font-mono-code text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-colors"
           >
-            {k === 'BACK' ? <Delete className="w-4 h-4 sm:w-5 sm:h-5" /> : k}
+            {k === 'BACK' ? <Delete className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" /> : k}
           </button>
         ))}
       </div>

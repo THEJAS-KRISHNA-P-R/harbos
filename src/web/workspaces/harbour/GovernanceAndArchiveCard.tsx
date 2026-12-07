@@ -17,6 +17,12 @@ interface OutboxEventItem {
 interface OutboxMonitorResponse {
   readonly tenantId: string;
   readonly deadLetterTotal: number;
+  readonly summary?: {
+    readonly pending: number;
+    readonly sent: number;
+    readonly failed: number;
+    readonly deadLetter: number;
+  };
   readonly events: ReadonlyArray<OutboxEventItem>;
 }
 
@@ -82,6 +88,8 @@ export const GovernanceAndArchiveCard: React.FC<{
   const [archiveSeal, setArchiveSeal] = useState<SignedAuditArchiveResponse | null>(null);
   const [outboxData, setOutboxData] = useState<OutboxMonitorResponse | null>(null);
   const [loadingOutbox, setLoadingOutbox] = useState(false);
+  const [drainingOutbox, setDrainingOutbox] = useState(false);
+  const [requeueingId, setRequeueingId] = useState<string | null>(null);
   const [feedback, setFeedback] = useState<{
     tone: 'ok' | 'danger' | 'info';
     title: string;
@@ -126,6 +134,62 @@ export const GovernanceAndArchiveCard: React.FC<{
       }
     } finally {
       setLoadingOutbox(false);
+    }
+  };
+
+  const handleProcessOutbox = async (): Promise<void> => {
+    setDrainingOutbox(true);
+    setFeedback(null);
+    try {
+      const res = await apiRequest<{
+        claimed: number;
+        dispatched: number;
+        retried: number;
+        deadLettered: number;
+      }>('/api/v1/notifications/outbox/process', {
+        method: 'POST',
+        token,
+        body: { limit: 25 },
+      });
+      setFeedback({
+        tone: res.deadLettered > 0 ? 'danger' : 'ok',
+        title: 'Outbox Batch Processed',
+        message: `Claimed ${res.claimed}, dispatched ${res.dispatched}, retried ${res.retried}, dead-lettered ${res.deadLettered}.`,
+      });
+      await loadOutboxQueue();
+    } catch (err: unknown) {
+      setFeedback({
+        tone: 'danger',
+        title: 'Outbox Drain Failed',
+        message: err instanceof Error ? err.message : 'Unable to drain pending notifications.',
+      });
+    } finally {
+      setDrainingOutbox(false);
+    }
+  };
+
+  const handleRequeueOutboxEvent = async (eventId: string): Promise<void> => {
+    setRequeueingId(eventId);
+    setFeedback(null);
+    try {
+      await apiRequest(`/api/v1/notifications/outbox/${encodeURIComponent(eventId)}/requeue`, {
+        method: 'POST',
+        token,
+      });
+      setFeedback({
+        tone: 'info',
+        title: 'Notification Requeued',
+        message: `Event ${eventId} moved back to PENDING for immediate worker delivery.`,
+      });
+      await loadOutboxQueue();
+    } catch (err: unknown) {
+      setFeedback({
+        tone: 'danger',
+        title: 'Requeue Failed',
+        message: err instanceof Error ? err.message : 'Unable to requeue notification event.',
+      });
+    } finally {
+      setRequeueingId(null);
     }
   };
 
@@ -400,11 +464,27 @@ export const GovernanceAndArchiveCard: React.FC<{
         title="Transactional Notification Outbox (SMS & WhatsApp)"
         subtitle="Live dispatch log for fisherman sale receipts, payout UTR alerts, and dead-letter monitoring"
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {outboxData?.summary && (
+              <Badge
+                tone={outboxData.summary.pending > 0 ? 'warn' : 'neutral'}
+                label={`PENDING: ${outboxData.summary.pending}`}
+              />
+            )}
             <Badge
               tone={(outboxData?.deadLetterTotal ?? 0) > 0 ? 'danger' : 'ok'}
               label={`DEAD LETTER: ${outboxData?.deadLetterTotal ?? 0}`}
             />
+            <Button
+              variant="secondary"
+              size="sm"
+              loading={drainingOutbox}
+              icon={<Send className="w-3.5 h-3.5" />}
+              onClick={() => void handleProcessOutbox()}
+              data-testid="process-outbox-btn"
+            >
+              Drain Pending
+            </Button>
             <Button
               variant="outline"
               size="sm"
@@ -443,14 +523,25 @@ export const GovernanceAndArchiveCard: React.FC<{
                     )}
                     <Badge
                       tone={
-                        ev.status.startsWith('DISPATCHED')
+                        ev.status.startsWith('DISPATCHED') || ev.status === 'SENT'
                           ? 'ok'
-                          : ev.status === 'DEAD_LETTER'
+                          : ev.status === 'DEAD_LETTER' || ev.status === 'FAILED'
                             ? 'danger'
                             : 'warn'
                       }
                       label={ev.status}
                     />
+                    {(ev.status === 'DEAD_LETTER' || ev.status === 'FAILED') && (
+                      <Button
+                        size="sm"
+                        variant="outline"
+                        loading={requeueingId === ev.event_id}
+                        onClick={() => void handleRequeueOutboxEvent(ev.event_id)}
+                        data-testid={`requeue-outbox-${ev.event_id}`}
+                      >
+                        Requeue
+                      </Button>
+                    )}
                   </div>
                 </div>
               ))}

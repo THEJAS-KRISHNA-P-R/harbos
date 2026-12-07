@@ -10,8 +10,36 @@ export interface LiveFloorBidView {
   readonly buyerName: string;
   readonly boxesRequested: number;
   readonly pricePerKgPaise: string;
+  readonly holdPaise?: string;
+  readonly status?: 'ACTIVE' | 'OUTBID' | 'WON' | 'RELEASED' | 'CANCELLED';
   readonly submittedByName: string;
   readonly createdAtIso: string;
+}
+
+export interface SessionLeaseResponse {
+  readonly sessionId: string;
+  readonly action: 'RENEWED' | 'ELECTED' | 'TAKEOVER';
+  readonly leaderDeviceId: string;
+  readonly previousLeaderDeviceId: string | null;
+  readonly fencingToken: number;
+  readonly leaseExpiresAt: string;
+}
+
+export interface SessionCloseResponse {
+  readonly sessionId: string;
+  readonly status: string;
+  readonly fencingToken: number;
+  readonly closedAt: string;
+  readonly releasedHolds: {
+    readonly releasedBids: number;
+    readonly releasedHoldPaise: string;
+  };
+  readonly summary: {
+    readonly allocationCount: number;
+    readonly grossHammerPaise: string;
+    readonly fishermanNetPaise: string;
+    readonly totalGramsCleared: string;
+  };
 }
 
 export interface LiveAuctionFloorView {
@@ -95,11 +123,79 @@ export function useAuctionFloor(params: {
     [token]
   );
 
+  const cancelLiveBid = useCallback(
+    async (bidId: string): Promise<{
+      bidId: string;
+      releasedHoldPaise: string;
+      buyerActiveHoldsPaise: string;
+      status: string;
+    }> => {
+      const res = await apiRequest<{
+        bidId: string;
+        releasedHoldPaise: string;
+        buyerActiveHoldsPaise: string;
+        status: string;
+      }>(`/api/v1/auction/floor/bids/${encodeURIComponent(bidId)}`, {
+        method: 'DELETE',
+        token,
+      });
+      await refreshFloor();
+      return res;
+    },
+    [token, refreshFloor]
+  );
+
+  const electSessionLease = useCallback(
+    async (
+      sessionId: string,
+      input: { deviceId: string; leaseTtlSec?: number; forceTakeover?: boolean }
+    ): Promise<SessionLeaseResponse> => {
+      return apiRequest<SessionLeaseResponse>(
+        `/api/v1/auction/sessions/${encodeURIComponent(sessionId)}/lease`,
+        {
+          method: 'POST',
+          token,
+          body: {
+            deviceId: input.deviceId,
+            leaseTtlSec: input.leaseTtlSec ?? 120,
+            forceTakeover: input.forceTakeover ?? false,
+          },
+        }
+      );
+    },
+    [token]
+  );
+
+  const closeAuctionSession = useCallback(
+    async (
+      sessionId: string,
+      input?: { reason?: string; releaseOpenFloorHolds?: boolean }
+    ): Promise<SessionCloseResponse> => {
+      const res = await apiRequest<SessionCloseResponse>(
+        `/api/v1/auction/sessions/${encodeURIComponent(sessionId)}/close`,
+        {
+          method: 'POST',
+          token,
+          body: {
+            reason: input?.reason ?? 'Auction pit clearing completed',
+            releaseOpenFloorHolds: input?.releaseOpenFloorHolds ?? true,
+          },
+        }
+      );
+      await refreshFloor();
+      return res;
+    },
+    [token, refreshFloor]
+  );
+
   return {
     floor,
     loading,
     refreshFloor,
     broadcastActiveLot,
     placeLiveBid,
+    cancelLiveBid,
+    electSessionLease,
+    closeAuctionSession,
   };
 }

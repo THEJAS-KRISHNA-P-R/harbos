@@ -361,5 +361,51 @@ test.describe('HarbourOS Full Multi-Role E2E, Print Media, Offline IndexedDB & A
 
     expect(filterFatalConsoleErrors(consoleErrors)).toHaveLength(0);
   });
+
+  test('Distributed backend controls work live: Server HMAC QR verifier, Outbox pending drain, and Pit leader lease renewal/failover', async ({
+    page,
+  }) => {
+    const consoleErrors: string[] = [];
+    page.on('console', (msg) => {
+      if (msg.type() === 'error') consoleErrors.push(msg.text());
+    });
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.goto('/w/harbour', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('harbour-command-hero')).toBeVisible({ timeout: 15_000 });
+
+    // 1. Server-side cryptographic HMAC QR lot tag verifier
+    await page.getByRole('button', { name: /Gate Pass/i }).first().click();
+    await expect(page.getByTestId('gate-verifier-modal')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('gate-signed-lot-0').click();
+    await expect(page.getByTestId('gate-verifier-server-verdict')).toBeVisible({ timeout: 10_000 });
+    await expect(page.getByTestId('gate-verifier-server-verdict')).toContainText('HMAC VALID');
+    await page.keyboard.press('Escape');
+    await expect(page.getByTestId('gate-verifier-modal')).toHaveCount(0);
+
+    // 2. Harbour Admin Outbox Drain Pending
+    await page.getByRole('tab', { name: /Reports/i }).click();
+    await expect(page.getByTestId('process-outbox-btn')).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId('process-outbox-btn').click();
+    await expect(page.getByText(/Outbox Batch Processed/i)).toBeVisible({ timeout: 10_000 });
+
+    // 3. Auction Pit Leader Lease Renewal & Failover Takeover
+    await page.goto('/w/pit', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('pit-active-lot-card')).toBeVisible({ timeout: 15_000 });
+    const moreOptionsSummary = page.locator('details summary').first();
+    await moreOptionsSummary.click();
+    await expect(page.getByTestId('pit-session-lease-panel')).toBeVisible({ timeout: 10_000 });
+
+    await page.getByTestId('pit-renew-lease-btn').click();
+    await expect(page.getByText(/Session lease (renewed|elected|takeover)/i)).toBeVisible({
+      timeout: 10_000,
+    });
+
+    await page.getByTestId('pit-takeover-lease-btn').click();
+    await expect(page.getByText(/Failover takeover complete/i)).toBeVisible({ timeout: 10_000 });
+
+    expect(filterFatalConsoleErrors(consoleErrors)).toHaveLength(0);
+  });
 });
+
 

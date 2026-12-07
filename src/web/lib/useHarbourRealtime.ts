@@ -63,8 +63,12 @@ export function useHarbourRealtime(options: {
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
   const seenIdsRef = useRef<Set<string>>(new Set());
+  const lastEventIdRef = useRef<string | null>(null);
 
   useEffect(() => {
+    lastEventIdRef.current = null;
+    seenIdsRef.current.clear();
+
     if (!enabled || !token || typeof window === 'undefined' || typeof fetch !== 'function') {
       setConnected(false);
       return;
@@ -80,12 +84,16 @@ export function useHarbourRealtime(options: {
       controller = new AbortController();
 
       try {
+        const headers: Record<string, string> = {
+          Authorization: `Bearer ${token}`,
+          Accept: 'text/event-stream',
+        };
+        if (lastEventIdRef.current) {
+          headers['Last-Event-ID'] = lastEventIdRef.current;
+        }
         const res = await fetch('/api/v1/events/stream', {
           method: 'GET',
-          headers: {
-            Authorization: `Bearer ${token}`,
-            Accept: 'text/event-stream',
-          },
+          headers,
           cache: 'no-store',
           signal: controller.signal,
         });
@@ -115,6 +123,7 @@ export function useHarbourRealtime(options: {
               if (!cancelled) setConnected(true);
               continue;
             }
+            lastEventIdRef.current = ev.eventId;
             if (seenIdsRef.current.has(ev.eventId)) continue;
             seenIdsRef.current.add(ev.eventId);
             if (seenIdsRef.current.size > 200) {

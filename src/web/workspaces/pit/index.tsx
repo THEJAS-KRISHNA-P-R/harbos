@@ -74,8 +74,24 @@ export const PitWorkspace: React.FC<{
   onRefresh: () => Promise<void>;
 }> = ({ data, token, realtimeTick = 0, loading = false, refreshing = false, onRefresh }) => {
   const { t } = useI18n();
-  const { floor, broadcastActiveLot, refreshFloor } = useAuctionFloor({ token, realtimeTick });
+  const {
+    floor,
+    broadcastActiveLot,
+    refreshFloor,
+    cancelLiveBid,
+    electSessionLease,
+    closeAuctionSession,
+  } = useAuctionFloor({ token, realtimeTick });
   const tenantScope = data.tenant?.tenant_id ?? 'TEN-MUN';
+  const activeSession = useMemo(
+    () =>
+      (data.sessions ?? []).find((s) => s.status === 'OPEN') ??
+      (data.sessions ?? [])[0] ??
+      null,
+    [data.sessions]
+  );
+  const activeSessionId = activeSession?.session_id ?? 'SES-MUN-MORNING-01';
+  const liveSessionToken = String(activeSession?.fencing_token ?? 10);
   const allocationSelection = useBulkSelection({
     rows: data.allocations,
     getRowId: getAllocationRowId,
@@ -104,7 +120,9 @@ export const PitWorkspace: React.FC<{
   );
   const [boxesRequested, setBoxesRequested] = useState('2');
   const [bidPriceRupeesPerKg, setBidPriceRupeesPerKg] = useState('740');
-  const [fencingToken, setFencingToken] = useState('10');
+  const [fencingToken, setFencingToken] = useState(liveSessionToken);
+  const [leaseBusy, setLeaseBusy] = useState(false);
+  const [cancellingBidId, setCancellingBidId] = useState<string | null>(null);
   const [govPermissionRef, setGovPermissionRef] = useState('GO(Rt) No. 412/2026/F&PD');
   const [submitting, setSubmitting] = useState(false);
   const [lastLatencyMs, setLastLatencyMs] = useState<number>(2);
@@ -121,6 +139,10 @@ export const PitWorkspace: React.FC<{
     title: string;
     msg: string;
   } | null>(null);
+
+  useEffect(() => {
+    setFencingToken(liveSessionToken);
+  }, [liveSessionToken]);
 
   useEffect(() => {
     if (floor?.auctionMode !== 'DUTCH_CLOCK' || !floor.dutchStartedAtIso) return;
@@ -277,13 +299,13 @@ export const PitWorkspace: React.FC<{
         token,
         idempotencyKey: `pit-${currentLot.lot_id}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
         body: {
-          sessionId: 'SES-MUN-MORNING-01',
+          sessionId: activeSessionId,
           auctionMode,
           auctioneerLicenceId: selectedLicenceId,
           buyerId: selectedBuyerId,
           boxesRequested: Math.max(1, Number(boxesRequested) || 1),
           pricePerKgPaise: pricePerKgPaise.toString(),
-          fencingToken: Number(fencingToken) || 10,
+          fencingToken: Number(fencingToken) || Number(liveSessionToken) || 1,
           governmentPermissionRef:
             auctionMode === 'HMS_DIRECT_TAKEOVER' ? govPermissionRef : undefined,
         },
@@ -711,7 +733,7 @@ export const PitWorkspace: React.FC<{
 
           {/* Secondary / Advanced Pit Options Collapsed by Default */}
           <details
-            open={auctionMode === 'HMS_DIRECT_TAKEOVER' || fencingToken !== '10'}
+            open={auctionMode === 'HMS_DIRECT_TAKEOVER' || fencingToken !== liveSessionToken}
             className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] p-4"
           >
             <summary className="cursor-pointer min-h-[44px] flex items-center justify-between gap-2 text-sm font-semibold text-[var(--text-primary)]">
@@ -755,10 +777,19 @@ export const PitWorkspace: React.FC<{
                 />
               )}
 
-              <div className="p-3.5 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-2 text-xs">
-                <div className="font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-[var(--brand)]" />
-                  <span>Pre-flight auction checks</span>
+              <div
+                data-testid="pit-session-lease-panel"
+                className="p-3.5 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-2.5 text-xs"
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-[var(--text-secondary)] flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-[var(--brand)]" />
+                    <span>Pre-flight checks &amp; Pit Leader Lease</span>
+                  </div>
+                  <Badge
+                    tone={activeSession?.status === 'CLOSED' ? 'warn' : 'ok'}
+                    label={activeSession?.status ?? 'OPEN'}
+                  />
                 </div>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-1.5 text-[var(--text-secondary)]">
                   <div className="flex items-center gap-1.5">
@@ -782,20 +813,129 @@ export const PitWorkspace: React.FC<{
                   <div className="flex items-center gap-1.5">
                     <Timer className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
                     <span>
-                      Leader lease token: <strong>#{fencingToken}</strong>
+                      Leader: <strong className="font-mono-code">{activeSession?.leader_device_id ?? 'PIT-TAB-01'}</strong> · Token <strong>#{fencingToken}</strong>
                     </span>
                   </div>
                   <div>
                     <button
                       type="button"
-                      onClick={() => setFencingToken((prev) => (prev === '10' ? '4' : '10'))}
+                      data-testid="pit-toggle-stale-token-btn"
+                      onClick={() => {
+                        const staleVal = String(Math.max(1, Number(liveSessionToken) - 1));
+                        setFencingToken((prev) =>
+                          prev === liveSessionToken ? staleVal : liveSessionToken
+                        );
+                      }}
                       className="underline font-semibold text-[var(--brand)] cursor-pointer"
                     >
-                      {fencingToken === '10'
-                        ? 'Test stale tablet token (#4)'
-                        : 'Restore valid leader token (#10)'}
+                      {fencingToken === liveSessionToken
+                        ? `Test stale tablet token (#${Math.max(1, Number(liveSessionToken) - 1)})`
+                        : `Restore live leader token (#${liveSessionToken})`}
                     </button>
                   </div>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-2 border-t border-[var(--border-hair)]">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    disabled={leaseBusy || activeSession?.status === 'CLOSED'}
+                    data-testid="pit-renew-lease-btn"
+                    onClick={() => {
+                      setLeaseBusy(true);
+                      void electSessionLease(activeSessionId, {
+                        deviceId: activeSession?.leader_device_id ?? 'PIT-TAB-01',
+                        leaseTtlSec: 120,
+                        forceTakeover: false,
+                      })
+                        .then(async (res) => {
+                          setFencingToken(String(res.fencingToken));
+                          await onRefresh();
+                          setFeedback({
+                            tone: 'ok',
+                            title: `Session lease ${res.action.toLowerCase()}`,
+                            msg: `${res.leaderDeviceId} holds fencing token #${res.fencingToken} until ${new Date(res.leaseExpiresAt).toLocaleTimeString('en-IN')}.`,
+                          });
+                        })
+                        .catch((err: unknown) => {
+                          setFeedback({
+                            tone: 'danger',
+                            title: 'Lease renewal rejected',
+                            msg: err instanceof Error ? err.message : 'Unable to renew session lease.',
+                          });
+                        })
+                        .finally(() => setLeaseBusy(false));
+                    }}
+                  >
+                    Renew Lease
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={leaseBusy || activeSession?.status === 'CLOSED'}
+                    data-testid="pit-takeover-lease-btn"
+                    onClick={() => {
+                      setLeaseBusy(true);
+                      const failoverDevice = `PIT-FAILOVER-${Math.floor(10 + Math.random() * 89)}`;
+                      void electSessionLease(activeSessionId, {
+                        deviceId: failoverDevice,
+                        leaseTtlSec: 120,
+                        forceTakeover: true,
+                      })
+                        .then(async (res) => {
+                          setFencingToken(String(res.fencingToken));
+                          await onRefresh();
+                          setFeedback({
+                            tone: 'info',
+                            title: `Failover takeover complete (#${res.fencingToken})`,
+                            msg: `${res.leaderDeviceId} rotated fencing token to #${res.fencingToken}. Previous tablet is now fenced out.`,
+                          });
+                        })
+                        .catch((err: unknown) => {
+                          setFeedback({
+                            tone: 'danger',
+                            title: 'Takeover failed',
+                            msg: err instanceof Error ? err.message : 'Unable to rotate session leader.',
+                          });
+                        })
+                        .finally(() => setLeaseBusy(false));
+                    }}
+                  >
+                    Failover Takeover (+1 Token)
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    disabled={leaseBusy || activeSession?.status === 'CLOSED'}
+                    data-testid="pit-close-session-btn"
+                    onClick={() => {
+                      setLeaseBusy(true);
+                      void closeAuctionSession(activeSessionId, {
+                        reason: 'Pit clearing completed by operator',
+                        releaseOpenFloorHolds: true,
+                      })
+                        .then(async (res) => {
+                          await onRefresh();
+                          setFeedback({
+                            tone: 'ok',
+                            title: `Session ${res.sessionId} closed`,
+                            msg: `${res.summary.allocationCount} allocations cleared (${formatInrFromPaise(res.summary.grossHammerPaise)} gross). Released ${res.releasedHolds.releasedBids} open floor bid holds.`,
+                          });
+                        })
+                        .catch((err: unknown) => {
+                          setFeedback({
+                            tone: 'danger',
+                            title: 'Session close failed',
+                            msg: err instanceof Error ? err.message : 'Unable to close session.',
+                          });
+                        })
+                        .finally(() => setLeaseBusy(false));
+                    }}
+                  >
+                    Close Session &amp; Release Holds
+                  </Button>
                 </div>
               </div>
             </div>
@@ -960,27 +1100,58 @@ export const PitWorkspace: React.FC<{
                           </span>
                           <span className="text-[var(--text-secondary)] tabular-nums">
                             {' '}· {formatInrFromPaise(bid.pricePerKgPaise)}/kg · {bid.boxesRequested} box
+                            {bid.holdPaise ? ` · Hold ${formatInrFromPaise(bid.holdPaise)}` : ''}
                           </span>
                         </div>
-                        <Button
-                          size="sm"
-                          variant="primary"
-                          data-testid={`accept-floor-bid-${bid.bidId}`}
-                          onClick={() => {
-                            setSelectedBuyerId(bid.buyerId);
-                            setBoxesRequested(String(clampBoxCount(bid.boxesRequested, maxBoxes)));
-                            setBidPriceRupeesPerKg(
-                              String(Math.round(Number(BigInt(bid.pricePerKgPaise)) / 100))
-                            );
-                            setFeedback({
-                              tone: 'info',
-                              title: `Loaded bid from #${bid.paddleNo}`,
-                              msg: `${formatInrFromPaise(bid.pricePerKgPaise)}/kg for ${bid.boxesRequested} boxes ready — tap Hammer to confirm.`,
-                            });
-                          }}
-                        >
-                          Accept Bid
-                        </Button>
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            disabled={cancellingBidId === bid.bidId}
+                            data-testid={`cancel-floor-bid-${bid.bidId}`}
+                            onClick={() => {
+                              setCancellingBidId(bid.bidId);
+                              void cancelLiveBid(bid.bidId)
+                                .then(async (res) => {
+                                  await onRefresh();
+                                  setFeedback({
+                                    tone: 'info',
+                                    title: `Released hold for #${bid.paddleNo}`,
+                                    msg: `Cancelled bid and released ${formatInrFromPaise(res.releasedHoldPaise)} buyer credit hold.`,
+                                  });
+                                })
+                                .catch((err: unknown) => {
+                                  setFeedback({
+                                    tone: 'danger',
+                                    title: 'Could not cancel bid',
+                                    msg: err instanceof Error ? err.message : 'Bid cancellation failed.',
+                                  });
+                                })
+                                .finally(() => setCancellingBidId(null));
+                            }}
+                          >
+                            Cancel
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="primary"
+                            data-testid={`accept-floor-bid-${bid.bidId}`}
+                            onClick={() => {
+                              setSelectedBuyerId(bid.buyerId);
+                              setBoxesRequested(String(clampBoxCount(bid.boxesRequested, maxBoxes)));
+                              setBidPriceRupeesPerKg(
+                                String(Math.round(Number(BigInt(bid.pricePerKgPaise)) / 100))
+                              );
+                              setFeedback({
+                                tone: 'info',
+                                title: `Loaded bid from #${bid.paddleNo}`,
+                                msg: `${formatInrFromPaise(bid.pricePerKgPaise)}/kg for ${bid.boxesRequested} boxes ready — tap Hammer to confirm.`,
+                              });
+                            }}
+                          >
+                            Accept Bid
+                          </Button>
+                        </div>
                       </div>
                     ))}
                   </div>

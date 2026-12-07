@@ -304,6 +304,18 @@ export function filterAuditLogs(
   });
 }
 
+export interface AuctionSessionRow {
+  session_id: string;
+  tenant_id: string;
+  session_code: string;
+  auction_mode: AuctionMode;
+  active_lot_id: string | null;
+  leader_device_id: string;
+  fencing_token: number;
+  lease_expires_at: string;
+  status: string;
+}
+
 export interface BootstrapData {
   tenant: TenantRow | null;
   allTenants: ReadonlyArray<TenantRow>;
@@ -315,6 +327,7 @@ export interface BootstrapData {
   buyers: ReadonlyArray<BuyerRow>;
   species: ReadonlyArray<SpeciesRow>;
   lots: ReadonlyArray<LotRow>;
+  sessions?: ReadonlyArray<AuctionSessionRow>;
   allocations: ReadonlyArray<AllocationRow>;
   accounts: ReadonlyArray<AccountRow>;
   journals: ReadonlyArray<JournalRow>;
@@ -382,7 +395,7 @@ export function getInMemoryAccessToken(): string | null {
 export async function apiRequest<T>(
   path: string,
   options: {
-    method?: 'GET' | 'POST';
+    method?: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
     token?: string | null;
     body?: unknown;
     idempotencyKey?: string;

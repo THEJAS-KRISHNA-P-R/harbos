@@ -76,6 +76,7 @@ export const masterdataRoutes = [
     handler: async (ctx) => {
       const body = await createOrUpdateFisherman(ctx.db, ctx.auth!, ctx.body);
       publishHarbourRealtimeEvent({
+        db: ctx.rawDb,
         tenantId: ctx.auth!.tenantId,
         type: 'MASTERDATA_UPDATED',
         targetId: body.fishermanId,
@@ -97,6 +98,7 @@ export const masterdataRoutes = [
     handler: async (ctx) => {
       const body = await createOrUpdateVessel(ctx.db, ctx.auth!, ctx.body);
       publishHarbourRealtimeEvent({
+        db: ctx.rawDb,
         tenantId: ctx.auth!.tenantId,
         type: 'MASTERDATA_UPDATED',
         targetId: body.vesselId,
@@ -119,6 +121,7 @@ export const masterdataRoutes = [
     handler: async (ctx) => {
       const body = await createOrUpdateBuyer(ctx.db, ctx.auth!, ctx.body);
       publishHarbourRealtimeEvent({
+        db: ctx.rawDb,
         tenantId: ctx.auth!.tenantId,
         type: 'MASTERDATA_UPDATED',
         targetId: body.buyerId,
@@ -156,6 +159,7 @@ export const masterdataRoutes = [
     handler: async (ctx) => {
       const body = await createOrUpdateSpecies(ctx.db, ctx.auth!, ctx.body);
       publishHarbourRealtimeEvent({
+        db: ctx.rawDb,
         tenantId: ctx.auth!.tenantId,
         type: 'MASTERDATA_UPDATED',
         targetId: body.speciesId,
@@ -231,6 +235,7 @@ export const masterdataRoutes = [
     handler: async (ctx) => {
       const result = await updateSection19FloorSchedule(ctx.db, ctx.auth!, ctx.body);
       publishHarbourRealtimeEvent({
+        db: ctx.rawDb,
         tenantId: ctx.auth!.tenantId,
         type: 'MASTERDATA_UPDATED',
         targetId: ctx.body.speciesId,
