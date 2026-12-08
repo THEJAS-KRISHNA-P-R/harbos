@@ -203,10 +203,10 @@ export const FisherWorkspace: React.FC<{
   }
 
   return (
-    <div className="flex flex-col gap-3.5 sm:gap-5">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] tracking-tight truncate">
+          <h1 className="text-base sm:text-[18px] font-bold text-[var(--text-primary)] tracking-[-0.015em] truncate">
             {t('workspaces.fisherTitle')}
           </h1>
           <p className="text-xs text-[var(--text-muted)] truncate">
@@ -299,34 +299,34 @@ export const FisherWorkspace: React.FC<{
       {/* Hero: the one number a fisher cares about */}
       <section
         aria-label={t('workspaces.fisherHeroLabel')}
-        className="harbour-hero-gradient rounded-[var(--radius-hero)] text-[var(--brand-fg)] p-5 sm:p-6 shadow-[var(--shadow-card)] flex flex-col gap-5"
+        className="harbour-hero-gradient rounded-[var(--radius-hero)] text-[var(--brand-fg)] p-4 sm:p-5 flex flex-col gap-4"
       >
-        <div className="flex flex-col gap-1.5">
-          <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--hero-ink-soft)]">
+        <div className="flex flex-col gap-1">
+          <div className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.02em] text-[var(--hero-ink-soft)]">
             <span className="w-2 h-2 rounded-full bg-[var(--status-ok-live)] shrink-0" aria-hidden="true" />
             <span>{t('workspaces.fisherHeroLabel')}</span>
           </div>
           <p
             data-testid="fisher-hero-amount"
-            className="text-[38px] sm:text-[48px] leading-none font-extrabold tracking-[-0.025em] tabular-nums text-[var(--brand-fg)]"
+            className="text-2xl sm:text-[28px] leading-tight font-bold tracking-[-0.025em] tabular-nums text-[var(--brand-fg)]"
           >
             {formatInrFromPaise(payableAccount?.balance_paise ?? totalNetPaise)}
           </p>
-          <p className="text-sm text-[var(--hero-ink-sub)]">
+          <p className="text-xs text-[var(--hero-ink-sub)]">
             {t('workspaces.fisherHeroSub')}
           </p>
         </div>
 
         <dl className="grid grid-cols-1 sm:grid-cols-2 rounded-[var(--radius-panel)] bg-[var(--brand-fg)]/[0.06] border border-[var(--brand-fg)]/12 divide-y sm:divide-y-0 sm:divide-x divide-[var(--brand-fg)]/12">
-          <div className="px-4 py-3.5">
-            <dt className="text-xs font-medium text-[var(--hero-ink-soft)]">{t('workspaces.fisherGross')}</dt>
-            <dd className="mt-1 text-lg font-bold tabular-nums text-[var(--brand-fg)]">
+          <div className="px-3.5 py-2.5">
+            <dt className="text-[11px] font-medium text-[var(--hero-ink-soft)]">{t('workspaces.fisherGross')}</dt>
+            <dd className="mt-0.5 text-[15px] font-bold tabular-nums text-[var(--brand-fg)]">
               {formatInrFromPaise(totalHammerPaise)}
             </dd>
           </div>
-          <div className="px-4 py-3.5">
-            <dt className="text-xs font-medium text-[var(--hero-ink-soft)]">{t('workspaces.splitBonus')}</dt>
-            <dd className="mt-1 text-lg font-bold tabular-nums text-[var(--hero-accent)]">
+          <div className="px-3.5 py-2.5">
+            <dt className="text-[11px] font-medium text-[var(--hero-ink-soft)]">{t('workspaces.splitBonus')}</dt>
+            <dd className="mt-0.5 text-[15px] font-bold tabular-nums text-[var(--hero-accent)]">
               {formatInrFromPaise(bonusEscrowAccount?.balance_paise ?? totalBonusPaise)}
             </dd>
           </div>

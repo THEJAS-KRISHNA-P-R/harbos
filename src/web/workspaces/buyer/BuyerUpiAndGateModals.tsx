@@ -91,7 +91,7 @@ export const BuyerUpiPayCard: React.FC<{
               </div>
               <div
                 data-testid="buyer-upi-amount"
-                className="text-2xl font-bold tabular-nums text-[var(--text-primary)]"
+                className="text-lg font-bold tabular-nums text-[var(--text-primary)]"
               >
                 {formatInrFromPaise(payablesPaise)}
               </div>
@@ -114,7 +114,7 @@ export const BuyerUpiPayCard: React.FC<{
             <a
               href={upiUri}
               data-testid="buyer-upi-deeplink"
-              className="h-9 px-4 rounded-[var(--radius-control)] bg-[var(--brand)] text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors"
+              className="h-8 px-3.5 rounded-[var(--radius-control)] bg-[var(--brand)] text-[var(--brand-fg)] border border-[var(--brand-hover)] shadow-[var(--shadow-btn-primary)] hover:bg-[var(--brand-hover)] inline-flex items-center gap-1.5 text-xs font-semibold transition-all active:translate-y-[0.5px]"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               Pay via UPI App

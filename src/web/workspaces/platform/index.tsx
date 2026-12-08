@@ -600,12 +600,12 @@ export const PlatformWorkspace: React.FC<{
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       {/* Executive Control Plane Header + Structured Tabs */}
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-2xl font-bold text-[var(--text-primary)] tracking-[-0.02em] truncate">
+            <h1 className="text-base sm:text-[18px] font-bold text-[var(--text-primary)] tracking-[-0.015em] truncate">
               {t('platform.title')}
             </h1>
             <p className="text-xs text-[var(--text-muted)] mt-0.5 truncate">

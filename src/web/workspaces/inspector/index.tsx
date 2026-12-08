@@ -347,10 +347,10 @@ export const InspectorWorkspace: React.FC<{
   }
 
   return (
-    <div className="flex flex-col gap-4 sm:gap-5">
+    <div className="flex flex-col gap-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] tracking-tight truncate">
+          <h1 className="text-base sm:text-[18px] font-bold text-[var(--text-primary)] tracking-[-0.015em] truncate">
             {t('workspaces.inspectorTitle')}
           </h1>
           <p className="text-xs text-[var(--text-muted)] truncate">
@@ -361,7 +361,7 @@ export const InspectorWorkspace: React.FC<{
           variant="secondary"
           size="sm"
           loading={loadingAiAssist}
-          icon={<Sparkles className="w-4 h-4" />}
+          icon={<Sparkles className="w-3.5 h-3.5" />}
           onClick={handleRequestAiAssist}
         >
           {t('inspector.optionalAiAssist')}
@@ -498,19 +498,29 @@ export const InspectorWorkspace: React.FC<{
                     role="radio"
                     aria-checked={active}
                     onClick={() => handleSelectLot(lot)}
-                    className={`min-h-[68px] p-3 rounded-[var(--radius-panel)] border text-left transition-all cursor-pointer flex items-center justify-between gap-2.5 ${
+                    className={`min-h-[58px] p-2.5 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex items-center justify-between gap-2 active:translate-y-[0.5px] ${
                       active
-                        ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-2 ring-[var(--brand)]'
-                        : 'bg-[var(--bg-surface)] border-[var(--control-border)] hover:border-[var(--brand)]/50 hover:bg-[var(--bg-tint)]'
+                        ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-2 ring-[var(--brand)]/20'
+                        : 'bg-[var(--btn-surface)] border-[var(--control-border)] shadow-[var(--shadow-btn)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55'
                     }`}
                   >
-                    <div className="flex items-center gap-2.5 min-w-0">
-                      <SpeciesGlyph code={`${sp?.code ?? ''} ${sp?.name_en ?? ''}`} size={22} />
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span
+                        aria-hidden="true"
+                        className={`w-3.5 h-3.5 rounded-full border shrink-0 flex items-center justify-center ${
+                          active
+                            ? 'border-[var(--brand)] bg-[var(--brand)]'
+                            : 'border-[var(--control-border)] bg-white'
+                        }`}
+                      >
+                        {active && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                      </span>
+                      <SpeciesGlyph code={`${sp?.code ?? ''} ${sp?.name_en ?? ''}`} size={18} />
                       <div className="min-w-0">
-                        <div className="text-sm font-bold text-[var(--text-primary)] truncate">
+                        <div className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
                           {lot.lot_code}
                         </div>
-                        <div className="text-xs text-[var(--text-secondary)] truncate">
+                        <div className="text-[11px] text-[var(--text-muted)] truncate">
                           {sp?.name_en ?? lot.species_id} · {formatKgFromGrams(lot.net_grams)}
                         </div>
                       </div>
@@ -536,7 +546,7 @@ export const InspectorWorkspace: React.FC<{
 
           {/* 2. Big 4-Choice Grade Selector */}
           <div>
-            <div className="text-xs font-semibold text-[var(--text-secondary)] mb-2.5">
+            <div className="text-xs font-semibold text-[var(--text-secondary)] mb-2">
               {t('workspaces.inspectorGradeChoice')}
             </div>
             <div
@@ -554,24 +564,30 @@ export const InspectorWorkspace: React.FC<{
                     role="radio"
                     aria-checked={selected}
                     onClick={() => setGrade(choice.value)}
-                    className={`min-h-[72px] p-3.5 rounded-[var(--radius-panel)] border text-left transition-all cursor-pointer flex flex-col justify-between gap-1 ${
+                    className={`min-h-[62px] p-3 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex flex-col justify-between gap-1 active:translate-y-[0.5px] ${
                       selected
                         ? choice.danger
-                          ? 'bg-[var(--danger-bg)] border-[var(--danger)] ring-2 ring-[var(--danger)] text-[var(--danger-fg)]'
-                          : 'bg-[var(--brand-soft)] border-[var(--brand)] ring-2 ring-[var(--brand)] text-[var(--brand-soft-fg)]'
-                        : 'bg-[var(--bg-surface)] border-[var(--control-border)] hover:border-[var(--brand)]/50 hover:bg-[var(--bg-tint)] text-[var(--text-primary)]'
+                          ? 'bg-[var(--danger-bg)] border-[var(--danger)] ring-2 ring-[var(--danger)]/25 text-[var(--danger-fg)]'
+                          : 'bg-[var(--brand-soft)] border-[var(--brand)] ring-2 ring-[var(--brand)]/20 text-[var(--brand-soft-fg)]'
+                        : 'bg-[var(--btn-surface)] border-[var(--control-border)] shadow-[var(--shadow-btn)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55 text-[var(--text-primary)]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1.5">
-                      <span className="text-sm font-bold">{t(choice.titleKey)}</span>
-                      {selected &&
-                        (choice.danger ? (
-                          <OctagonAlert className="w-4 h-4 shrink-0" />
+                      <span className="text-[13px] font-semibold">{t(choice.titleKey)}</span>
+                      {selected ? (
+                        choice.danger ? (
+                          <OctagonAlert className="w-3.5 h-3.5 shrink-0" />
                         ) : (
-                          <CheckCircle2 className="w-4 h-4 shrink-0" />
-                        ))}
+                          <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        )
+                      ) : (
+                        <span
+                          aria-hidden="true"
+                          className="w-3.5 h-3.5 rounded-full border border-[var(--control-border)] bg-white shrink-0"
+                        />
+                      )}
                     </div>
-                    <span className="text-xs opacity-85">{t(choice.detailKey)}</span>
+                    <span className="text-[11.5px] opacity-80">{t(choice.detailKey)}</span>
                   </button>
                 );
               })}
@@ -596,14 +612,14 @@ export const InspectorWorkspace: React.FC<{
                   {isTempWarm ? t('inspector.tempWarm') : t('inspector.coldChainOk')}
                 </span>
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center gap-1.5">
                 <button
                   type="button"
                   aria-label="Decrease temperature by 0.5 degrees"
                   onClick={() => setCoreTempC((prev) => stepTemperatureC(prev, -0.5))}
-                  className="w-11 h-11 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors shrink-0"
+                  className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--btn-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55 shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all shrink-0"
                 >
-                  <Minus className="w-4 h-4" />
+                  <Minus className="w-3.5 h-3.5" />
                 </button>
                 <input
                   id="inspector-core-temp"
@@ -611,15 +627,15 @@ export const InspectorWorkspace: React.FC<{
                   step="0.1"
                   value={coreTempC}
                   onChange={(e) => setCoreTempC(e.target.value)}
-                  className="flex-1 min-w-0 h-11 text-center font-mono-code text-base font-extrabold tabular-nums rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+                  className="flex-1 min-w-0 h-9 text-center font-mono-code text-sm font-bold tabular-nums rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
                 />
                 <button
                   type="button"
                   aria-label="Increase temperature by 0.5 degrees"
                   onClick={() => setCoreTempC((prev) => stepTemperatureC(prev, 0.5))}
-                  className="w-11 h-11 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors shrink-0"
+                  className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--btn-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55 shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all shrink-0"
                 >
-                  <Plus className="w-4 h-4" />
+                  <Plus className="w-3.5 h-3.5" />
                 </button>
               </div>
             </div>

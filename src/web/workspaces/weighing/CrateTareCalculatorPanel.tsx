@@ -59,10 +59,10 @@ export const CrateTareCalculatorPanel: React.FC<CrateTareCalculatorPanelProps> =
               type="button"
               data-testid={`tare-preset-${preset.id}`}
               onClick={() => handleSelectPreset(preset)}
-              className={`h-8 px-2.5 rounded-[var(--radius-chip)] text-[11px] font-bold border transition-colors cursor-pointer ${
+              className={`h-8 px-2.5 rounded-[var(--radius-control)] text-[11.5px] font-semibold border transition-all active:translate-y-[0.5px] cursor-pointer ${
                 presetId === preset.id
-                  ? 'bg-[var(--brand)] text-[var(--brand-fg)] border-[var(--brand)]'
-                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-hair)] hover:border-[var(--brand)] hover:text-[var(--text-primary)]'
+                  ? 'bg-[var(--brand)] text-[var(--brand-fg)] border-[var(--brand-hover)] shadow-[var(--shadow-btn-primary)]'
+                  : 'bg-[var(--btn-surface)] text-[var(--text-primary)] border-[var(--control-border)] shadow-[var(--shadow-btn)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/60'
               }`}
             >
               {preset.label}
@@ -100,10 +100,10 @@ export const CrateTareCalculatorPanel: React.FC<CrateTareCalculatorPanelProps> =
                 key={pct}
                 type="button"
                 onClick={() => setIcePct(pct)}
-                className={`flex-1 h-10 rounded-[var(--radius-control)] text-xs font-bold tabular-nums border transition-colors cursor-pointer ${
+                className={`flex-1 h-9 rounded-[var(--radius-control)] text-xs font-semibold tabular-nums border transition-all active:translate-y-[0.5px] cursor-pointer ${
                   icePct === pct
-                    ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border-[var(--brand)]'
-                    : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-hair)] hover:border-[var(--border-strong)]'
+                    ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border-[var(--brand)] ring-2 ring-[var(--brand)]/15'
+                    : 'bg-[var(--btn-surface)] text-[var(--text-primary)] border-[var(--control-border)] shadow-[var(--shadow-btn)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/60'
                 }`}
               >
                 {pct}%

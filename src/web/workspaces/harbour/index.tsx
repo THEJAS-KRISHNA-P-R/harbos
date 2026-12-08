@@ -882,15 +882,15 @@ export const HarbourWorkspace: React.FC<{
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-4">
       {/* Executive Page Header + Underline Workspace Tabs */}
-      <div className="flex flex-col gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
+      <div className="flex flex-col gap-2.5">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-2xl font-bold text-[var(--text-primary)] tracking-[-0.02em] truncate">
+            <h1 className="text-base sm:text-[18px] font-bold text-[var(--text-primary)] tracking-[-0.015em] truncate">
               {data.tenant?.name_en ?? 'Harbour Operations'}
             </h1>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">
+            <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-snug">
               {humanizeCode(data.tenant?.centre_type ?? 'KERALA_HARBOUR')} · Policy{' '}
               <span className="font-mono-code text-[var(--text-secondary)]">
                 {data.tenant?.active_policy_id}
@@ -1020,15 +1020,15 @@ export const HarbourWorkspace: React.FC<{
         />
       )}
 
-      {/* Maritime Navy Elevated Command Hero Band */}
+      {/* Maritime Navy Command Hero Band */}
       <section
         aria-label="Harbour Clearing Command Summary"
         data-testid="harbour-command-hero"
-        className="harbour-hero-gradient rounded-[var(--radius-hero)] text-white p-5 sm:p-7 flex flex-col gap-5"
+        className="harbour-hero-gradient rounded-[var(--radius-hero)] text-white p-4 sm:p-5 flex flex-col gap-4"
       >
-        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-4">
+        <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3.5">
           <div className="min-w-0">
-            <div className="text-[11px] font-bold uppercase tracking-[0.1em] text-[var(--hero-ink-soft)] flex flex-wrap items-center gap-2">
+            <div className="text-[11px] font-semibold tracking-[0.02em] text-[var(--hero-ink-soft)] flex flex-wrap items-center gap-2">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2 h-2 rounded-full bg-[var(--status-ok-live)] shrink-0" aria-hidden="true" />
                 Act 16 Double-Entry Clearing House
@@ -1038,14 +1038,14 @@ export const HarbourWorkspace: React.FC<{
                 {data.ledgerVerification.verified ? 'SHA-256 Chain Verified' : 'Integrity Alert'}
               </span>
             </div>
-            <div className="mt-2 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+            <div className="mt-1.5 flex flex-wrap items-baseline gap-x-3.5 gap-y-1">
               <span
                 data-testid="hero-gtv-value"
-                className="text-3xl sm:text-[42px] leading-none font-extrabold tracking-[-0.035em] tabular-nums text-white"
+                className="text-2xl sm:text-[28px] leading-tight font-bold tracking-[-0.025em] tabular-nums text-white"
               >
                 {formatInrFromPaise(totalGtvPaise)}
               </span>
-              <span className="text-xs sm:text-sm font-semibold text-[var(--hero-ink-sub)]">
+              <span className="text-xs font-medium text-[var(--hero-ink-sub)]">
                 {data.allocations.length} {t('harbour.allocationsSettled')} ·{' '}
                 {formatKgFromGrams(
                   data.allocations.reduce((acc, a) => acc + BigInt(a.grams_allocated), 0n)
@@ -1055,7 +1055,7 @@ export const HarbourWorkspace: React.FC<{
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-2 shrink-0">
             <button
               type="button"
               data-testid="open-harbour-rush-btn"
@@ -1063,9 +1063,9 @@ export const HarbourWorkspace: React.FC<{
                 setShowcaseTab('rush');
                 setShowcaseOpen(true);
               }}
-              className="h-11 px-5 rounded-[var(--radius-control)] bg-white hover:bg-[var(--tint-hover)] text-[var(--brand)] font-extrabold text-xs sm:text-sm inline-flex items-center gap-2 cursor-pointer transition-all active:scale-[0.985] shadow-[var(--shadow-sm)]"
+              className="h-9 px-3.5 rounded-[var(--radius-control)] bg-white hover:bg-[var(--tint-hover)] text-[var(--brand)] font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-all active:translate-y-[0.5px] shadow-[var(--shadow-btn)]"
             >
-              <Zap className="w-4 h-4 shrink-0 text-[var(--brand)]" />
+              <Zap className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" />
               Run 5:00 AM Auction Rush
             </button>
             <button
@@ -1075,7 +1075,7 @@ export const HarbourWorkspace: React.FC<{
                 setShowcaseTab('proofs');
                 setShowcaseOpen(true);
               }}
-              className="h-11 px-4 rounded-[var(--radius-control)] bg-white/10 hover:bg-white/18 text-white border border-white/25 font-bold text-xs sm:text-sm inline-flex items-center gap-2 cursor-pointer transition-colors"
+              className="h-9 px-3.5 rounded-[var(--radius-control)] bg-white/12 hover:bg-white/20 text-white border border-white/25 font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer transition-all active:translate-y-[0.5px]"
             >
               <Terminal className="w-3.5 h-3.5 text-[var(--hero-ink-soft)] shrink-0" />
               Prove Engineering
@@ -1085,11 +1085,11 @@ export const HarbourWorkspace: React.FC<{
 
         {/* Frosted Secondary Clearing Metrics Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-white/15 rounded-[var(--radius-panel)] bg-white/8 backdrop-blur-sm border border-white/15">
-          <div className="px-4 py-3.5 flex flex-col gap-0.5">
-            <span className="text-[11px] font-semibold text-[var(--hero-ink-soft)]">
+          <div className="px-3.5 py-2.5 flex flex-col gap-0.5">
+            <span className="text-[11px] font-medium text-[var(--hero-ink-soft)]">
               {t('harbour.fisherBonus')}
             </span>
-            <span className="text-xl font-extrabold tabular-nums text-white tracking-[-0.02em]">
+            <span className="text-[15px] font-bold tabular-nums text-white tracking-[-0.015em]">
               {formatInrFromPaise(totalBonusEscrowPaise)}
             </span>
             <span className="text-[11px] text-[var(--hero-ink-sub)]">
@@ -1097,35 +1097,35 @@ export const HarbourWorkspace: React.FC<{
             </span>
           </div>
 
-          <div className="px-4 py-3.5 flex flex-col gap-0.5">
-            <span className="text-[11px] font-semibold text-[var(--hero-ink-soft)]">
+          <div className="px-3.5 py-2.5 flex flex-col gap-0.5">
+            <span className="text-[11px] font-medium text-[var(--hero-ink-soft)]">
               Nodal Bank UTR Clearing
             </span>
             <div className="flex items-baseline gap-2">
-              <span className="text-xl font-extrabold tabular-nums text-white tracking-[-0.02em]">
+              <span className="text-[15px] font-bold tabular-nums text-white tracking-[-0.015em]">
                 {executiveSummary.reconciliationRatePct}%
               </span>
-              <span className="text-xs font-semibold text-[var(--hero-ink-sub)]">
+              <span className="text-[11px] font-medium text-[var(--hero-ink-sub)]">
                 {executiveSummary.reconciledBatchesCount} of {data.payoutBatches.length} batches
               </span>
             </div>
-            <span className="text-[11px] font-semibold text-[var(--hero-amber)]">
+            <span className="text-[11px] font-medium text-[var(--hero-amber)]">
               {executiveSummary.pendingBatchesCount > 0
                 ? `${executiveSummary.pendingBatchesCount} batch awaiting bank UTR`
                 : 'All generated batches reconciled'}
             </span>
           </div>
 
-          <div className="px-4 py-3.5 flex flex-col gap-0.5">
-            <span className="text-[11px] font-semibold text-[var(--hero-ink-soft)]">
+          <div className="px-3.5 py-2.5 flex flex-col gap-0.5">
+            <span className="text-[11px] font-medium text-[var(--hero-ink-soft)]">
               Cryptographic Hash Chain
             </span>
             <div className="flex items-baseline gap-2">
-              <span className="text-xl font-extrabold tabular-nums text-white tracking-[-0.02em]">
+              <span className="text-[15px] font-bold tabular-nums text-white tracking-[-0.015em]">
                 {data.ledgerVerification.entryCount}
               </span>
-              <span className="text-[11px] font-bold px-2 py-0.5 rounded-[var(--radius-chip)] bg-white/15 text-white">
-                ROWS · {data.ledgerVerification.verified ? 'VERIFIED' : 'ALERT'}
+              <span className="text-[10.5px] font-semibold px-1.5 py-0.5 rounded-[var(--radius-chip)] bg-white/15 text-white">
+                {data.ledgerVerification.verified ? 'Verified' : 'Alert'}
               </span>
             </div>
             <span className="text-[11px] font-mono-code text-[var(--hero-ink-soft)] truncate">
@@ -1136,38 +1136,38 @@ export const HarbourWorkspace: React.FC<{
       </section>
 
       {activeTab === 'today' && (
-        <div className="flex flex-col gap-5">
+        <div className="flex flex-col gap-4">
           <HarbourClearingCharts
             data={data}
             reconciliationRatePct={executiveSummary.reconciliationRatePct}
             reconciledBatchesCount={executiveSummary.reconciledBatchesCount}
           />
 
-          {/* Operational Clearing Pipeline Strip (Swiggy Elevated Order-Tracker Band) */}
+          {/* Operational Clearing Pipeline Strip */}
           <section
             aria-label="Daily Harbour Clearing Pipeline"
             data-testid="harbour-clearing-pipeline"
-            className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] overflow-hidden"
+            className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] overflow-hidden"
           >
-            <div className="px-4 py-3 sm:px-5 border-b border-[var(--border-hair)] flex flex-wrap items-center justify-between gap-2">
+            <div className="px-4 py-2.5 border-b border-[var(--border-hair)] flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-2 min-w-0">
-                <span className="text-xs font-extrabold uppercase tracking-[0.06em] text-[var(--text-primary)]">
+                <span className="text-[13px] font-semibold text-[var(--text-primary)] tracking-[-0.01em]">
                   End-to-End Clearing Pipeline
                 </span>
                 <span className="text-xs text-[var(--text-muted)] hidden sm:inline">
                   · Quay weighing through nodal bank UTR reconciliation
                 </span>
               </div>
-              <span className="px-2.5 py-1 rounded-[var(--radius-chip)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] text-xs font-bold tabular-nums">
+              <span className="px-2 py-0.5 rounded-[var(--radius-chip)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] text-[11px] font-semibold tabular-nums">
                 {formatKgFromGrams(executiveSummary.totalGramsLanded)} landed
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-hair)]">
               {executiveSummary.pipeline.map((stage, idx) => (
-                <div key={stage.id} className="p-4 flex flex-col gap-1.5 min-w-0 hover:bg-[var(--bg-tint)]/60 transition-colors">
+                <div key={stage.id} className="p-3.5 flex flex-col gap-1 min-w-0">
                   <div className="flex items-center justify-between gap-1.5">
-                    <span className="inline-flex items-center gap-1.5 text-[11px] font-bold text-[var(--text-secondary)] truncate">
-                      <span className="w-5 h-5 rounded-[6px] bg-[var(--brand-soft)] text-[var(--brand)] text-[10px] font-extrabold inline-flex items-center justify-center shrink-0">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--text-secondary)] truncate">
+                      <span className="w-4 h-4 rounded-[5px] bg-[var(--brand-soft)] text-[var(--brand)] text-[10px] font-bold inline-flex items-center justify-center shrink-0">
                         {idx + 1}
                       </span>
                       <span className="truncate">{stage.label}</span>
@@ -1183,11 +1183,11 @@ export const HarbourWorkspace: React.FC<{
                       aria-hidden="true"
                     />
                   </div>
-                  <div className="flex items-baseline gap-2 min-w-0">
-                    <span className="text-xl font-extrabold tabular-nums tracking-[-0.02em] text-[var(--text-primary)]">
+                  <div className="flex items-baseline gap-1.5 min-w-0">
+                    <span className="text-base font-bold tabular-nums tracking-[-0.015em] text-[var(--text-primary)]">
                       {stage.count}
                     </span>
-                    <span className="text-xs font-semibold text-[var(--text-secondary)] truncate">
+                    <span className="text-[11.5px] font-medium text-[var(--text-secondary)] truncate">
                       {stage.secondaryValue}
                     </span>
                   </div>

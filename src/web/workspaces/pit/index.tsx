@@ -426,18 +426,18 @@ export const PitWorkspace: React.FC<{
   }
 
   return (
-    <div className="flex flex-col gap-4 sm:gap-5">
-      {/* Compact Pit Top Header */}
-      <div className="p-3.5 sm:p-4 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="flex items-center gap-3 min-w-0">
+    <div className="flex flex-col gap-4">
+      {/* Frameless Pit Header matching all workspaces */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
           <div className="hidden sm:block shrink-0">
-            <AuctionPitAmphitheatreSvgDecor size={36} />
+            <AuctionPitAmphitheatreSvgDecor size={30} />
           </div>
           <div className="min-w-0">
-            <h1 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] tracking-tight truncate">
+            <h1 className="text-base sm:text-[18px] font-bold text-[var(--text-primary)] tracking-[-0.015em] truncate">
               {t('workspaces.pitTitle')}
             </h1>
-            <p className="text-xs text-[var(--text-secondary)] truncate">
+            <p className="text-xs text-[var(--text-muted)] truncate">
               {openLots.length} {t('pit.openLotsLabel')} · {activeModeLabel} · {lastLatencyMs} ms
             </p>
           </div>
@@ -447,7 +447,7 @@ export const PitWorkspace: React.FC<{
             variant={isCurrentLotOnBlock ? 'primary' : 'outline'}
             size="sm"
             data-testid="broadcast-active-lot-btn"
-            icon={<Radio className="w-4 h-4" />}
+            icon={<Radio className="w-3.5 h-3.5" />}
             loading={broadcasting}
             disabled={!currentLot || isLotBlocked || isLotSoldOut}
             onClick={() => void handleBroadcastCurrentLot()}
@@ -458,7 +458,7 @@ export const PitWorkspace: React.FC<{
             variant="secondary"
             size="sm"
             data-testid="open-tv-board-btn"
-            icon={<Monitor className="w-4 h-4" />}
+            icon={<Monitor className="w-3.5 h-3.5" />}
             onClick={() => setTvBoardOpen(true)}
           >
             Harbour TV Board
@@ -466,7 +466,7 @@ export const PitWorkspace: React.FC<{
           <Button
             variant="outline"
             size="sm"
-            icon={<ScanLine className="w-4 h-4" />}
+            icon={<ScanLine className="w-3.5 h-3.5" />}
             onClick={() => setScannerOpen(true)}
           >
             {t('actions.scanLotQr')}
@@ -475,7 +475,7 @@ export const PitWorkspace: React.FC<{
             variant="outline"
             size="sm"
             aria-label="Refresh auction lots"
-            icon={<RefreshCw className="w-4 h-4" />}
+            icon={<RefreshCw className="w-3.5 h-3.5" />}
             loading={refreshing}
             onClick={() => {
               void onRefresh();
@@ -551,36 +551,46 @@ export const PitWorkspace: React.FC<{
                     role="radio"
                     aria-checked={selected}
                     onClick={() => handleSelectLot(lot.lot_id)}
-                    className={`min-h-[78px] p-3.5 rounded-[var(--radius-panel)] border text-left transition-all cursor-pointer flex flex-col gap-2 active:scale-[0.98] ${
+                    className={`min-h-[68px] p-3 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex flex-col gap-1.5 active:translate-y-[0.5px] ${
                       selected
-                        ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-2 ring-[var(--brand)]/20 shadow-[var(--shadow-sm)]'
+                        ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-2 ring-[var(--brand)]/20'
                         : unfit
-                        ? 'bg-[var(--danger-bg)]/40 border-[var(--danger)]/35 hover:border-[var(--danger)]'
+                        ? 'bg-[var(--danger-bg)]/45 border-[var(--danger)]/40 hover:border-[var(--danger)]'
                         : soldOut
-                        ? 'bg-[var(--bg-sunken)]/60 border-[var(--border-hair)] opacity-75'
-                        : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-subtle)] hover:border-[var(--navy-300)] hover:shadow-[var(--shadow-card)]'
+                        ? 'bg-[var(--bg-sunken)]/70 border-[var(--border-hair)] opacity-70'
+                        : 'bg-[var(--btn-surface)] border-[var(--control-border)] shadow-[var(--shadow-btn)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div className="flex items-center gap-2 min-w-0">
-                        <span className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] inline-flex items-center justify-center shrink-0">
-                          <SpeciesGlyph code={`${sp?.code ?? ''} ${sp?.name_en ?? ''}`} size={20} />
+                        <span
+                          aria-hidden="true"
+                          className={`w-3.5 h-3.5 rounded-full border shrink-0 flex items-center justify-center ${
+                            selected
+                              ? 'border-[var(--brand)] bg-[var(--brand)]'
+                              : 'border-[var(--control-border)] bg-white'
+                          }`}
+                        >
+                          {selected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                        </span>
+                        <span className="w-7 h-7 rounded-[6px] bg-white border border-[var(--border-hair)] inline-flex items-center justify-center shrink-0">
+                          <SpeciesGlyph code={`${sp?.code ?? ''} ${sp?.name_en ?? ''}`} size={18} />
                         </span>
                         <div className="min-w-0">
-                          <div className="text-sm font-bold text-[var(--text-primary)] truncate">
+                          <div className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
                             {sp?.name_en ?? lot.species_id}
                           </div>
-                          <div className="text-[11px] font-mono-code text-[var(--text-secondary)] truncate">
+                          <div className="text-[11px] font-mono-code text-[var(--text-muted)] truncate">
                             {lot.lot_code}
                             {sp ? ` · ${extractManglishName(sp.name_ml, sp.code)}` : ''}
                           </div>
                         </div>
                       </div>
                       <span className="text-right shrink-0">
-                        <span className="block text-sm font-bold font-mono-code tabular-nums text-[var(--text-primary)]">
+                        <span className="block text-xs font-bold font-mono-code tabular-nums text-[var(--text-primary)]">
                           {lot.available_boxes}/{lot.total_boxes}
                         </span>
-                        <span className="block text-[10px] font-semibold text-[var(--text-muted)]">
+                        <span className="block text-[10px] font-medium text-[var(--text-muted)]">
                           {t('dockside.boxes')}
                         </span>
                       </span>
@@ -636,43 +646,53 @@ export const PitWorkspace: React.FC<{
                       role="radio"
                       aria-checked={selected}
                       onClick={() => setSelectedBuyerId(b.buyer_id)}
-                      className={`min-h-[62px] p-3 rounded-[var(--radius-panel)] border text-left transition-all cursor-pointer flex items-center justify-between gap-2.5 active:scale-[0.985] ${
+                      className={`min-h-[54px] p-2.5 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex items-center justify-between gap-2 active:translate-y-[0.5px] ${
                         selected
-                          ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-2 ring-[var(--brand)]/20 shadow-[var(--shadow-sm)]'
-                          : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-subtle)] hover:border-[var(--navy-300)] hover:shadow-[var(--shadow-card)]'
+                          ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-2 ring-[var(--brand)]/20'
+                          : 'bg-[var(--btn-surface)] border-[var(--control-border)] shadow-[var(--shadow-btn)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
-                          className={`h-10 min-w-[44px] px-2 rounded-[var(--radius-control)] font-mono-code font-extrabold text-sm inline-flex items-center justify-center shrink-0 ${
+                          className={`h-8 min-w-[40px] px-2 rounded-[6px] font-mono-code font-bold text-xs inline-flex items-center justify-center shrink-0 ${
                             selected
-                              ? 'bg-gradient-to-br from-[var(--accent-bright)] to-[var(--brand)] text-white shadow-[var(--shadow-cta)]'
-                              : 'bg-[var(--bg-sunken)] text-[var(--text-primary)]'
+                              ? 'bg-[var(--brand)] text-white shadow-[var(--shadow-btn-primary)]'
+                              : 'bg-white border border-[var(--border-hair)] text-[var(--text-primary)]'
                           }`}
                         >
                           #{b.paddle_no}
                         </span>
                         <div className="min-w-0">
-                          <div className="text-sm font-bold text-[var(--text-primary)] truncate">
+                          <div className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
                             {b.buyer_name}
                           </div>
-                          <div className="text-xs font-mono-code tabular-nums text-[var(--text-secondary)] truncate">
+                          <div className="text-[11px] font-mono-code tabular-nums text-[var(--text-muted)] truncate">
                             Limit {formatInrFromPaise(avail)}
                           </div>
                         </div>
                       </div>
+                      <span
+                        aria-hidden="true"
+                        className={`w-3.5 h-3.5 rounded-full border shrink-0 flex items-center justify-center ${
+                          selected
+                            ? 'border-[var(--brand)] bg-[var(--brand)]'
+                            : 'border-[var(--control-border)] bg-white'
+                        }`}
+                      >
+                        {selected && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                      </span>
                     </button>
                   );
                 })}
               </div>
 
               {/* Box Count Stepper */}
-              <div className="pt-3 border-t border-[var(--border-hair)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="pt-3 border-t border-[var(--border-hair)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
                 <div>
                   <div className="text-xs font-semibold text-[var(--text-secondary)]">
                     {t('pit.boxesToAllocate')}
                   </div>
-                  <div className="text-xs text-[var(--text-muted)] font-mono-code tabular-nums">
+                  <div className="text-[11.5px] text-[var(--text-muted)] font-mono-code tabular-nums">
                     {currentLot
                       ? `${currentLot.available_boxes} ${t('pit.availableLabel')} · ${formatKgFromGrams(
                           salePreview?.gramsAllocated ?? 0n
@@ -680,16 +700,16 @@ export const PitWorkspace: React.FC<{
                       : ''}
                   </div>
                 </div>
-                <div className="flex flex-wrap items-center gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
                     aria-label="Decrease boxes"
                     onClick={() =>
                       setBoxesRequested(String(clampBoxCount(numericBoxes - 1, maxBoxes)))
                     }
-                    className="w-11 h-11 rounded-[var(--radius-control)] bg-white border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors"
+                    className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--btn-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55 shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
                   >
-                    <Minus className="w-4 h-4" />
+                    <Minus className="w-3.5 h-3.5" />
                   </button>
                   <input
                     type="number"
@@ -698,7 +718,7 @@ export const PitWorkspace: React.FC<{
                     max={maxBoxes}
                     value={boxesRequested}
                     onChange={(e) => setBoxesRequested(e.target.value)}
-                    className="w-16 h-11 text-center font-mono-code text-lg font-extrabold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)]"
+                    className="w-14 h-9 text-center font-mono-code text-sm font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
                   />
                   <button
                     type="button"
@@ -706,9 +726,9 @@ export const PitWorkspace: React.FC<{
                     onClick={() =>
                       setBoxesRequested(String(clampBoxCount(numericBoxes + 1, maxBoxes)))
                     }
-                    className="w-11 h-11 rounded-[var(--radius-control)] bg-white border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors"
+                    className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--btn-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55 shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
                   >
-                    <Plus className="w-4 h-4" />
+                    <Plus className="w-3.5 h-3.5" />
                   </button>
                   <div className="flex items-center gap-1.5 ml-1">
                     {[1, 2, maxBoxes]
@@ -948,21 +968,21 @@ export const PitWorkspace: React.FC<{
             <section
               aria-label="Active lot sale summary"
               data-testid="pit-active-lot-card"
-              className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] border-t-4 border-t-[var(--brand)] shadow-[var(--shadow-card)] p-4 sm:p-5 flex flex-col gap-3"
+              className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] border-t-2 border-t-[var(--brand)] p-4 flex flex-col gap-2.5"
             >
-              <div className="flex items-start justify-between gap-3">
+              <div className="flex items-start justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-10 h-10 rounded-[var(--radius-control)] bg-[var(--brand-soft)] border border-[var(--tint-soft-border)] inline-flex items-center justify-center shrink-0">
+                  <span className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--brand-soft)] border border-[var(--tint-soft-border)] inline-flex items-center justify-center shrink-0">
                     <SpeciesGlyph
                       code={`${currentSpecies?.code ?? ''} ${currentSpecies?.name_en ?? ''}`}
-                      size={24}
+                      size={20}
                     />
                   </span>
                   <div className="min-w-0">
-                    <div className="text-base font-extrabold text-[var(--text-primary)] tracking-[-0.015em] truncate">
+                    <div className="text-[14px] font-bold text-[var(--text-primary)] tracking-[-0.01em] truncate">
                       {currentSpecies?.name_en ?? currentLot.species_id}
                     </div>
-                    <div className="text-xs font-mono-code text-[var(--text-secondary)] truncate">
+                    <div className="text-[11.5px] font-mono-code text-[var(--text-muted)] truncate">
                       {currentLot.lot_code} · {currentVessel?.vessel_name_en ?? ''}
                     </div>
                   </div>
@@ -989,17 +1009,17 @@ export const PitWorkspace: React.FC<{
 
               <div className="pt-2.5 border-t border-[var(--border-hair)] flex items-baseline justify-between gap-3">
                 <div>
-                  <div className="text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)]">
+                  <div className="text-[11.5px] font-medium text-[var(--text-muted)]">
                     {t('workspaces.pitLiveTotal')}
                   </div>
                   <div
                     data-testid="pit-live-hammer-total"
-                    className="text-3xl font-extrabold tabular-nums tracking-[-0.03em] text-[var(--text-primary)] leading-tight"
+                    className="text-xl sm:text-2xl font-bold tabular-nums tracking-[-0.02em] text-[var(--text-primary)] leading-tight"
                   >
                     {formatInrFromPaise(salePreview.hammerPaise)}
                   </div>
                 </div>
-                <div className="text-right text-xs font-semibold tabular-nums text-[var(--text-secondary)] shrink-0">
+                <div className="text-right text-[11.5px] font-medium tabular-nums text-[var(--text-secondary)] shrink-0">
                   <div>
                     {numericBoxes} {numericBoxes === 1 ? 'box' : 'boxes'} · {formatKgFromGrams(salePreview.gramsAllocated)}
                   </div>

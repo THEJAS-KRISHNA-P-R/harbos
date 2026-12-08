@@ -496,11 +496,11 @@ export const WeighingWorkspace: React.FC<{
   }
 
   return (
-    <div className="flex flex-col gap-4 sm:gap-5">
+    <div className="flex flex-col gap-4">
       {/* Lightweight Action Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <h1 className="text-lg sm:text-xl font-bold text-[var(--text-primary)] tracking-tight truncate">
+          <h1 className="text-base sm:text-[18px] font-bold text-[var(--text-primary)] tracking-[-0.015em] truncate">
             {t('workspaces.weighingTitle')}
           </h1>
           <p className="text-xs text-[var(--text-muted)] truncate">
@@ -676,7 +676,7 @@ export const WeighingWorkspace: React.FC<{
           </div>
 
           <div>
-            <div className="text-[11px] sm:text-xs font-semibold text-[var(--text-secondary)] uppercase tracking-wider mb-2 sm:mb-3">
+            <div className="text-xs font-semibold text-[var(--text-secondary)] mb-2">
               {t('weighing.selectSpeciesPrompt')}
             </div>
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">

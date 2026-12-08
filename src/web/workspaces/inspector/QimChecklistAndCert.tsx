@@ -92,12 +92,12 @@ export const QimSensoryChecklist: React.FC<{
                       type="button"
                       data-testid={`qim-${key}-${opt.level}`}
                       onClick={() => setValue(opt.level)}
-                      className={`px-2 py-1.5 rounded-[var(--radius-control)] text-[11px] font-medium border text-center transition-colors cursor-pointer ${
+                      className={`px-2 py-1.5 rounded-[var(--radius-control)] text-[11px] font-semibold border text-center transition-all active:translate-y-[0.5px] cursor-pointer ${
                         selected
                           ? opt.level === 0
-                            ? 'bg-[var(--danger-bg)] text-[var(--danger-fg)] border-[var(--danger)] font-semibold'
-                            : 'bg-[var(--brand)] text-[var(--brand-fg)] border-[var(--brand)] font-semibold'
-                          : 'bg-[var(--bg-sunken)]/50 text-[var(--text-secondary)] border-[var(--border-hair)] hover:border-[var(--border-strong)]'
+                            ? 'bg-[var(--danger-bg)] text-[var(--danger-fg)] border-[var(--danger)]'
+                            : 'bg-[var(--brand)] text-[var(--brand-fg)] border-[var(--brand-hover)] shadow-[var(--shadow-btn-primary)]'
+                          : 'bg-[var(--btn-surface)] text-[var(--text-primary)] border-[var(--control-border)] shadow-[var(--shadow-btn)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55'
                       }`}
                     >
                       {opt.label}
