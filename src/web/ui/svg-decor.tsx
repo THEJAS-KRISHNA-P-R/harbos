@@ -31,9 +31,9 @@ export const MaritimeCrestSvgEmblem: React.FC<SvgDecorProps> = ({
       role="img"
       aria-label={title}
       style={{ width: size, height: size, borderRadius: radius }}
-      className={`inline-flex items-center justify-center shrink-0 select-none bg-[var(--brand)] text-[var(--brand-fg)] shadow-[var(--shadow-subtle)] ${className}`}
+      className={`inline-flex items-center justify-center shrink-0 select-none bg-gradient-to-br from-[var(--accent-bright)] to-[var(--navy-900)] text-white shadow-[var(--shadow-cta)] ${className}`}
     >
-      <Anchor size={glyphSize} strokeWidth={2} aria-hidden="true" />
+      <Anchor size={glyphSize} strokeWidth={2.25} aria-hidden="true" />
     </span>
   );
 };

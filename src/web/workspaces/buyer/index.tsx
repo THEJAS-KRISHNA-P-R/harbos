@@ -514,16 +514,16 @@ export const BuyerWorkspace: React.FC<{
 
       {/* Live Watchlist & Quick Remote Bid Controls */}
       <Card title={t('workspaces.buyerWatchlistTitle')}>
-        <div className="mb-4 p-3.5 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="mb-4 p-3.5 rounded-[var(--radius-panel)] bg-[var(--bg-tint)] border border-[var(--tint-soft-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-semibold text-[var(--text-secondary)]">{t('buyer.bidPriceLabel')}</span>
+            <span className="text-xs font-bold text-[var(--text-secondary)]">{t('buyer.bidPriceLabel')}</span>
             <button
               type="button"
               aria-label="Decrease remote bid by 10 rupees"
               onClick={() =>
                 setBidPriceRupees((prev) => String(Math.max(50, (Number(prev) || 500) - 10)))
               }
-              className="w-10 h-10 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border-strong)] inline-flex items-center justify-center cursor-pointer"
+              className="w-10 h-10 rounded-[var(--radius-control)] bg-white border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors"
             >
               <Minus className="w-4 h-4" />
             </button>
@@ -532,7 +532,7 @@ export const BuyerWorkspace: React.FC<{
               aria-label="Remote bid rupees per kg"
               value={bidPriceRupees}
               onChange={(e) => setBidPriceRupees(e.target.value)}
-              className="w-24 h-10 text-center font-mono-code text-sm font-bold tabular-nums rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--text-primary)]"
+              className="w-24 h-10 text-center font-mono-code text-sm font-extrabold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)]"
             />
             <button
               type="button"
@@ -540,21 +540,21 @@ export const BuyerWorkspace: React.FC<{
               onClick={() =>
                 setBidPriceRupees((prev) => String((Number(prev) || 500) + 10))
               }
-              className="w-10 h-10 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border-strong)] inline-flex items-center justify-center cursor-pointer"
+              className="w-10 h-10 rounded-[var(--radius-control)] bg-white border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors"
             >
               <Plus className="w-4 h-4" />
             </button>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-xs font-semibold text-[var(--text-secondary)]">{t('buyer.boxesLabel')}</span>
+            <span className="text-xs font-bold text-[var(--text-secondary)]">{t('buyer.boxesLabel')}</span>
             <button
               type="button"
               aria-label="Decrease remote bid boxes"
               onClick={() =>
                 setBidBoxes((prev) => String(Math.max(1, (Number(prev) || 1) - 1)))
               }
-              className="w-10 h-10 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border-strong)] inline-flex items-center justify-center cursor-pointer"
+              className="w-10 h-10 rounded-[var(--radius-control)] bg-white border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors"
             >
               <Minus className="w-4 h-4" />
             </button>
@@ -564,7 +564,7 @@ export const BuyerWorkspace: React.FC<{
               min={1}
               value={bidBoxes}
               onChange={(e) => setBidBoxes(e.target.value)}
-              className="w-16 h-10 text-center font-mono-code text-sm font-bold tabular-nums rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--text-primary)]"
+              className="w-16 h-10 text-center font-mono-code text-sm font-extrabold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)]"
             />
             <button
               type="button"
@@ -572,7 +572,7 @@ export const BuyerWorkspace: React.FC<{
               onClick={() =>
                 setBidBoxes((prev) => String((Number(prev) || 1) + 1))
               }
-              className="w-10 h-10 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border-strong)] inline-flex items-center justify-center cursor-pointer"
+              className="w-10 h-10 rounded-[var(--radius-control)] bg-white border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors"
             >
               <Plus className="w-4 h-4" />
             </button>

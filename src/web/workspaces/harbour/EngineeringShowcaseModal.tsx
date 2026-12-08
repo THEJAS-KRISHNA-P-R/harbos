@@ -429,7 +429,7 @@ export const EngineeringShowcaseModal: React.FC<{
       aria-labelledby="engineering-showcase-title"
       data-testid="engineering-showcase-modal"
     >
-      <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-overlay)] flex flex-col">
+      <div className="w-full max-w-4xl max-h-[90vh] overflow-y-auto bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-hero)] shadow-[var(--shadow-overlay)] flex flex-col">
         {/* Dark Navy Modal Header */}
         <div className="px-6 py-4 bg-[var(--hero-bg)] text-[var(--hero-fg)] flex items-center justify-between gap-4 border-b border-[var(--hero-border)]">
           <div className="min-w-0">
@@ -447,7 +447,7 @@ export const EngineeringShowcaseModal: React.FC<{
             type="button"
             onClick={onClose}
             aria-label="Close Live Verification Console"
-            className="w-8 h-8 rounded-[var(--radius-pill)] bg-[var(--hero-bg-elevated)] hover:bg-[var(--brand-hover)] text-[var(--hero-fg)] border border-[var(--hero-border)] inline-flex items-center justify-center cursor-pointer shrink-0"
+            className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--hero-bg-elevated)] hover:bg-[var(--brand-hover)] text-[var(--hero-fg)] border border-[var(--hero-border)] inline-flex items-center justify-center cursor-pointer shrink-0"
           >
             <X className="w-4 h-4" />
           </button>

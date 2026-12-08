@@ -167,29 +167,29 @@ export const Button: React.FC<ButtonProps> = ({
   ...rest
 }) => {
   const sizeClasses: Record<ButtonSize, string> = {
-    sm: 'h-8 px-3.5 text-xs rounded-[var(--radius-pill)]',
-    md: 'h-9 px-4 text-[13px] rounded-[var(--radius-pill)]',
-    dock: 'h-11 sm:min-h-[48px] px-5 text-sm rounded-[var(--radius-pill)]',
+    sm: 'h-9 px-3.5 text-xs rounded-[var(--radius-control)]',
+    md: 'h-10 px-4 text-[13px] rounded-[var(--radius-control)]',
+    dock: 'h-12 sm:min-h-[50px] px-5 text-sm rounded-[var(--radius-control)]',
   };
 
   const variantClasses: Record<ButtonVariant, string> = {
     primary:
-      'bg-[var(--brand)] text-[var(--brand-fg)] border border-[var(--brand)] hover:bg-[var(--brand-hover)] hover:border-[var(--brand-hover)] shadow-[var(--shadow-subtle)]',
+      'bg-gradient-to-r from-[var(--accent-bright)] to-[var(--brand)] text-[var(--brand-fg)] border border-[var(--brand)] hover:from-[var(--brand)] hover:to-[var(--brand-hover)] shadow-[var(--shadow-cta)]',
     secondary:
-      'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--navy-200)] hover:bg-[var(--navy-200)]',
+      'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--navy-200)] hover:bg-[var(--navy-100)] hover:border-[var(--navy-300)]',
     outline:
-      'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)]/60 hover:border-[var(--border-strong)] hover:bg-[var(--bg-tint)] shadow-[var(--shadow-subtle)]',
+      'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--control-border)] hover:border-[var(--brand)] hover:text-[var(--brand)] hover:bg-[var(--bg-tint)] shadow-[var(--shadow-subtle)]',
     danger:
       'bg-[var(--danger)] text-[var(--brand-fg)] border border-[var(--danger)] hover:opacity-90 shadow-[var(--shadow-subtle)]',
     ghost:
-      'bg-transparent text-[var(--text-secondary)] border border-transparent hover:bg-[var(--bg-sunken)] hover:text-[var(--text-primary)]',
+      'bg-transparent text-[var(--text-secondary)] border border-transparent hover:bg-[var(--bg-tint)] hover:text-[var(--text-primary)]',
   };
 
   return (
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-1.5 font-semibold whitespace-nowrap transition-colors duration-[150ms] active:scale-[0.99] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
+      className={`inline-flex items-center justify-center gap-1.5 font-semibold tracking-[-0.01em] whitespace-nowrap transition-all duration-[150ms] active:scale-[0.985] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
       {...rest}
     >
       {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" /> : icon}
@@ -213,11 +213,11 @@ export const IconButton: React.FC<IconButtonProps> = ({
   ...rest
 }) => {
   const variantClasses: Record<ButtonVariant, string> = {
-    primary: 'bg-[var(--brand)] text-[var(--brand-fg)] border border-[var(--brand)]',
-    secondary: 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--navy-200)]',
-    outline: 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)]/60 hover:bg-[var(--bg-tint)]',
+    primary: 'bg-[var(--brand)] text-[var(--brand-fg)] border border-[var(--brand)] shadow-[var(--shadow-cta)]',
+    secondary: 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--navy-200)] hover:bg-[var(--navy-100)]',
+    outline: 'bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--control-border)] hover:border-[var(--brand)] hover:text-[var(--brand)] hover:bg-[var(--bg-tint)]',
     danger: 'bg-[var(--danger-bg)] text-[var(--danger-fg)] border border-[var(--danger)]',
-    ghost: 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-sunken)]',
+    ghost: 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-tint)] hover:text-[var(--text-primary)]',
   };
 
   return (
@@ -225,7 +225,7 @@ export const IconButton: React.FC<IconButtonProps> = ({
       type={type}
       aria-label={label}
       title={label}
-      className={`w-9 h-9 rounded-[var(--radius-pill)] inline-flex items-center justify-center transition-colors cursor-pointer ${variantClasses[variant]} ${className}`}
+      className={`w-9 h-9 rounded-[var(--radius-control)] inline-flex items-center justify-center transition-all active:scale-95 cursor-pointer ${variantClasses[variant]} ${className}`}
       {...rest}
     >
       {icon}
@@ -256,14 +256,14 @@ export const Input: React.FC<InputProps> = ({
 }) => {
   const inputId = id ?? `input-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
   const heightClass = dockSize
-    ? 'h-10 sm:h-12 text-sm sm:text-base px-3 sm:px-4'
-    : 'h-9 sm:h-10 text-sm px-3';
+    ? 'h-11 sm:h-12 text-sm sm:text-base px-3.5 sm:px-4'
+    : 'h-10 text-sm px-3.5';
 
   return (
-    <div className="flex flex-col gap-1 sm:gap-1.5">
+    <div className="flex flex-col gap-1.5">
       <label
         htmlFor={inputId}
-        className="text-[11px] sm:text-xs font-semibold text-[var(--text-secondary)] tracking-wide"
+        className="text-xs font-semibold text-[var(--text-secondary)]"
       >
         {label}
       </label>
@@ -271,8 +271,10 @@ export const Input: React.FC<InputProps> = ({
         id={inputId}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined}
-        className={`w-full rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border transition-colors ${
-          error ? 'border-[var(--danger)]' : 'border-[var(--border-strong)]'
+        className={`w-full rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border transition-all focus:outline-none focus:ring-2 focus:ring-[var(--brand)]/15 ${
+          error
+            ? 'border-[var(--danger)] focus:border-[var(--danger)]'
+            : 'border-[var(--control-border)] hover:border-[var(--navy-400)] focus:border-[var(--brand)]'
         } ${heightClass} ${mono ? 'font-mono-code tabular-nums' : ''} ${className}`}
         {...rest}
       />
@@ -316,23 +318,23 @@ export const Select: React.FC<SelectProps> = ({
 }) => {
   const selectId = id ?? `select-${(label || 'control').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
   const heightClass = dockSize
-    ? 'h-10 sm:h-11 text-sm px-3.5'
-    : 'h-8 sm:h-9 text-xs font-medium px-3';
-  const radiusClass = pill ? 'rounded-[var(--radius-pill)]' : 'rounded-[var(--radius-control)]';
+    ? 'h-11 sm:h-12 text-sm px-3.5'
+    : 'h-9 text-xs font-semibold px-3';
+  const radiusClass = 'rounded-[var(--radius-control)]';
 
   return (
-    <div className="flex flex-col gap-1 sm:gap-1.5">
+    <div className="flex flex-col gap-1.5">
       {label ? (
         <label
           htmlFor={selectId}
-          className="text-[11px] sm:text-xs font-semibold text-[var(--text-secondary)] tracking-wide"
+          className="text-xs font-semibold text-[var(--text-secondary)]"
         >
           {label}
         </label>
       ) : null}
       <select
         id={selectId}
-        className={`w-full ${radiusClass} bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)]/70 hover:border-[var(--border-strong)] transition-colors ${heightClass} ${className}`}
+        className={`w-full ${radiusClass} bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--control-border)] hover:border-[var(--brand)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15 transition-all cursor-pointer ${heightClass} ${className}`}
         {...rest}
       >
         {options.map((opt) => (
@@ -395,24 +397,24 @@ export const Card: React.FC<CardProps> = ({
 }) => {
   return (
     <section
-      className={`bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] overflow-hidden transition-colors ${className}`}
+      className={`bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] overflow-hidden transition-shadow ${className}`}
     >
       {(title || actions) && (
-        <header className="px-4 py-3 sm:px-5 sm:py-3.5 bg-[var(--bg-surface)] border-b border-[var(--border-hair)] flex flex-wrap items-center justify-between gap-2 sm:gap-3">
-          <div className="min-w-[140px] flex-1">
+        <header className="px-4 py-3.5 sm:px-5 sm:py-4 bg-[var(--bg-surface)] border-b border-[var(--border-hair)] flex flex-wrap items-start sm:items-center justify-between gap-2 sm:gap-3">
+          <div className="min-w-[160px] flex-1">
             {title && (
-              <h3 className="text-[13px] sm:text-sm leading-5 font-semibold text-[var(--text-primary)] tracking-[-0.01em] truncate">
+              <h3 className="text-[14px] sm:text-[15px] leading-5 font-bold text-[var(--text-primary)] tracking-[-0.02em]">
                 {title}
               </h3>
             )}
             {subtitle && (
-              <p className="text-xs text-[var(--text-muted)] mt-0.5 truncate">{subtitle}</p>
+              <p className="text-xs text-[var(--text-muted)] mt-0.5 leading-relaxed">{subtitle}</p>
             )}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full">{actions}</div>}
         </header>
       )}
-      <div className="p-3.5 sm:p-5">
+      <div className="p-4 sm:p-5">
         {loading ? (
           <div role="status" aria-busy="true" aria-label={loadingLabel}>
             <span className="sr-only">{loadingLabel}</span>
@@ -431,7 +433,7 @@ export const Card: React.FC<CardProps> = ({
         )}
       </div>
       {sunkenFooter && (
-        <footer className="px-4 py-2.5 sm:px-5 sm:py-3 bg-[var(--bg-sunken)]/70 border-t border-[var(--border-hair)] text-xs text-[var(--text-secondary)]">
+        <footer className="px-4 py-3 sm:px-5 bg-[var(--bg-sunken)]/70 border-t border-[var(--border-hair)] text-xs text-[var(--text-secondary)]">
           {sunkenFooter}
         </footer>
       )}
@@ -459,19 +461,19 @@ export const Badge: React.FC<BadgeProps> = ({
 }) => {
   const toneConfig: Record<BadgeTone, { style: string; icon: React.ReactNode }> = {
     ok: {
-      style: 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border-[var(--navy-200)]',
+      style: 'bg-[var(--decor-aqua-soft)] text-[var(--decor-aqua)] border-[var(--status-ok-border)]',
       icon: <CheckCircle2 className="w-3 h-3 shrink-0" aria-hidden="true" />,
     },
     warn: {
-      style: 'bg-[var(--warning-bg)] text-[var(--warning)] border-[var(--warning)]/35',
+      style: 'bg-[var(--warning-bg)] text-[var(--warning)] border-[var(--warning)]/30',
       icon: <AlertTriangle className="w-3 h-3 shrink-0" aria-hidden="true" />,
     },
     danger: {
-      style: 'bg-[var(--danger-bg)] text-[var(--danger-fg)] border-[var(--danger)]/35',
+      style: 'bg-[var(--danger-bg)] text-[var(--danger-fg)] border-[var(--danger)]/30',
       icon: <OctagonAlert className="w-3 h-3 shrink-0" aria-hidden="true" />,
     },
     info: {
-      style: 'bg-[var(--info-bg)] text-[var(--info)] border-[var(--info)]/30',
+      style: 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border-[var(--navy-200)]',
       icon: null,
     },
     neutral: {
@@ -484,7 +486,7 @@ export const Badge: React.FC<BadgeProps> = ({
 
   return (
     <span
-      className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[var(--radius-pill)] border text-[11px] leading-4 font-semibold tabular-nums whitespace-nowrap shrink-0 max-w-full overflow-hidden ${current.style} ${className}`}
+      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] leading-4 font-bold tabular-nums whitespace-nowrap shrink-0 max-w-full overflow-hidden ${current.style} ${className}`}
     >
       {current.icon}
       <span className="truncate">{humanizeCode(label)}</span>
@@ -496,7 +498,7 @@ export const Badge: React.FC<BadgeProps> = ({
 export const StatusPill = Badge;
 
 /* ============================================================================
- * 5. Metric (Executive KPI Block — flat 1px border, tabular IBM Plex Mono numerals)
+ * 5. Metric (Swiggy Partner KPI Tile — pure white elevated card, bold tabular figures)
  * ============================================================================ */
 export interface MetricProps {
   label: string;
@@ -521,24 +523,24 @@ export const Metric: React.FC<MetricProps> = ({
 }) => {
   return (
     <div
-      className={`rounded-[var(--radius-card)] p-3.5 sm:p-4 flex flex-col justify-between gap-1.5 border bg-[var(--bg-surface)] transition-colors min-w-0 ${
+      className={`rounded-[var(--radius-card)] p-4 sm:p-5 flex flex-col justify-between gap-2 border bg-[var(--bg-surface)] shadow-[var(--shadow-card)] transition-shadow hover:shadow-[var(--shadow-card-hover)] min-w-0 ${
         featured
-          ? 'border-[var(--navy-200)] shadow-[var(--shadow-sm)]'
+          ? 'border-[var(--navy-300)] ring-1 ring-[var(--navy-100)]'
           : 'border-[var(--border-hair)]'
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-x-1.5 gap-y-1 min-h-[22px] min-w-0">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] leading-snug">
+        <span className="text-[11px] font-bold uppercase tracking-[0.05em] text-[var(--text-muted)] leading-snug">
           {label}
         </span>
         {status && <Badge tone={status.tone} label={status.label} className="shrink-0" />}
       </div>
       <div className="flex items-baseline gap-1.5 min-w-0">
-        <span className="text-lg sm:text-2xl font-bold text-[var(--text-primary)] font-mono-code tabular-nums tracking-tight truncate">
+        <span className="text-xl sm:text-2xl font-extrabold text-[var(--text-primary)] tabular-nums tracking-[-0.025em] truncate">
           {value}
         </span>
         {unit && (
-          <span className="text-[10px] sm:text-[11px] font-semibold uppercase tracking-wide text-[var(--text-muted)] font-mono-code shrink-0">
+          <span className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wide text-[var(--text-muted)] shrink-0">
             {unit}
           </span>
         )}
@@ -583,15 +585,15 @@ export const WorkflowStepStrip: React.FC<{
           <Tag
             key={item.step}
             {...(isInteractive ? { type: 'button' as const, onClick: item.onClick } : {})}
-            className={`p-3.5 rounded-[var(--radius-card)] border text-left flex flex-col justify-between gap-2 transition-colors ${
+            className={`p-4 rounded-[var(--radius-card)] border text-left flex flex-col justify-between gap-2.5 shadow-[var(--shadow-card)] transition-all ${
               item.active
-                ? 'bg-[var(--brand-soft)]/70 border-[var(--brand)]'
-                : 'bg-[var(--bg-surface)] border-[var(--border-hair)] hover:border-[var(--border-strong)]'
-            } ${isInteractive ? 'cursor-pointer' : ''}`}
+                ? 'bg-[var(--brand-soft)]/70 border-[var(--brand)] ring-1 ring-[var(--brand)]/15'
+                : 'bg-[var(--bg-surface)] border-[var(--border-hair)] hover:border-[var(--navy-300)] hover:shadow-[var(--shadow-card-hover)]'
+            } ${isInteractive ? 'cursor-pointer active:scale-[0.99]' : ''}`}
           >
             <div className="flex items-center justify-between gap-2 w-full">
               <span
-                className={`inline-flex items-center px-2.5 py-0.5 rounded-[var(--radius-pill)] text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ${
+                className={`inline-flex items-center px-2 py-0.5 rounded-[var(--radius-chip)] text-[10px] font-bold uppercase whitespace-nowrap shrink-0 ${
                   item.active
                     ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
                     : item.done
@@ -602,16 +604,16 @@ export const WorkflowStepStrip: React.FC<{
                 {item.step}
               </span>
               {item.badge ? (
-                <span className="text-[11px] font-mono-code font-medium text-[var(--text-muted)] whitespace-nowrap shrink-0">
+                <span className="text-[11px] font-mono-code font-semibold text-[var(--text-muted)] whitespace-nowrap shrink-0">
                   {item.badge}
                 </span>
               ) : item.done ? (
-                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
+                <CheckCircle2 className="w-3.5 h-3.5 text-[var(--decor-aqua)] shrink-0" aria-hidden="true" />
               ) : null}
             </div>
             <div>
-              <div className="text-sm font-semibold text-[var(--text-primary)]">{item.title}</div>
-              <div className="text-xs text-[var(--text-secondary)] mt-0.5">{item.detail}</div>
+              <div className="text-sm font-bold text-[var(--text-primary)]">{item.title}</div>
+              <div className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">{item.detail}</div>
             </div>
           </Tag>
         );
@@ -708,7 +710,7 @@ export function DataTable<T>({
   const totalColCount = columns.length + (selectable ? 1 : 0);
 
   return (
-    <div className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] overflow-hidden">
+    <div className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-subtle)] overflow-hidden">
       {/* Mobile stacked card-row view (< 768px): zero horizontal scrolling */}
       <div
         data-testid="datatable-mobile-list"
@@ -848,9 +850,9 @@ export function DataTable<T>({
         <table className="w-full border-collapse text-left">
           {caption && <caption className="sr-only">{caption}</caption>}
           <thead>
-            <tr className="bg-[var(--bg-sunken)] border-b border-[var(--border-hair)]">
+            <tr className="bg-[var(--bg-tint)] border-b border-[var(--border-hair)]">
               {selectable && (
-                <th scope="col" className="w-10 pl-3.5 pr-1 py-2.5 text-left">
+                <th scope="col" className="w-10 pl-4 pr-1 py-3 text-left">
                   {onToggleSelectAll ? (
                     <input
                       ref={desktopSelectAllRef}
@@ -871,7 +873,7 @@ export function DataTable<T>({
                 <th
                   key={col.key}
                   scope="col"
-                  className={`px-3 py-2 lg:px-3.5 text-[11px] leading-3.5 font-semibold uppercase tracking-[0.04em] text-[var(--text-muted)] ${
+                  className={`px-3.5 py-3 lg:px-4 text-[11px] leading-4 font-bold uppercase tracking-[0.05em] text-[var(--text-secondary)] ${
                     col.align === 'right' ? 'text-right' : 'text-left'
                   }`}
                 >
@@ -912,7 +914,7 @@ export function DataTable<T>({
                   >
                     {selectable && (
                       <td
-                        className="w-10 pl-3.5 pr-1 py-2.5 align-middle"
+                        className="w-10 pl-4 pr-1 py-3 align-middle"
                         onClick={(e) => e.stopPropagation()}
                       >
                         <input
@@ -928,7 +930,7 @@ export function DataTable<T>({
                     {columns.map((col) => (
                       <td
                         key={col.key}
-                        className={`px-3 py-2.5 lg:px-3.5 text-[13px] leading-5 text-[var(--text-primary)] tabular-nums ${
+                        className={`px-3.5 py-3 lg:px-4 text-[13px] leading-5 text-[var(--text-primary)] tabular-nums ${
                           col.align === 'right' ? 'text-right' : 'text-left'
                         } ${col.mono ? 'font-mono-code text-xs' : ''}`}
                       >
@@ -1062,18 +1064,18 @@ export const Modal: React.FC<ModalProps> = ({
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
       <div
         data-modal-dialog="true"
-        className="relative z-10 w-full max-w-xl max-h-[92vh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border-strong)] rounded-[var(--radius-card)] shadow-[var(--shadow-overlay)] overflow-hidden"
+        className="relative z-10 w-full max-w-xl max-h-[92vh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-hero)] shadow-[var(--shadow-overlay)] overflow-hidden"
       >
-        <header className="px-4 py-3 sm:px-6 sm:py-4 bg-[var(--bg-sunken)] border-b border-[var(--border-hair)] flex items-start justify-between gap-3 shrink-0">
+        <header className="px-5 py-4 sm:px-6 sm:py-4.5 bg-[var(--bg-surface)] border-b border-[var(--border-hair)] flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
             <h2
               id="modal-title"
-              className="text-base sm:text-lg font-semibold text-[var(--text-primary)] tracking-tight truncate"
+              className="text-base sm:text-[17px] font-bold text-[var(--text-primary)] tracking-[-0.02em] truncate"
             >
               {title}
             </h2>
             {description && (
-              <p className="text-xs sm:text-sm text-[var(--text-secondary)] mt-0.5">{description}</p>
+              <p className="text-xs sm:text-[13px] text-[var(--text-secondary)] mt-0.5 leading-relaxed">{description}</p>
             )}
           </div>
           <Button
@@ -1081,14 +1083,14 @@ export const Modal: React.FC<ModalProps> = ({
             size="sm"
             onClick={onClose}
             aria-label="Close modal"
-            icon={<X className="w-4 h-4" />}
+            icon={<X className="w-3.5 h-3.5" />}
           >
             Close
           </Button>
         </header>
-        <div data-modal-body="true" className="p-4 sm:p-6 overflow-y-auto flex-1">{children}</div>
+        <div data-modal-body="true" className="p-5 sm:p-6 overflow-y-auto flex-1">{children}</div>
         {footer && (
-          <footer className="px-4 py-3 sm:px-6 sm:py-4 bg-[var(--bg-sunken)] border-t border-[var(--border-hair)] flex items-center justify-end gap-2 sm:gap-3 shrink-0">
+          <footer className="px-5 py-3.5 sm:px-6 bg-[var(--bg-tint)]/60 border-t border-[var(--border-hair)] flex items-center justify-end gap-2.5 shrink-0">
             {footer}
           </footer>
         )}
@@ -1182,12 +1184,12 @@ export const Tabs: React.FC<TabsProps> = ({ items, activeId, onChange }) => {
   }, [activeId, updateFade]);
 
   return (
-    <div className="relative min-w-0 max-w-full">
+    <div className="relative min-w-0 max-w-full border-b border-[var(--border-hair)]">
       <div
         ref={listRef}
         role="tablist"
         onScroll={updateFade}
-        className="inline-flex items-center gap-1 p-1 rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] overflow-x-auto no-scrollbar max-w-full"
+        className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar max-w-full"
       >
         {items.map((item) => {
           const active = item.id === activeId;
@@ -1198,17 +1200,19 @@ export const Tabs: React.FC<TabsProps> = ({ items, activeId, onChange }) => {
               type="button"
               aria-selected={active}
               onClick={() => onChange(item.id)}
-              className={`h-8 px-3.5 rounded-[var(--radius-pill)] text-xs sm:text-[13px] whitespace-nowrap shrink-0 transition-all cursor-pointer inline-flex items-center gap-1.5 ${
+              className={`relative h-10 px-3 sm:px-4 text-xs sm:text-[13px] whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 border-b-[2.5px] -mb-px ${
                 active
-                  ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] font-semibold shadow-[var(--shadow-subtle)]'
-                  : 'text-[var(--text-secondary)] font-medium hover:text-[var(--text-primary)]'
+                  ? 'border-[var(--brand)] text-[var(--text-primary)] font-bold'
+                  : 'border-transparent text-[var(--text-secondary)] font-semibold hover:text-[var(--brand)]'
               }`}
             >
               <span className="whitespace-nowrap">{item.label}</span>
               {item.badge !== undefined && (
                 <span
-                  className={`text-[11px] tabular-nums whitespace-nowrap shrink-0 ${
-                    active ? 'text-[var(--brand)] font-semibold' : 'text-[var(--text-muted)]'
+                  className={`px-1.5 py-0.5 rounded-[var(--radius-chip)] text-[10px] font-bold tabular-nums whitespace-nowrap shrink-0 ${
+                    active
+                      ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)]'
+                      : 'bg-[var(--bg-sunken)] text-[var(--text-muted)]'
                   }`}
                 >
                   {item.badge}
@@ -1240,10 +1244,12 @@ export const EmptyState: React.FC<EmptyStateProps> = ({
   action,
 }) => {
   return (
-    <div className="p-8 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col items-center text-center gap-2.5">
-      <Inbox className="w-7 h-7 text-[var(--text-muted)]" aria-hidden="true" />
-      <h4 className="text-base font-semibold text-[var(--text-primary)]">{title}</h4>
-      <p className="text-sm text-[var(--text-secondary)] max-w-md">{description}</p>
+    <div className="p-8 rounded-[var(--radius-card)] bg-[var(--bg-tint)]/60 border border-[var(--border-hair)] flex flex-col items-center text-center gap-2.5">
+      <span className="w-12 h-12 rounded-[var(--radius-panel)] bg-[var(--brand-soft)] text-[var(--brand)] border border-[var(--navy-200)] inline-flex items-center justify-center">
+        <Inbox className="w-5 h-5" aria-hidden="true" />
+      </span>
+      <h4 className="text-[15px] font-bold text-[var(--text-primary)]">{title}</h4>
+      <p className="text-xs sm:text-sm text-[var(--text-secondary)] max-w-md leading-relaxed">{description}</p>
       {action && <div className="mt-2">{action}</div>}
     </div>
   );
@@ -1282,24 +1288,24 @@ export const Keypad: React.FC<KeypadProps> = ({
 
   return (
     <div className="flex flex-col gap-2.5 sm:gap-3">
-      <div className="p-3 sm:p-4 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-strong)] flex items-baseline justify-between gap-2">
-        <span className="text-[11px] sm:text-xs font-semibold uppercase tracking-wider text-[var(--text-secondary)]">
+      <div className="p-3.5 sm:p-4 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border-2 border-[var(--tint-border)] shadow-[var(--shadow-subtle)] flex items-baseline justify-between gap-2">
+        <span className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-[var(--text-secondary)]">
           {label}
         </span>
-        <span className="text-xl sm:text-3xl font-bold font-mono-code tabular-nums text-[var(--text-primary)]">
+        <span className="text-2xl sm:text-3xl font-extrabold tabular-nums tracking-[-0.02em] text-[var(--brand)]">
           ₹{Number(value || '0').toLocaleString('en-IN')}/kg
         </span>
       </div>
 
       {onQuickIncrement && (
-        <div className="grid grid-cols-4 gap-1.5 sm:gap-2">
+        <div className="grid grid-cols-4 gap-2">
           {[5, 10, 25, 50].map((inc) => (
             <Button
               key={inc}
               variant="secondary"
               size="sm"
               onClick={() => onQuickIncrement(inc)}
-              className="w-full font-mono-code"
+              className="w-full font-bold tabular-nums"
             >
               +₹{inc}
             </Button>
@@ -1314,7 +1320,7 @@ export const Keypad: React.FC<KeypadProps> = ({
             type="button"
             aria-label={k === 'BACK' ? 'Backspace' : k === 'C' ? 'Clear' : undefined}
             onClick={() => handleKey(k)}
-            className="min-h-[46px] sm:min-h-[50px] rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-strong)] hover:bg-[var(--brand-soft)] text-base sm:text-xl font-bold font-mono-code text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-colors"
+            className="min-h-[48px] sm:min-h-[52px] rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--key-border)] hover:border-[var(--brand)] hover:bg-[var(--bg-tint)] shadow-[var(--shadow-subtle)] active:scale-95 text-base sm:text-xl font-bold tabular-nums text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-all"
           >
             {k === 'BACK' ? <Delete className="w-4 h-4 sm:w-5 sm:h-5" aria-hidden="true" /> : k}
           </button>
@@ -1325,7 +1331,7 @@ export const Keypad: React.FC<KeypadProps> = ({
 };
 
 /* ============================================================================
- * 12. SpeciesTile (Weighing Workspace Species Selector — Manglish corner + English)
+ * 12. SpeciesTile (Standardized Tactile Product Tile — Manglish + English)
  * ============================================================================ */
 export interface SpeciesTileProps {
   code: string;
@@ -1349,22 +1355,26 @@ export const SpeciesTile: React.FC<SpeciesTileProps> = ({
     <button
       type="button"
       onClick={onSelect}
-      className={`min-h-[68px] sm:min-h-[78px] px-2.5 py-2.5 sm:px-3.5 sm:py-3 rounded-[var(--radius-card)] border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 sm:gap-2 ${
+      className={`min-h-[76px] sm:min-h-[84px] px-3.5 py-2.5 sm:px-4 sm:py-3 rounded-[var(--radius-panel)] border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 sm:gap-2 active:scale-[0.985] ${
         selected
-          ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
-          : 'bg-[var(--bg-surface)] border-[var(--border-hair)] hover:border-[var(--border-strong)] hover:bg-[var(--bg-tint)]'
+          ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-2 ring-[var(--brand)]/20 shadow-[var(--shadow-sm)]'
+          : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-subtle)] hover:border-[var(--navy-300)] hover:shadow-[var(--shadow-card)]'
       }`}
     >
       <div className="flex items-center justify-between gap-1.5 w-full">
         <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--text-secondary)] truncate">
-          <SpeciesGlyph code={`${code} ${nameEn}`} size={13} className="shrink-0 opacity-80" />
+          <SpeciesGlyph code={`${code} ${nameEn}`} size={14} className="shrink-0" />
           <span className="truncate">{manglishName}</span>
         </span>
-        <span className="text-[10px] sm:text-[11px] font-mono-code font-medium tabular-nums text-[var(--text-muted)] shrink-0">
+        <span
+          className={`text-[10px] sm:text-[11px] font-bold tabular-nums shrink-0 ${
+            selected ? 'text-[var(--brand)]' : 'text-[var(--decor-aqua)]'
+          }`}
+        >
           {floorPriceFormatted}/kg
         </span>
       </div>
-      <div className="text-[13px] sm:text-[15px] font-semibold text-[var(--text-primary)] leading-snug">
+      <div className="text-[13px] sm:text-[15px] font-bold text-[var(--text-primary)] leading-snug tracking-[-0.01em]">
         {nameEn}
       </div>
     </button>
@@ -1391,16 +1401,16 @@ export const ConnectivityBadge: React.FC<ConnectivityBadgeProps> = ({
         type="button"
         onClick={onToggleSimulateOffline}
         title="Click to toggle offline queue simulation"
-        className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-[var(--radius-pill)] border text-xs font-semibold cursor-pointer ${
+        className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-[var(--radius-control)] border text-xs font-bold cursor-pointer transition-colors ${
           online
-            ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border-[var(--navy-200)]'
+            ? 'bg-[var(--decor-aqua-soft)] text-[var(--decor-aqua)] border-[var(--status-ok-border)]'
             : 'bg-[var(--warning-bg)] text-[var(--warning)] border-[var(--warning)]/40'
         }`}
       >
         {online ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
         <span>{online ? 'Online' : 'Offline Queue'}</span>
         {queuedCount > 0 && (
-          <span className="px-1.5 py-0.5 rounded-[var(--radius-pill)] bg-[var(--brand)] text-[var(--brand-fg)] tabular-nums text-[11px] leading-none">
+          <span className="px-1.5 py-0.5 rounded-[var(--radius-chip)] bg-[var(--brand)] text-[var(--brand-fg)] tabular-nums text-[11px] leading-none">
             {queuedCount}
           </span>
         )}
@@ -1410,7 +1420,7 @@ export const ConnectivityBadge: React.FC<ConnectivityBadgeProps> = ({
 };
 
 /* ============================================================================
- * 14. AppShell (Desktop 240px Sidebar on --bg-sunken, Active Pill --brand-soft)
+ * 14. AppShell (Swiggy Partner Crisp White Sidebar + Elevated Top Header)
  *     & DocksideShell (Mobile/Tablet Dockside Layout with >=64px touch targets)
  * ============================================================================ */
 export interface NavItem {
@@ -1436,10 +1446,10 @@ export const SidebarBadge: React.FC<SidebarBadgeProps> = ({
   return (
     <span
       data-testid="sidebar-workspace-badge"
-      className={`min-w-[18px] h-[18px] px-1.5 rounded-[var(--radius-pill)] inline-flex items-center justify-center text-[10px] font-semibold tabular-nums leading-none tracking-tight shrink-0 transition-colors ${
+      className={`min-w-[20px] h-[20px] px-1.5 rounded-[6px] inline-flex items-center justify-center text-[10px] font-bold tabular-nums leading-none tracking-tight shrink-0 transition-colors ${
         active
           ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
-          : 'bg-[var(--sidebar-surface)] text-[var(--sidebar-text-muted)] border border-[var(--border-hair)]'
+          : 'bg-[var(--bg-sunken)] text-[var(--sidebar-text-muted)]'
       }`}
     >
       {label}
@@ -1547,7 +1557,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                   type="button"
                   onClick={() => setMobileNavOpen(false)}
                   aria-label="Close mobile menu"
-                  className="w-8 h-8 rounded-full bg-[var(--sidebar-surface)] border border-[var(--border-hair)] inline-flex items-center justify-center text-[var(--sidebar-text-muted)] hover:text-[var(--sidebar-text)] cursor-pointer"
+                  className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--sidebar-surface)] border border-[var(--border-hair)] inline-flex items-center justify-center text-[var(--sidebar-text-muted)] hover:text-[var(--sidebar-text)] hover:border-[var(--brand)] cursor-pointer transition-colors"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1582,10 +1592,10 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                               onSelectNav(item.id);
                               setMobileNavOpen(false);
                             }}
-                            className={`h-9 w-full px-3 rounded-[var(--radius-pill)] flex items-center justify-between gap-2 text-left text-[13px] transition-colors cursor-pointer ${
+                            className={`h-10 w-full px-3 rounded-[var(--radius-control)] flex items-center justify-between gap-2 text-left text-[13px] transition-colors cursor-pointer ${
                               active
-                                ? 'bg-[var(--sidebar-active)] text-[var(--brand)] font-semibold'
-                                : 'text-[var(--sidebar-text-muted)] font-medium hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)]'
+                                ? 'bg-[var(--sidebar-active)] text-[var(--brand)] font-bold'
+                                : 'text-[var(--sidebar-text-muted)] font-semibold hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)]'
                             }`}
                           >
                             <span className="flex items-center gap-2.5 min-w-0">
@@ -1614,17 +1624,17 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                     setMobileNavOpen(false);
                     operatorCard.onOpenProfile();
                   }}
-                  className="p-2.5 w-full rounded-[var(--radius-card)] bg-[var(--sidebar-surface)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] flex items-center gap-2.5 text-left transition-colors cursor-pointer shadow-[var(--shadow-subtle)]"
+                  className="p-2.5 w-full rounded-[var(--radius-panel)] bg-[var(--sidebar-surface)] border border-[var(--border-hair)] hover:border-[var(--brand)] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
                 >
-                  <span className="w-8 h-8 rounded-full bg-[var(--brand)] text-[var(--brand-fg)] text-xs font-bold inline-flex items-center justify-center shrink-0">
+                  <span className="w-8 h-8 rounded-[var(--radius-chip)] bg-gradient-to-br from-[var(--accent-bright)] to-[var(--brand)] text-white text-xs font-bold inline-flex items-center justify-center shrink-0">
                     {operatorCard.initials}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <div className="text-xs font-semibold text-[var(--sidebar-text)] truncate">
+                    <div className="text-xs font-bold text-[var(--sidebar-text)] truncate">
                       {operatorCard.fullName}
                     </div>
                     <div className="text-[11px] text-[var(--sidebar-text-muted)] truncate">
-                      {operatorCard.roleBadge} · Session & Profile
+                      {operatorCard.roleBadge} · Profile
                     </div>
                   </div>
                 </button>
@@ -1634,11 +1644,11 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
         </div>
       )}
 
-      {/* Calm Light Rounded Sidebar on Tablet (md: 768px+) & Desktop */}
+      {/* Crisp Pure-White Swiggy Partner Sidebar on Tablet (md: 768px+) & Desktop */}
       <aside
         aria-label="Primary Sidebar"
         className={`hidden md:flex shrink-0 bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] border-r border-[var(--sidebar-border)] flex-col justify-between sticky top-0 self-start h-screen h-dvh transition-[width,padding] duration-200 no-print ${
-          sidebarCollapsed ? 'w-[70px] p-2.5 items-center' : 'w-[248px] xl:w-[258px] p-3.5'
+          sidebarCollapsed ? 'w-[72px] p-2.5 items-center' : 'w-[252px] xl:w-[262px] p-4'
         }`}
       >
         <div className="flex flex-col gap-4 w-full min-h-0 flex-1 overflow-y-auto">
@@ -1648,13 +1658,13 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
             }`}
           >
             <div className="flex items-center gap-2.5 min-w-0">
-              <MaritimeCrestSvgEmblem size={32} />
+              <MaritimeCrestSvgEmblem size={34} />
               {!sidebarCollapsed && (
                 <div className="min-w-0">
-                  <div className="text-[15px] font-bold tracking-tight text-[var(--sidebar-text)] truncate">
+                  <div className="text-[16px] font-extrabold tracking-[-0.03em] text-[var(--sidebar-text)] truncate">
                     HarbourOS
                   </div>
-                  <div className="text-[11px] font-medium text-[var(--sidebar-text-muted)] truncate">
+                  <div className="text-[11px] font-semibold text-[var(--sidebar-text-muted)] truncate">
                     {brandSubtitle}
                   </div>
                 </div>
@@ -1666,7 +1676,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
               onClick={() => setSidebarCollapsed((prev) => !prev)}
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="w-7 h-7 shrink-0 rounded-full bg-[var(--sidebar-surface)] border border-[var(--border-hair)] text-[var(--sidebar-text-muted)] hover:border-[var(--border-strong)] hover:text-[var(--sidebar-text)] inline-flex items-center justify-center transition-colors cursor-pointer"
+              className="w-7 h-7 shrink-0 rounded-[var(--radius-chip)] bg-[var(--sidebar-surface)] border border-[var(--border-hair)] text-[var(--sidebar-text-muted)] hover:border-[var(--brand)] hover:text-[var(--brand)] inline-flex items-center justify-center transition-colors cursor-pointer"
             >
               {sidebarCollapsed ? (
                 <PanelLeftOpen className="w-3.5 h-3.5" />
@@ -1680,7 +1690,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
             <div className="w-full">{sidebarHeaderExtra}</div>
           )}
 
-          <nav className="flex flex-col gap-3 w-full" aria-label="Workspace Navigation">
+          <nav className="flex flex-col gap-3.5 w-full" aria-label="Workspace Navigation">
             {navGroups.map((grp) => {
               const groupItems = navItems.filter(
                 (item) => (item.group ?? 'operations') === grp.id
@@ -1689,10 +1699,10 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
               return (
                 <div
                   key={grp.id}
-                  className="flex flex-col gap-0.5 pt-3 border-t border-[var(--sidebar-border)]/70 first:pt-0 first:border-t-0"
+                  className="flex flex-col gap-1 pt-3 border-t border-[var(--sidebar-border)] first:pt-0 first:border-t-0"
                 >
                   {!sidebarCollapsed && (
-                    <div className="px-3 pb-1 text-[11px] font-semibold tracking-[0.03em] text-[var(--sidebar-text-muted)]">
+                    <div className="px-2.5 pb-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
                       {grp.title}
                     </div>
                   )}
@@ -1706,22 +1716,28 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                         onClick={() => onSelectNav(item.id)}
                         title={labelText}
                         aria-label={labelText}
-                        className={`h-9 rounded-[var(--radius-pill)] flex items-center transition-colors cursor-pointer ${
+                        className={`relative h-10 rounded-[var(--radius-control)] flex items-center transition-all cursor-pointer ${
                           sidebarCollapsed
-                            ? 'w-9 mx-auto justify-center px-0'
+                            ? 'w-10 mx-auto justify-center px-0'
                             : 'w-full px-3 justify-between gap-2 text-left'
                         } text-[13px] ${
                           active
-                            ? 'bg-[var(--sidebar-active)] text-[var(--brand)] font-semibold'
-                            : 'text-[var(--sidebar-text-muted)] font-medium hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)]'
+                            ? 'bg-[var(--sidebar-active)] text-[var(--brand)] font-bold'
+                            : 'text-[var(--sidebar-text-muted)] font-semibold hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)]'
                         }`}
                       >
+                        {active && !sidebarCollapsed && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r-full bg-[var(--brand)]"
+                          />
+                        )}
                         <span
                           className={`flex items-center min-w-0 ${
                             sidebarCollapsed ? 'justify-center' : 'gap-2.5'
                           }`}
                         >
-                          <span className={`shrink-0 ${active ? 'text-[var(--brand)]' : 'opacity-75'}`}>
+                          <span className={`shrink-0 ${active ? 'text-[var(--brand)]' : 'opacity-70'}`}>
                             {item.icon}
                           </span>
                           {!sidebarCollapsed && (
@@ -1748,21 +1764,21 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
               onClick={operatorCard.onOpenProfile}
               title={`Operator Profile: ${operatorCard.fullName} (${operatorCard.roleBadge})`}
               aria-label={`Open Operator Profile for ${operatorCard.fullName}`}
-              className={`rounded-[var(--radius-card)] bg-[var(--sidebar-surface)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] shadow-[var(--shadow-subtle)] transition-colors cursor-pointer text-left ${
+              className={`rounded-[var(--radius-panel)] bg-[var(--sidebar-surface)] border border-[var(--border-hair)] hover:border-[var(--brand)] transition-colors cursor-pointer text-left ${
                 sidebarCollapsed
-                  ? 'w-9 h-9 mx-auto flex items-center justify-center p-0 rounded-full'
+                  ? 'w-10 h-10 mx-auto flex items-center justify-center p-0'
                   : 'p-2.5 w-full flex items-center gap-2.5'
               }`}
             >
-              <span className="w-7 h-7 rounded-full bg-[var(--brand)] text-[var(--brand-fg)] text-xs font-bold inline-flex items-center justify-center shrink-0">
+              <span className="w-8 h-8 rounded-[var(--radius-chip)] bg-gradient-to-br from-[var(--accent-bright)] to-[var(--brand)] text-white text-xs font-bold inline-flex items-center justify-center shrink-0">
                 {operatorCard.initials}
               </span>
               {!sidebarCollapsed && (
                 <div className="min-w-0 flex-1">
-                  <div className="text-xs font-semibold text-[var(--sidebar-text)] truncate">
+                  <div className="text-xs font-bold text-[var(--sidebar-text)] truncate">
                     {operatorCard.fullName}
                   </div>
-                  <div className="text-[11px] text-[var(--sidebar-text-muted)] truncate">
+                  <div className="text-[11px] font-medium text-[var(--sidebar-text-muted)] truncate">
                     {operatorCard.roleBadge}
                   </div>
                 </div>
@@ -1774,20 +1790,20 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
 
       {/* Main Workspace Viewport */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-13 sm:h-14 px-3 sm:px-6 lg:px-8 bg-[var(--bg-surface)]/95 backdrop-blur-sm border-b border-[var(--border-hair)] flex items-center justify-between gap-2 sm:gap-4 no-print">
+        <header className="sticky top-0 z-30 h-14 sm:h-16 px-3.5 sm:px-6 lg:px-8 bg-white/95 backdrop-blur-md border-b border-[var(--border-hair)] shadow-[var(--shadow-topbar)] flex items-center justify-between gap-2 sm:gap-4 no-print">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <span className="md:hidden shrink-0" aria-hidden="true">
-              <MaritimeCrestSvgEmblem size={28} />
+              <MaritimeCrestSvgEmblem size={30} />
             </span>
             {headerLeft ? (
               <div className="min-w-0 flex-1">{headerLeft}</div>
             ) : (
-              <span className="text-sm font-semibold text-[var(--text-primary)] truncate">
+              <span className="text-sm font-bold text-[var(--text-primary)] truncate">
                 {activeItem?.labelEn ?? 'Workspace'}
               </span>
             )}
           </div>
-          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
+          <div className="flex items-center gap-2 shrink-0">
             {headerRight}
           </div>
         </header>
@@ -1797,7 +1813,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
           <nav
             aria-label="Mobile Workspace Navigation"
             data-testid="mobile-bottom-nav"
-            className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--bg-surface)] border-t border-[var(--border-hair)] shadow-[var(--shadow-overlay)] pb-[env(safe-area-inset-bottom)] no-print"
+            className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[var(--border-hair)] shadow-[var(--shadow-overlay)] pb-[env(safe-area-inset-bottom)] no-print"
           >
             <ul className="flex items-stretch justify-around px-1.5 pt-1.5 pb-1.5 gap-1">
               {(navItems.length > 5 ? navItems.slice(0, 4) : navItems).map((item) => {
@@ -1814,7 +1830,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                       className="w-full min-h-[54px] flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-[0.97] transition-transform"
                     >
                       <span
-                        className={`h-7 w-12 rounded-[var(--radius-pill)] inline-flex items-center justify-center transition-colors ${
+                        className={`h-7 w-12 rounded-[var(--radius-control)] inline-flex items-center justify-center transition-colors ${
                           active
                             ? 'bg-[var(--brand-soft)] text-[var(--brand)]'
                             : 'text-[var(--text-secondary)]'
@@ -1825,7 +1841,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                       <span
                         className={`max-w-full truncate px-0.5 text-[11px] leading-none ${
                           active
-                            ? 'font-semibold text-[var(--brand)]'
+                            ? 'font-bold text-[var(--brand)]'
                             : 'font-medium text-[var(--text-secondary)]'
                         }`}
                       >
@@ -1843,7 +1859,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                     aria-label="More workspaces"
                     className="w-full min-h-[54px] flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-[0.97] transition-transform"
                   >
-                    <span className="h-7 w-12 rounded-[var(--radius-pill)] inline-flex items-center justify-center text-[var(--text-secondary)]">
+                    <span className="h-7 w-12 rounded-[var(--radius-control)] inline-flex items-center justify-center text-[var(--text-secondary)]">
                       <Menu className="w-5 h-5" />
                     </span>
                     <span className="text-[11px] leading-none font-medium text-[var(--text-secondary)]">
@@ -1858,9 +1874,9 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
 
         {/* Main Workspace Canvas */}
         <main
-          className={`flex-1 w-full max-w-[1440px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-4 ${
-            showBottomNav ? 'pb-[calc(88px+env(safe-area-inset-bottom))]' : 'pb-8'
-          } md:pb-8 sm:pt-6 flex flex-col gap-5`}
+          className={`flex-1 w-full max-w-[1440px] mx-auto px-3.5 sm:px-6 lg:px-8 pt-5 ${
+            showBottomNav ? 'pb-[calc(88px+env(safe-area-inset-bottom))]' : 'pb-10'
+          } md:pb-10 sm:pt-6 flex flex-col gap-5`}
         >
           {workspaceTopBar}
           {children}
@@ -1890,12 +1906,12 @@ export const DocksideShell: React.FC<ShellLayoutProps> = ({
         placement="fixed"
       />
       <SpeciesGlyphSprite />
-      <header className="sticky top-0 z-30 px-3 sm:px-6 lg:px-8 py-3 bg-[var(--bg-surface)]/95 backdrop-blur-sm border-b border-[var(--border-hair)] flex flex-wrap items-center justify-between gap-3 no-print">
+      <header className="sticky top-0 z-30 px-3 sm:px-6 lg:px-8 py-3 bg-white/95 backdrop-blur-md border-b border-[var(--border-hair)] shadow-[var(--shadow-topbar)] flex flex-wrap items-center justify-between gap-3 no-print">
         <div className="flex items-center gap-2.5">
           <MaritimeCrestSvgEmblem size={36} />
           <div>
-            <span className="text-base font-bold text-[var(--text-primary)]">HarbourOS</span>
-            <span className="text-xs text-[var(--text-muted)] ml-2">{brandSubtitle}</span>
+            <span className="text-base font-extrabold tracking-[-0.02em] text-[var(--text-primary)]">HarbourOS</span>
+            <span className="text-xs font-medium text-[var(--text-muted)] ml-2">{brandSubtitle}</span>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">{headerRight}</div>
@@ -1908,7 +1924,7 @@ export const DocksideShell: React.FC<ShellLayoutProps> = ({
 
       <nav
         aria-label="Dockside Workspace Switcher"
-        className="fixed bottom-0 inset-x-0 z-40 bg-[var(--bg-surface)] border-t border-[var(--border-strong)] px-2 sm:px-4 py-2 flex items-center justify-around gap-1.5 sm:gap-2 no-print"
+        className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[var(--border-hair)] shadow-[var(--shadow-overlay)] px-2 sm:px-4 py-2 flex items-center justify-around gap-1.5 sm:gap-2 no-print"
       >
         {navItems.slice(0, 4).map((item) => {
           const active = item.id === activeNavId;
@@ -1917,10 +1933,10 @@ export const DocksideShell: React.FC<ShellLayoutProps> = ({
               key={item.id}
               type="button"
               onClick={() => onSelectNav(item.id)}
-              className={`min-h-[64px] flex-1 max-w-[260px] px-2.5 sm:px-4 rounded-[var(--radius-pill)] flex items-center justify-center gap-1.5 sm:gap-2.5 text-xs sm:text-sm font-semibold whitespace-nowrap transition-colors cursor-pointer ${
+              className={`min-h-[60px] flex-1 max-w-[260px] px-2.5 sm:px-4 rounded-[var(--radius-control)] flex items-center justify-center gap-1.5 sm:gap-2.5 text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
                 active
-                  ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
-                  : 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] hover:bg-[var(--navy-200)]'
+                  ? 'bg-gradient-to-r from-[var(--accent-bright)] to-[var(--brand)] text-white shadow-[var(--shadow-cta)]'
+                  : 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] hover:bg-[var(--navy-100)]'
               }`}
             >
               <span className="shrink-0">{item.icon}</span>

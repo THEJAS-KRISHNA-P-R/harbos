@@ -238,7 +238,7 @@ export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
           <button
             type="button"
             onClick={onPrint}
-            className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--brand)] text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
+            className="h-9 px-3.5 rounded-[var(--radius-control)] bg-[var(--brand)] text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
           >
             <Printer className="w-3.5 h-3.5" />
             Print ({printFormat})
@@ -251,7 +251,7 @@ export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
             disabled={directPrintBusy}
             onClick={() => void handleDirectHardwarePrint()}
             title="Send ESC/POS directly to paired USB/Serial or Bluetooth thermal printer"
-            className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+            className="h-9 px-3.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--control-border)] hover:border-[var(--brand)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
           >
             <Usb className="w-3.5 h-3.5 text-[var(--brand)]" />
             {directPrintBusy ? 'Sending…' : 'Direct USB/BT'}
@@ -262,7 +262,7 @@ export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
           data-testid="slip-download-pdf-btn"
           onClick={handleDownloadPdf}
           title={`Download formatted ${printFormat} PDF receipt`}
-          className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
+          className="h-9 px-3.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--control-border)] hover:border-[var(--brand)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer"
         >
           <FileDown className="w-3.5 h-3.5 text-[var(--brand)]" />
           Download PDF ({printFormat})
@@ -272,7 +272,7 @@ export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
           target="_blank"
           rel="noopener noreferrer"
           data-testid="slip-whatsapp-share-link"
-          className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--navy-200)] hover:bg-[var(--navy-200)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors"
+          className="h-9 px-3.5 rounded-[var(--radius-control)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--navy-200)] hover:bg-[var(--navy-100)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors"
         >
           <MessageSquare className="w-3.5 h-3.5" />
           WhatsApp Receipt
@@ -281,7 +281,7 @@ export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
           type="button"
           data-testid="slip-copy-whatsapp-btn"
           onClick={() => void handleCopyWhatsAppText()}
-          className="h-8 px-2.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hair)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 text-xs font-medium transition-colors cursor-pointer"
+          className="h-9 px-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--control-border)] hover:border-[var(--brand)] hover:text-[var(--text-primary)] inline-flex items-center gap-1 text-xs font-semibold transition-colors cursor-pointer"
         >
           {copiedWhatsApp ? (
             <>

@@ -215,7 +215,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               type="button"
               disabled={resetting}
               onClick={this.handleReset}
-              className="h-10 px-4 rounded-[var(--radius-pill)] bg-[var(--brand)] text-[var(--brand-fg)] border border-[var(--brand)] hover:bg-[var(--brand-hover)] hover:border-[var(--brand-hover)] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
+              className="h-10 px-4 rounded-[var(--radius-control)] bg-[var(--brand)] text-[var(--brand-fg)] border border-[var(--brand)] hover:bg-[var(--brand-hover)] hover:border-[var(--brand-hover)] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
             >
               <RotateCcw
                 className={`w-4 h-4 shrink-0 ${resetting ? 'animate-spin' : ''}`}
@@ -227,7 +227,7 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
             <button
               type="button"
               onClick={handleSecondary}
-              className="h-10 px-4 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-strong)] hover:bg-[var(--bg-tint)] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
+              className="h-10 px-4 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--control-border)] hover:bg-[var(--bg-tint)] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer"
             >
               <RefreshCw className="w-4 h-4 shrink-0" aria-hidden="true" />
               <span>{secondaryAction?.label ?? reloadLabel}</span>

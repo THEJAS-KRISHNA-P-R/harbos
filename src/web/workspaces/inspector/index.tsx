@@ -601,7 +601,7 @@ export const InspectorWorkspace: React.FC<{
                   type="button"
                   aria-label="Decrease temperature by 0.5 degrees"
                   onClick={() => setCoreTempC((prev) => stepTemperatureC(prev, -0.5))}
-                  className="w-11 h-11 rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] border border-[var(--border-strong)] text-[var(--text-primary)] inline-flex items-center justify-center cursor-pointer shrink-0"
+                  className="w-11 h-11 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors shrink-0"
                 >
                   <Minus className="w-4 h-4" />
                 </button>
@@ -611,13 +611,13 @@ export const InspectorWorkspace: React.FC<{
                   step="0.1"
                   value={coreTempC}
                   onChange={(e) => setCoreTempC(e.target.value)}
-                  className="flex-1 min-w-0 h-11 text-center font-mono-code text-base font-bold tabular-nums rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-strong)] text-[var(--text-primary)]"
+                  className="flex-1 min-w-0 h-11 text-center font-mono-code text-base font-extrabold tabular-nums rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
                 />
                 <button
                   type="button"
                   aria-label="Increase temperature by 0.5 degrees"
                   onClick={() => setCoreTempC((prev) => stepTemperatureC(prev, 0.5))}
-                  className="w-11 h-11 rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] border border-[var(--border-strong)] text-[var(--text-primary)] inline-flex items-center justify-center cursor-pointer shrink-0"
+                  className="w-11 h-11 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors shrink-0"
                 >
                   <Plus className="w-4 h-4" />
                 </button>

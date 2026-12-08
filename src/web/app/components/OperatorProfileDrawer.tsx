@@ -234,8 +234,8 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
       }
     >
       <div className="flex flex-col gap-5">
-        <div className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex items-center gap-3.5">
-          <div className="w-11 h-11 rounded-[var(--radius-pill)] bg-[var(--brand)] text-[var(--brand-fg)] text-sm font-bold flex items-center justify-center shrink-0">
+        <div className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-tint)] border border-[var(--tint-soft-border)] flex items-center gap-3.5">
+          <div className="w-11 h-11 rounded-[var(--radius-control)] bg-gradient-to-br from-[var(--accent-bright)] to-[var(--brand)] text-[var(--brand-fg)] text-sm font-bold flex items-center justify-center shrink-0 shadow-[var(--shadow-cta)]">
             {activeInitials}
           </div>
           <div className="min-w-0 flex-1">
@@ -393,7 +393,7 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
                       <span className="text-sm font-bold text-[var(--text-primary)]">
                         {meta.titleEn}
                       </span>
-                      <span className="text-[11px] font-mono-code px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] text-[var(--text-secondary)] whitespace-nowrap shrink-0 leading-none">
+                      <span className="text-[11px] font-mono-code px-2 py-0.5 rounded-[var(--radius-chip)] bg-[var(--bg-sunken)] text-[var(--text-secondary)] whitespace-nowrap shrink-0 leading-none">
                         {meta.statutoryRef}
                       </span>
                     </div>

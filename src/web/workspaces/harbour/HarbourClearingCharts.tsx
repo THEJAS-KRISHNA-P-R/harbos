@@ -82,13 +82,13 @@ export const HarbourClearingCharts: React.FC<{
               : 'Volume-weighted cleared ₹/kg compared against Kerala Act 16 §19 statutory minimum reserve'
           }
           actions={
-            <span className="inline-flex items-center gap-3 text-[11px] text-[var(--text-muted)]">
+            <span className="inline-flex items-center gap-3 text-[11px] font-semibold text-[var(--text-muted)]">
               <span className="inline-flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-[3px] bg-[var(--brand)]" />
                 Cleared ₹/kg
               </span>
               <span className="inline-flex items-center gap-1.5">
-                <span className="w-2.5 h-0.5 bg-[var(--decor-sun)]" />
+                <span className="w-2.5 h-0.5 bg-[var(--ink-deep)]" />
                 §19 Floor
               </span>
             </span>
@@ -185,8 +185,8 @@ export const HarbourClearingCharts: React.FC<{
                         x={152}
                         y={y + 6}
                         width={356}
-                        height={14}
-                        rx={4}
+                        height={15}
+                        rx={6}
                         fill="var(--bg-sunken)"
                       />
                       {/* Cleared price bar */}
@@ -194,18 +194,18 @@ export const HarbourClearingCharts: React.FC<{
                         x={152}
                         y={y + 6}
                         width={clearedW}
-                        height={14}
-                        rx={4}
-                        fill={row.trend === 'BELOW_FLOOR' ? 'var(--warning)' : 'var(--brand)'}
-                        opacity={hoveredSpeciesId && !isHovered ? 0.55 : 1}
+                        height={15}
+                        rx={6}
+                        fill={row.trend === 'BELOW_FLOOR' ? 'var(--chart-warn)' : 'var(--brand)'}
+                        opacity={hoveredSpeciesId && !isHovered ? 0.5 : 1}
                       />
                       {/* §19 Floor Price vertical tick marker */}
                       <line
                         x1={floorX}
                         y1={y + 2}
                         x2={floorX}
-                        y2={y + 24}
-                        stroke="var(--decor-sun)"
+                        y2={y + 25}
+                        stroke="var(--ink-deep)"
                         strokeWidth={2.2}
                         strokeLinecap="round"
                       />
@@ -280,10 +280,10 @@ export const HarbourClearingCharts: React.FC<{
                 aria-label="95 percent fisherman net settlement and 5 percent statutory commission pool"
               >
                 <div className="h-full bg-[var(--brand)]" style={{ width: '95%' }} />
-                <div className="h-full bg-[var(--decor-aqua)]" style={{ width: '2%' }} />
-                <div className="h-full bg-[var(--decor-sun)]" style={{ width: '1%' }} />
-                <div className="h-full bg-[var(--navy-400)]" style={{ width: '1%' }} />
-                <div className="h-full bg-[var(--navy-300)]" style={{ width: '1%' }} />
+                <div className="h-full bg-[var(--status-ok)]" style={{ width: '2%' }} />
+                <div className="h-full bg-[var(--chart-amber)]" style={{ width: '1%' }} />
+                <div className="h-full bg-[var(--text-secondary)]" style={{ width: '1%' }} />
+                <div className="h-full bg-[var(--chart-slate)]" style={{ width: '1%' }} />
               </div>
             </div>
 
@@ -297,25 +297,25 @@ export const HarbourClearingCharts: React.FC<{
                   amount: settlementTotals.fishermanNetPaise,
                 },
                 {
-                  dot: 'bg-[var(--decor-aqua)]',
+                  dot: 'bg-[var(--status-ok)]',
                   label: 'Fisher Annual Bonus Escrow (40% of 5%)',
                   account: '2300-ESC',
                   amount: settlementTotals.fisherBonusPaise,
                 },
                 {
-                  dot: 'bg-[var(--decor-sun)]',
+                  dot: 'bg-[var(--chart-amber)]',
                   label: 'Licensed Auctioneer Share (20% of 5%)',
                   account: '2150-LIC',
                   amount: settlementTotals.auctioneerPaise,
                 },
                 {
-                  dot: 'bg-[var(--navy-400)]',
+                  dot: 'bg-[var(--text-secondary)]',
                   label: 'Harbour Management Society (20% of 5%)',
                   account: '2100-HMS',
                   amount: settlementTotals.hmsFundPaise,
                 },
                 {
-                  dot: 'bg-[var(--navy-300)]',
+                  dot: 'bg-[var(--chart-slate)]',
                   label: 'Primary Co-op Society Pool (20% of 5%)',
                   account: '2200-COOP',
                   amount: settlementTotals.coopPoolPaise,
@@ -326,10 +326,10 @@ export const HarbourClearingCharts: React.FC<{
                   className="py-2 flex items-center justify-between gap-2 text-xs"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className={`w-2 h-2 rounded-full shrink-0 ${item.dot}`} />
+                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${item.dot}`} />
                     <span className="text-[var(--text-secondary)] truncate">{item.label}</span>
                   </div>
-                  <span className="font-mono-code font-semibold text-[var(--text-primary)] shrink-0">
+                  <span className="font-bold tabular-nums text-[var(--text-primary)] shrink-0">
                     {formatInrFromPaise(item.amount)}
                   </span>
                 </div>
@@ -339,16 +339,16 @@ export const HarbourClearingCharts: React.FC<{
             {/* UTR Nodal Bank Reconciliation Progress */}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-semibold text-[var(--text-primary)]">
+                <span className="font-bold text-[var(--text-primary)]">
                   Nodal Bank UTR Settlement
                 </span>
-                <span className="font-mono-code font-bold text-[var(--brand)]">
+                <span className="font-bold tabular-nums text-[var(--decor-aqua)]">
                   {reconciliationRatePct}% ({reconciledBatchesCount}/{data.payoutBatches.length} batches)
                 </span>
               </div>
-              <div className="h-2 w-full rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] overflow-hidden">
+              <div className="h-2.5 w-full rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] overflow-hidden">
                 <div
-                  className="h-full rounded-[var(--radius-pill)] bg-[var(--decor-aqua)] transition-all duration-300"
+                  className="h-full rounded-[var(--radius-pill)] bg-[var(--status-ok)] transition-all duration-300"
                   style={{ width: `${Math.min(100, Math.max(4, reconciliationRatePct))}%` }}
                 />
               </div>

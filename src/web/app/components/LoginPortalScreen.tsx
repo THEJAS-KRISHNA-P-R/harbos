@@ -100,31 +100,33 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
 
   return (
     <div className="min-h-screen flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)]">
-      {/* Hero: brand, language toggle, workflow strip, promise */}
-      <header className="bg-[var(--bg-sunken)] bg-pattern-isobath border-b border-[var(--border-hair)] rounded-b-[32px] px-5 pt-[calc(16px+env(safe-area-inset-top))] pb-14 sm:pb-16 flex flex-col items-center">
+      {/* Hero: Maritime Navy Elevated Portal Header */}
+      <header className="harbour-hero-gradient text-white rounded-b-[32px] px-5 pt-[calc(18px+env(safe-area-inset-top))] pb-14 sm:pb-16 flex flex-col items-center">
         <div className="w-full max-w-[460px] flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <MaritimeCrestSvgEmblem size={34} />
-            <span className="text-lg font-bold tracking-tight text-[var(--text-primary)]">
+            <span className="w-9 h-9 rounded-[var(--radius-control)] bg-white text-[var(--brand)] inline-flex items-center justify-center shadow-md">
+              <MaritimeCrestSvgEmblem size={30} className="shadow-none" />
+            </span>
+            <span className="text-lg font-extrabold tracking-tight text-white">
               HarbourOS
             </span>
           </div>
           {onOpenOnboarding && isDevSandbox && (
-            <Button
-              variant="outline"
-              size="sm"
-              icon={<Building2 className="w-3.5 h-3.5" />}
+            <button
+              type="button"
               onClick={onOpenOnboarding}
+              className="h-9 px-3.5 rounded-[var(--radius-control)] bg-white/12 hover:bg-white/22 text-white border border-white/25 inline-flex items-center gap-1.5 text-xs font-bold transition-colors cursor-pointer"
             >
+              <Building2 className="w-3.5 h-3.5" />
               Onboard Harbour
-            </Button>
+            </button>
           )}
         </div>
-        <DawnHarbourHeroScene className="mt-5" />
-        <p className="mt-4 text-[11px] font-bold uppercase tracking-[0.12em] text-[var(--brand)]">
+        <DawnHarbourHeroScene className="mt-5 opacity-95" />
+        <p className="mt-4 text-[11px] font-bold uppercase tracking-[0.14em] text-[var(--hero-ink-soft)]">
           {t('login.harbour')}
         </p>
-        <p className="mt-1.5 max-w-[320px] text-center text-[15px] leading-snug text-[var(--text-secondary)]">
+        <p className="mt-1.5 max-w-[320px] text-center text-[15px] font-medium leading-snug text-white">
           {t('login.tagline')}
         </p>
       </header>
@@ -266,7 +268,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                         : 'bg-[var(--bg-sunken)] border-[var(--border-hair)]'
                     }`}
                   >
-                    <span className="w-9 h-9 shrink-0 rounded-[var(--radius-pill)] bg-[var(--brand)] text-[var(--brand-fg)] text-xs font-bold font-mono-code inline-flex items-center justify-center">
+                    <span className="w-9 h-9 shrink-0 rounded-[var(--radius-chip)] bg-[var(--brand)] text-[var(--brand-fg)] text-xs font-bold font-mono-code inline-flex items-center justify-center">
                       {formatOperatorInitials(op.full_name)}
                     </span>
                     <div className="min-w-0 flex-1">

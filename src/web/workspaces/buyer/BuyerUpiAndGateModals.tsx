@@ -114,7 +114,7 @@ export const BuyerUpiPayCard: React.FC<{
             <a
               href={upiUri}
               data-testid="buyer-upi-deeplink"
-              className="h-9 px-4 rounded-[var(--radius-pill)] bg-[var(--brand)] text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors"
+              className="h-9 px-4 rounded-[var(--radius-control)] bg-[var(--brand)] text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               Pay via UPI App

@@ -564,7 +564,7 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
               aria-label="CSV Export View Scope"
               value={csvExportScope}
               onChange={(e) => setCsvExportScope(e.target.value as LedgerCsvExportScope)}
-              className="h-8 px-2.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border-hair)] text-xs font-medium text-[var(--text-primary)] cursor-pointer focus:outline-none focus:border-[var(--brand)]"
+              className="h-9 px-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-xs font-medium text-[var(--text-primary)] cursor-pointer focus:outline-none focus:border-[var(--brand)]"
             >
               <option value="LEDGER_ENTRIES">Entries CSV</option>
               <option value="PAYOUT_BATCHES">Batches CSV</option>

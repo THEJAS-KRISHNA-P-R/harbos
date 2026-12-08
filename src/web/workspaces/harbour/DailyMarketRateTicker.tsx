@@ -44,29 +44,29 @@ export const DailyMarketRateTicker: React.FC<{
           return (
             <div
               key={row.speciesId}
-              className="rounded-[var(--radius-panel)] border border-[var(--border-hair)] bg-[var(--bg-surface)] p-3.5 flex flex-col gap-2"
+              className="rounded-[var(--radius-panel)] border border-[var(--border-hair)] bg-[var(--bg-surface)] shadow-[var(--shadow-subtle)] hover:shadow-[var(--shadow-card-hover)] hover:border-[var(--tint-border)] transition-all p-3.5 flex flex-col gap-2.5"
             >
               <div className="flex items-start justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] inline-flex items-center justify-center shrink-0">
-                    <SpeciesGlyph code={`${row.code} ${row.nameEn}`} size={18} />
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--brand-soft)] border border-[var(--tint-soft-border)] inline-flex items-center justify-center shrink-0">
+                    <SpeciesGlyph code={`${row.code} ${row.nameEn}`} size={20} />
                   </span>
                   <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-bold text-[var(--text-primary)] truncate">
+                    <div className="text-xs sm:text-sm font-bold text-[var(--text-primary)] tracking-[-0.01em] truncate">
                       {row.nameEn}
                     </div>
-                    <div className="text-[11px] text-[var(--text-muted)] truncate">
+                    <div className="text-[11px] font-medium text-[var(--text-muted)] truncate">
                       {manglish || row.code}
                     </div>
                   </div>
                 </div>
                 <span
-                  className={`text-[11px] font-semibold tabular-nums inline-flex items-center gap-0.5 shrink-0 ${
+                  className={`px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold tabular-nums inline-flex items-center gap-0.5 shrink-0 ${
                     row.trend === 'BELOW_FLOOR'
-                      ? 'text-[var(--warning)]'
+                      ? 'bg-[var(--warning-bg)] text-[var(--warning)]'
                       : row.trend === 'ABOVE_FLOOR'
-                      ? 'text-[var(--brand)]'
-                      : 'text-[var(--text-muted)]'
+                      ? 'bg-[var(--decor-aqua-soft)] text-[var(--decor-aqua)]'
+                      : 'bg-[var(--bg-sunken)] text-[var(--text-muted)]'
                   }`}
                 >
                   {row.trend === 'ABOVE_FLOOR' ? (
@@ -82,12 +82,12 @@ export const DailyMarketRateTicker: React.FC<{
                 </span>
               </div>
 
-              <div className="flex items-baseline justify-between gap-2 pt-1 border-t border-[var(--border-hair)]">
-                <div className="text-lg font-bold tabular-nums text-[var(--text-primary)]">
+              <div className="flex items-baseline justify-between gap-2 pt-1.5 border-t border-[var(--border-hair)]">
+                <div className="text-lg font-extrabold tabular-nums tracking-[-0.02em] text-[var(--text-primary)]">
                   {formatInrFromPaise(row.avgPricePaisePerKg)}
-                  <span className="text-xs font-medium text-[var(--text-muted)]">/kg</span>
+                  <span className="text-xs font-semibold text-[var(--text-muted)]">/kg</span>
                 </div>
-                <div className="text-[11px] tabular-nums text-[var(--text-secondary)]">
+                <div className="text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
                   Floor {formatInrFromPaise(row.floorPricePaisePerKg)}
                 </div>
               </div>
@@ -98,7 +98,7 @@ export const DailyMarketRateTicker: React.FC<{
                     ? `Range ${formatInrFromPaise(row.lowPricePaisePerKg)}–${formatInrFromPaise(row.highPricePaisePerKg)}`
                     : 'No hammers yet'}
                 </span>
-                <span className="shrink-0 font-medium text-[var(--text-secondary)]">
+                <span className="shrink-0 font-semibold text-[var(--text-secondary)]">
                   {row.salesCount > 0
                     ? `${formatKgFromGrams(row.soldGrams)} sold`
                     : `${formatKgFromGrams(row.landedGrams)} landed`}

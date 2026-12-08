@@ -296,7 +296,7 @@ export const TripCrewShareCard: React.FC<TripCrewShareCardProps> = ({
               target="_blank"
               rel="noopener noreferrer"
               data-testid="crew-whatsapp-share-link"
-              className="h-9 px-4 rounded-[var(--radius-pill)] bg-[var(--brand)] text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors"
+              className="h-9 px-4 rounded-[var(--radius-control)] bg-[var(--brand)] text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] shadow-[var(--shadow-cta)] inline-flex items-center gap-1.5 text-xs font-semibold transition-all active:scale-[0.985]"
             >
               <MessageSquare className="w-3.5 h-3.5" />
               Share Crew Slip on WhatsApp ({locale === 'ml' ? 'മലയാളം' : 'EN'})

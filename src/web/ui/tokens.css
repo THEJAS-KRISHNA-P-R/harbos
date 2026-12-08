@@ -1,6 +1,6 @@
-/* HarbourOS Design System Tokens — Cohesive Industrial Navy-on-Off-White Rounded Theme */
+/* HarbourOS Design System Tokens — Maritime Navy-on-Off-White Palette (ADR-009) + Standardized Consumer UI Geometry */
 :root {
-  /* Navy Brand Scale */
+  /* Authentic HarbourOS Maritime Navy Scale */
   --navy-50: #F1F4F9;
   --navy-100: #E2E8F2;
   --navy-200: #C5D0E3;
@@ -13,57 +13,78 @@
   --navy-900: #0F1F3D;
   --navy-950: #0A1630;
 
-  /* Surfaces: warm alabaster off-white canvas + crisp white cards */
-  --bg-app: #F6F6F3;      /* primary page canvas */
-  --bg-sunken: #ECECE7;   /* sidebar, table headers, quiet recessed wells */
-  --bg-surface: #FFFFFF;  /* cards, drawers, modals, inputs */
-  --bg-tint: #F1F4F9;     /* subtle navy row hover & selection wash */
-  --scrim: rgba(15, 31, 61, 0.42);
+  /* Semantic Accent & Surface Tokens (Zero Green per ADR-009 — Ocean Cobalt & Coastal Amber) */
+  --accent-bright: #2D4A80;
+  --accent-mid: #1F3866;
+  --accent-deep: #162A4F;
+  --tint-border: #C5D0E3;
+  --tint-soft-border: #D8E1EE;
+  --tint-hover: #F1F4F9;
+  --tint-hover-strong: #E6EBF4;
+  --status-ok: #1B5E92;
+  --status-ok-deep: #144973;
+  --status-ok-live: #38BDF8;
+  --status-ok-border: #B8D6EE;
+  --chart-amber: #C47A16;
+  --chart-warn: #8A5300;
+  --control-border: #C8D1E0;
+  --key-border: #D2DAE6;
+  --chart-slate: #8A98B0;
+  --ink-deep: #0F1F3D;
+  --hero-ink-soft: #C5D4EE;
+  --hero-ink-sub: #DCE6F7;
 
-  /* Calm Light Sidebar Rail (harmonized with warm off-white canvas) */
-  --sidebar-bg: #ECECE7;
-  --sidebar-surface: #FFFFFF;
-  --sidebar-hover: #E3E6EC;
-  --sidebar-active: #E4EAF5;
-  --sidebar-border: #DCDCD5;
+  /* Crisp HarbourOS Light Surfaces: warm off-white canvas + pure white elevated cards */
+  --bg-app: #F6F6F3;      /* authentic HarbourOS off-white page canvas */
+  --bg-sunken: #ECEDE8;   /* subtle recessed wells & input trays */
+  --bg-surface: #FFFFFF;  /* pure white elevated cards, topbar, sidebar, modals */
+  --bg-tint: #F1F4F9;     /* clean navy-50 hover & selection wash */
+  --scrim: rgba(15, 31, 61, 0.48);
+
+  /* Standardized Pure-White Sidebar Rail (Navy Active Highlight) */
+  --sidebar-bg: #FFFFFF;
+  --sidebar-surface: #F7F8FA;
+  --sidebar-hover: #F1F4F9;
+  --sidebar-active: #E6EBF4;
+  --sidebar-border: #DDE2EA;
   --sidebar-text: #0F1F3D;
-  --sidebar-text-muted: #525B6B;
+  --sidebar-text-muted: #5A6882;
 
-  /* Text Hierarchy (WCAG AA/AAA verified) */
-  --text-primary: #0F1F3D;   /* >15:1 on bg-app & bg-surface */
-  --text-secondary: #3C4759; /* >8.2:1 on bg-app & bg-surface */
-  --text-muted: #566073;     /* >5.5:1 on bg-app, >6.0:1 on surface */
+  /* Maritime Ink Hierarchy (WCAG AA/AAA verified) */
+  --text-primary: #0F1F3D;   /* 15.11:1 on bg-app */
+  --text-secondary: #3B4A66; /* 8.23:1 on bg-app */
+  --text-muted: #5A6882;     /* 5.19:1 on bg-app, 5.62:1 on bg-surface */
 
   /* Hairline & Strong Borders */
-  --border-hair: #DFE2E6;    /* subtle card & table dividers */
-  --border-strong: #6E7A8E;  /* inputs, outline controls, focus borders (>3.7:1) */
+  --border-hair: #DDE2EA;    /* crisp card & row dividers */
+  --border-strong: #74829F;  /* inputs, outline controls (3.57:1 on bg-app) */
 
-  /* Brand = Maritime Navy */
-  --brand: #1F3866;          /* >11.1:1 with white text */
-  --brand-hover: #162A4F;    /* >14.1:1 */
+  /* Primary Brand = Authentic HarbourOS Maritime Navy */
+  --brand: #1F3866;          /* 11.57:1 with #FFFFFF */
+  --brand-hover: #162A4F;    /* 14.21:1 with #FFFFFF */
   --brand-fg: #FFFFFF;
-  --brand-soft: #E4EAF5;     /* active pills, soft navy highlights */
-  --brand-soft-fg: #162A4F;
-  --focus: #2D4A80;          /* accessible focus ring */
+  --brand-soft: #E6EBF4;     /* soft maritime navy selection wash */
+  --brand-soft-fg: #162A4F;  /* 11.88:1 on #E6EBF4 */
+  --focus: #2D4A80;          /* crisp maritime focus ring (8.07:1) */
 
-  /* Semantic Palette (zero green anywhere) */
+  /* Semantic Status Palette (Zero Green — Ocean Cobalt, Coastal Amber, Crimson) */
   --danger: #B42318;
   --danger-bg: #FDECEA;
   --danger-fg: #8A1C13;
   --warning: #8A5300;
   --warning-bg: #FFF4DB;
-  --amber-500: #B86E00;
+  --amber-500: #C47A16;
   --status-warn-bg: #FFF4DB;
   --status-warn-fg: #8A5300;
   --info: #1B5E92;
   --info-bg: #E3F0FA;
 
-  /* Decorative Accent Tokens (WCAG AAA contrast verified) */
-  --decor-aqua: #007A8A;
-  --decor-aqua-soft: #E4F2F4;
-  --decor-sun: #B36200;
-  --decor-sun-soft: #FDF0DB;
-  --decor-sand: #ECE5D8;
+  /* Decorative & Positive Accent Tokens (WCAG AAA 7.0:1 ink on soft fills, >=3.0:1 on white) */
+  --decor-aqua: #1B5E92;       /* Ocean Cobalt verified accent (6.8:1 on #FFFFFF) */
+  --decor-aqua-soft: #E3F0FA;  /* Soft ocean wash (#0F1F3D ink > 14.2:1) */
+  --decor-sun: #8A5300;        /* Coastal Amber accent (6.3:1 on #FFFFFF) */
+  --decor-sun-soft: #FFF4DB;   /* Warm coastal sand-amber fill (#0F1F3D ink > 14.9:1) */
+  --decor-sand: #F2EFE9;       /* Warm stone tile fill (#0F1F3D ink > 14.4:1) */
   --decor-ink: #0F1F3D;
 
   /* Standardized Spacing Scale */
@@ -75,39 +96,46 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  /* Cohesive Rounded Radii Family */
-  --radius-pill: 9999px;
-  --radius-card: 16px;
-  --radius-panel: 12px;
-  --radius-control: 12px;
+  /* Standardized Swiggy-Grade Tactile Radii Family */
+  --radius-pill: 9999px;   /* strictly for progress bars and tiny live dots */
+  --radius-hero: 20px;     /* hero banners & dialog sheets */
+  --radius-card: 16px;     /* all elevated cards, KPI tiles, tables */
+  --radius-panel: 12px;    /* inner callouts, sub-cards, selectable tiles */
+  --radius-control: 10px;  /* ALL buttons, inputs, selects, steppers, keypad */
+  --radius-chip: 8px;      /* ALL badges, tags, filter chips, avatars */
 
-  /* Restrained Elevation & Motion */
+  /* Standardized Ambient Lift Elevation & Snappy Motion */
   --shadow-subtle: 0 1px 2px rgba(15, 31, 61, 0.04);
-  --shadow-overlay: 0 20px 44px -10px rgba(15, 31, 61, 0.2);
+  --shadow-sm: 0 2px 8px rgba(15, 31, 61, 0.05);
+  --shadow-card: 0 2px 12px rgba(15, 31, 61, 0.045), 0 1px 2px rgba(15, 31, 61, 0.025);
+  --shadow-card-hover: 0 8px 24px rgba(15, 31, 61, 0.09);
+  --shadow-cta: 0 4px 12px rgba(31, 56, 102, 0.22);
+  --shadow-topbar: 0 4px 18px rgba(15, 31, 61, 0.04);
+  --shadow-overlay: 0 20px 48px -12px rgba(15, 31, 61, 0.24);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --dur: 150ms;
 
-  /* Maritime Command Hero Band Tokens (High-Contrast Dark Navy Anchor) */
-  --hero-bg: #0F1F3D;
-  --hero-bg-elevated: #162A4F;
-  --hero-border: #253E6B;
+  /* Deep Maritime Navy Command Hero Tokens */
+  --hero-bg: #162A4F;
+  --hero-bg-elevated: rgba(255, 255, 255, 0.1);
+  --hero-border: rgba(255, 255, 255, 0.18);
   --hero-fg: #FFFFFF;
-  --hero-fg-muted: #B8C7E0;
-  --hero-accent: #52C5D6;
-  --hero-amber: #F5B452;
+  --hero-fg-muted: #DCE6F7;
+  --hero-accent: #38BDF8;
+  --hero-amber: #FDE68A;
 
-  /* Editorial-Industrial Typography: Plus Jakarta Sans + JetBrains Mono + Malayalam */
-  --font-sans: 'Plus Jakarta Sans', 'Noto Sans Malayalam', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
-  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  /* Crisp Geometric Typography (Self-Hosted Inter + Noto Sans Malayalam) */
+  --font-sans: 'Inter', 'Noto Sans Malayalam', system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: ui-monospace, 'SFMono-Regular', Menlo, Monaco, Consolas, monospace;
 }
 
 [data-theme="dark-predawn"] {
-  --decor-aqua: #2CB3C4;
-  --decor-aqua-soft: #102B38;
-  --decor-sun: #F0A23B;
-  --decor-sun-soft: #2D2214;
-  --decor-sand: #1C273D;
-  --decor-ink: #E2E8F2;
+  --decor-aqua: #38BDF8;
+  --decor-aqua-soft: #102A43;
+  --decor-sun: #F59E0B;
+  --decor-sun-soft: #2E220D;
+  --decor-sand: #182338;
+  --decor-ink: #F1F4F9;
 }
 
 * {
@@ -126,13 +154,19 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Subtle architectural contour patterns for header/recessed bands */
+/* Authentic Maritime Navy Elevated Hero Surface */
+.harbour-hero-gradient {
+  background: linear-gradient(135deg, #1F3866 0%, #162A4F 54%, #0F1F3D 100%);
+  box-shadow: 0 12px 32px -10px rgba(15, 31, 61, 0.34);
+}
+
+/* Subtle maritime contour patterns for header/recessed bands */
 .bg-pattern-isobath {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='32' viewBox='0 0 64 32' fill='none'%3E%3Cpath d='M0 16C16 6 48 26 64 16' stroke='%231F3866' stroke-opacity='0.05' stroke-width='1.25'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='64' height='32' viewBox='0 0 64 32' fill='none'%3E%3Cpath d='M0 16C16 6 48 26 64 16' stroke='%231F3866' stroke-opacity='0.06' stroke-width='1.25'/%3E%3C/svg%3E");
 }
 
 .bg-pattern-ledger-grid {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='M24 0H0V24' stroke='%231F3866' stroke-opacity='0.045' stroke-width='1'/%3E%3C/svg%3E");
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='24' height='24' viewBox='0 0 24 24' fill='none'%3E%3Cpath d='M24 0H0V24' stroke='%231F3866' stroke-opacity='0.05' stroke-width='1'/%3E%3C/svg%3E");
 }
 
 /* Clean scrollbars for tables, code blocks, and drawers */
@@ -165,8 +199,9 @@ body {
 
 @media (max-width: 639px) {
   :root {
+    --radius-hero: 18px;
     --radius-card: 14px;
-    --radius-panel: 10px;
+    --radius-panel: 12px;
     --radius-control: 10px;
   }
 }
@@ -284,7 +319,7 @@ table th {
 }
 
 .skeleton-shimmer.skeleton-tone-contrast {
-  background-color: color-mix(in srgb, var(--navy-200) 56%, var(--bg-surface));
+  background-color: color-mix(in srgb, var(--navy-200) 46%, var(--bg-surface));
 }
 
 .skeleton-shimmer::after {
@@ -295,7 +330,7 @@ table th {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.55) 50%,
+    rgba(255, 255, 255, 0.65) 50%,
     transparent 100%
   );
   animation: harbouros-skeleton-shimmer 1.5s var(--ease) infinite;

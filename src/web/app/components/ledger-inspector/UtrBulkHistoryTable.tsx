@@ -81,7 +81,7 @@ export const UtrBulkHistoryTable: React.FC<UtrBulkHistoryTableProps> = ({
           <div
             role="group"
             aria-label="Filter CSV Import History"
-            className="inline-flex items-center p-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] border border-[var(--border-hair)]"
+            className="inline-flex items-center p-1 rounded-[var(--radius-control)] bg-[var(--bg-tint)] border border-[var(--border-hair)] gap-0.5"
           >
             {filterTabs.map((tab) => {
               const active =
@@ -94,7 +94,7 @@ export const UtrBulkHistoryTable: React.FC<UtrBulkHistoryTableProps> = ({
                   type="button"
                   aria-pressed={active}
                   onClick={() => onFilterChange(tab.id)}
-                  className={`px-2.5 py-1 rounded-[var(--radius-pill)] text-[11px] font-semibold whitespace-nowrap shrink-0 leading-none cursor-pointer transition-colors ${
+                  className={`px-2.5 py-1.5 rounded-[var(--radius-chip)] text-[11px] font-semibold whitespace-nowrap shrink-0 leading-none cursor-pointer transition-colors ${
                     active
                       ? 'bg-[var(--bg-surface)] text-[var(--text-primary)] shadow-[var(--shadow-subtle)]'
                       : 'text-[var(--text-secondary)] hover:text-[var(--text-primary)]'

@@ -133,7 +133,7 @@ export const HarbourTvBoardModal: React.FC<HarbourTvBoardModalProps> = ({
           type="button"
           data-testid="close-tv-board-btn"
           onClick={onClose}
-          className="h-10 px-4 rounded-[var(--radius-pill)] bg-[var(--navy-800)] hover:bg-[var(--navy-700)] border border-[var(--navy-500)] text-[var(--brand-fg)] text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors"
+          className="h-10 px-4 rounded-[var(--radius-control)] bg-[var(--navy-800)] hover:bg-[var(--navy-700)] border border-[var(--navy-500)] text-[var(--brand-fg)] text-sm font-semibold inline-flex items-center gap-2 cursor-pointer transition-colors"
         >
           <X className="w-4 h-4" aria-hidden="true" />
           Exit TV Board

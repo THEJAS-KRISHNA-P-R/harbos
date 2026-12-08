@@ -17,7 +17,7 @@ export const PWAInstallButton: React.FC = () => {
         data-testid="pwa-install-btn"
         onClick={() => void install()}
         title="Install HarbourOS on this device for offline dockside use"
-        className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--brand)] text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+        className="h-9 px-3 rounded-[var(--radius-control)] bg-[var(--brand)] text-[var(--brand-fg)] hover:bg-[var(--brand-hover)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
       >
         <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
         <span className="hidden md:inline">Install App</span>
@@ -33,7 +33,7 @@ export const PWAInstallButton: React.FC = () => {
           data-testid="pwa-ios-install-btn"
           onClick={() => setShowIOSGuide(true)}
           title="Install HarbourOS on iPhone or iPad"
-          className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+          className="h-9 px-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--border-hair)] hover:border-[var(--brand)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
         >
           <Smartphone className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
           <span className="hidden md:inline">Install on iOS</span>

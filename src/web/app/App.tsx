@@ -1261,7 +1261,7 @@ export const App: React.FC = () => {
           onClick={() => setDismissedOfflineToast(false)}
           aria-label={networkStatus.ariaLabel}
           title={networkStatus.ariaLabel}
-          className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--warning-bg)] text-[var(--warning)] border border-[var(--warning)]/50 hover:border-[var(--warning)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+          className="h-9 px-3 rounded-[var(--radius-control)] bg-[var(--warning-bg)] text-[var(--warning)] border border-[var(--warning)]/40 hover:border-[var(--warning)] inline-flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer shrink-0 transition-colors"
         >
           <WifiOff className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">{networkStatus.shortLabel}</span>
@@ -1275,7 +1275,7 @@ export const App: React.FC = () => {
           data-network-status="reconnected"
           aria-label={networkStatus.ariaLabel}
           title={networkStatus.ariaLabel}
-          className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--navy-200)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold shrink-0"
+          className="h-9 px-3 rounded-[var(--radius-control)] bg-[var(--decor-aqua-soft)] text-[var(--decor-aqua)] border border-[var(--status-ok-border)] inline-flex items-center justify-center gap-1.5 text-xs font-bold shrink-0"
         >
           <Wifi className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span className="hidden sm:inline">{networkStatus.shortLabel}</span>
@@ -1292,7 +1292,7 @@ export const App: React.FC = () => {
           }}
           aria-label={networkStatus.ariaLabel}
           title={`${networkStatus.ariaLabel} — click to replay now`}
-          className="h-8 px-3 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--brand)]/50 hover:border-[var(--brand)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+          className="h-9 px-3 rounded-[var(--radius-control)] bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border border-[var(--navy-300)] hover:border-[var(--brand)] inline-flex items-center justify-center gap-1.5 text-xs font-bold cursor-pointer shrink-0 transition-colors"
         >
           <Wifi className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
           <span className="hidden sm:inline">{networkStatus.shortLabel}</span>
@@ -1305,12 +1305,12 @@ export const App: React.FC = () => {
           data-network-status={realtimeConnected ? 'live-sync' : 'online'}
           aria-label={realtimeConnected ? `${networkStatus.ariaLabel} · Live multi-device sync active` : networkStatus.ariaLabel}
           title={realtimeConnected ? 'Online · Live multi-device harbour stream connected' : networkStatus.ariaLabel}
-          className="h-8 w-8 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] text-[var(--text-secondary)] border border-[var(--border-hair)] inline-flex items-center justify-center shrink-0"
+          className="h-9 w-9 rounded-[var(--radius-control)] bg-[var(--decor-aqua-soft)] text-[var(--decor-aqua)] border border-[var(--status-ok-border)] inline-flex items-center justify-center shrink-0"
         >
           {realtimeConnected ? (
-            <Radio className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
+            <Radio className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           ) : (
-            <Wifi className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
+            <Wifi className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           )}
         </span>
       )}
@@ -1333,7 +1333,7 @@ export const App: React.FC = () => {
         }}
         aria-label={locale === 'en' ? 'Switch interface language to Malayalam' : 'Switch interface language to English'}
         title={locale === 'en' ? 'Switch to Malayalam (മലയാളം)' : 'Switch to English'}
-        className="h-8 px-2.5 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] hover:bg-[var(--bg-tint)] text-[var(--text-primary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center justify-center gap-1 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+        className="h-9 px-2.5 sm:px-3 rounded-[var(--radius-control)] bg-white hover:bg-[var(--bg-tint)] text-[var(--text-primary)] border border-[var(--border-hair)] hover:border-[var(--brand)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-colors"
       >
         <Languages className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
         <span>{locale === 'en' ? 'മലയാളം' : 'EN'}</span>
@@ -1349,25 +1349,26 @@ export const App: React.FC = () => {
         }}
         aria-label="Open Command Palette"
         title="Command Palette (⌘K)"
-        className="hidden sm:inline-flex h-8 w-8 rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] text-[var(--text-secondary)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] hover:text-[var(--text-primary)] items-center justify-center cursor-pointer shrink-0 transition-colors"
+        className="hidden sm:inline-flex h-9 w-9 rounded-[var(--radius-control)] bg-[var(--bg-tint)] text-[var(--text-secondary)] border border-transparent hover:border-[var(--brand)] hover:bg-white hover:text-[var(--brand)] items-center justify-center cursor-pointer shrink-0 transition-colors"
       >
-        <Search className="w-3.5 h-3.5" />
+        <Search className="w-4 h-4" />
       </button>
 
       {screenMode === 'workspace' && (
-        <WorkspaceExportMenu
-          workspaceLabel={activeNavLabel}
-          rowCount={currentExportDataset.rows.length}
-          disabled={!bootstrap || !isActiveWorkspaceAuthorized}
-          onExport={handleExportWorkspace}
-        />
+        <div className="hidden sm:block shrink-0">
+          <WorkspaceExportMenu
+            workspaceLabel={activeNavLabel}
+            rowCount={currentExportDataset.rows.length}
+            disabled={!bootstrap || !isActiveWorkspaceAuthorized}
+            onExport={handleExportWorkspace}
+          />
+        </div>
       )}
 
       {!import.meta.env.PROD && (
         <div className="hidden xl:block shrink-0 w-[138px]">
           <Select
             label=""
-            pill
             aria-label="Switch Role Persona (Demo Mode)"
             value={user?.role ?? 'HARBOUR_ADMIN'}
             onChange={(e) => {
@@ -1388,17 +1389,17 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      <span className="hidden sm:block h-4 w-px bg-[var(--border-hair)] mx-0.5 shrink-0" aria-hidden="true" />
+      <span className="hidden sm:block h-5 w-px bg-[var(--border-hair)] mx-1 shrink-0" aria-hidden="true" />
 
       {canAccessLedger && (
         <button
           type="button"
           onClick={() => setLedgerDrawerOpen(true)}
           aria-label="Open Ledger Inspector"
-          className="h-8 w-8 sm:w-auto sm:px-3 rounded-[var(--radius-pill)] bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-[var(--brand-fg)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer shrink-0 shadow-[var(--shadow-subtle)]"
+          className="hidden sm:inline-flex h-9 px-3.5 rounded-[var(--radius-control)] bg-gradient-to-r from-[var(--accent-bright)] to-[var(--brand)] hover:from-[var(--brand)] hover:to-[var(--brand-hover)] text-white items-center justify-center gap-1.5 text-xs font-bold transition-all active:scale-[0.985] cursor-pointer shrink-0 shadow-[var(--shadow-cta)]"
         >
           <BookOpen className="w-3.5 h-3.5 shrink-0" />
-          <span className="hidden sm:inline">Ledger</span>
+          <span>Ledger</span>
         </button>
       )}
 
@@ -1411,9 +1412,9 @@ export const App: React.FC = () => {
         }}
         title={`${shortOperatorName} (${activeRoleMeta.shortBadge})`}
         aria-label="Open Operator Profile & Session Settings"
-        className="h-8 w-8 rounded-[var(--radius-pill)] bg-[var(--bg-surface)] border border-[var(--border-hair)] hover:border-[var(--border-strong)] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        className="h-9 w-9 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] hover:border-[var(--brand)] inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
       >
-        <span className="w-6 h-6 rounded-full bg-[var(--brand)] text-[var(--brand-fg)] text-[10px] font-bold inline-flex items-center justify-center shrink-0">
+        <span className="w-7 h-7 rounded-[var(--radius-chip)] bg-gradient-to-br from-[var(--accent-bright)] to-[var(--brand)] text-white text-[11px] font-bold inline-flex items-center justify-center shrink-0">
           {activeInitials}
         </span>
       </button>
@@ -1425,14 +1426,14 @@ export const App: React.FC = () => {
   const canOnboardTenant = user?.role === 'SUPER_ADMIN' || !import.meta.env.PROD;
 
   const sidebarTenantSwitcher = (
-    <div className="p-3 rounded-[var(--radius-panel)] bg-[var(--sidebar-surface)] border border-[var(--border-hair)] flex flex-col gap-2">
+    <div className="p-3 rounded-[var(--radius-panel)] bg-[var(--bg-tint)] border border-[var(--tint-soft-border)] flex flex-col gap-2">
       <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[var(--sidebar-text-muted)]">
-          <Building2 className="w-3.5 h-3.5 opacity-75" />
+        <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--brand-soft-fg)]">
+          <Building2 className="w-3.5 h-3.5 text-[var(--brand)]" />
           Active harbour
         </span>
         {allTenants.length > 1 && (
-          <span className="text-[11px] font-semibold tabular-nums text-[var(--sidebar-text-muted)]">
+          <span className="px-1.5 py-0.5 rounded-[var(--radius-chip)] bg-white text-[10px] font-bold tabular-nums text-[var(--brand)] border border-[var(--tint-border)]">
             {allTenants.length}
           </span>
         )}
@@ -1449,7 +1450,7 @@ export const App: React.FC = () => {
               void handleSwitchTenant(nextId);
             }
           }}
-          className="w-full h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] text-xs font-semibold text-[var(--sidebar-text)] cursor-pointer focus:outline-none focus:border-[var(--brand)]"
+          className="w-full h-9 px-2.5 rounded-[var(--radius-control)] bg-white border border-[var(--tint-border)] text-xs font-bold text-[var(--sidebar-text)] cursor-pointer focus:outline-none focus:border-[var(--brand)]"
         >
           {allTenants.map((ten) => (
             <option key={ten.tenant_id} value={ten.tenant_id}>
@@ -1458,7 +1459,7 @@ export const App: React.FC = () => {
           ))}
         </select>
       ) : (
-        <div className="text-[13px] font-semibold text-[var(--sidebar-text)] leading-snug truncate">
+        <div className="text-[13px] font-bold text-[var(--sidebar-text)] leading-snug line-clamp-2">
           {bootstrap?.tenant?.name_en ?? 'Munambam Fishing Harbour'}
         </div>
       )}
@@ -1468,7 +1469,7 @@ export const App: React.FC = () => {
           type="button"
           data-testid="sidebar-onboard-harbour-btn"
           onClick={() => setOnboardingOpen(true)}
-          className="w-full h-7 px-2.5 rounded-[var(--radius-pill)] bg-[var(--brand-soft)] hover:bg-[var(--navy-200)] text-[var(--brand-soft-fg)] text-xs font-semibold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
+          className="w-full h-8 px-2.5 rounded-[var(--radius-control)] bg-white hover:bg-[var(--tint-hover-strong)] text-[var(--brand)] border border-[var(--tint-border)] text-xs font-bold inline-flex items-center justify-center gap-1 transition-colors cursor-pointer"
         >
           <Plus className="w-3.5 h-3.5" />
           Onboard Harbour

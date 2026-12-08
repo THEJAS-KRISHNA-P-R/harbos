@@ -141,7 +141,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       >
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold font-mono-code uppercase px-2 py-0.5 rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] text-[var(--text-secondary)] whitespace-nowrap shrink-0 leading-none">
+            <span className="text-[10px] font-bold font-mono-code uppercase px-2 py-0.5 rounded-[var(--radius-chip)] bg-[var(--bg-sunken)] text-[var(--text-secondary)] whitespace-nowrap shrink-0 leading-none">
               {item.category === 'WORKSPACE' && groupLabel
                 ? groupLabel
                 : item.category.replace(/_/g, ' ')}
@@ -226,7 +226,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               }
             }}
             placeholder="Quick jump to any workspace (Operations, Clearing, Governance) or search lots, batches…"
-            className="w-full h-11 pl-10 pr-4 rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] border border-[var(--border-strong)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:ring-2 focus:ring-[var(--focus)]"
+            className="w-full h-11 pl-10 pr-4 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
           />
         </div>
 
@@ -241,10 +241,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               role="tab"
               aria-selected={scope === 'all'}
               onClick={() => setScope('all')}
-              className={`h-7 px-3 rounded-[var(--radius-pill)] text-xs font-semibold transition-colors cursor-pointer ${
+              className={`h-8 px-3 rounded-[var(--radius-chip)] text-xs font-semibold transition-colors cursor-pointer ${
                 scope === 'all'
                   ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
-                  : 'bg-[var(--bg-sunken)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  : 'bg-[var(--bg-tint)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               All
@@ -254,10 +254,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               role="tab"
               aria-selected={scope === 'workspaces'}
               onClick={() => setScope('workspaces')}
-              className={`h-7 px-3 rounded-[var(--radius-pill)] text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              className={`h-8 px-3 rounded-[var(--radius-chip)] text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
                 scope === 'workspaces'
                   ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
-                  : 'bg-[var(--bg-sunken)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                  : 'bg-[var(--bg-tint)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
               }`}
             >
               <Compass className="w-3 h-3" />
@@ -271,10 +271,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 aria-selected={scope === grp}
                 data-testid={`command-palette-group-${grp}`}
                 onClick={() => setScope(grp)}
-                className={`h-7 px-3 rounded-[var(--radius-pill)] text-xs font-semibold transition-colors cursor-pointer ${
+                className={`h-8 px-3 rounded-[var(--radius-chip)] text-xs font-semibold transition-colors cursor-pointer ${
                   scope === grp
                     ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
-                    : 'bg-[var(--bg-sunken)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
+                    : 'bg-[var(--bg-tint)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
                 }`}
               >
                 {WORKSPACE_GROUP_META[grp].label} ({groupCounts[grp]})

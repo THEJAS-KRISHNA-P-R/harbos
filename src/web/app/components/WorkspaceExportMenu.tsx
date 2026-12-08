@@ -71,10 +71,10 @@ export const WorkspaceExportMenu: React.FC<WorkspaceExportMenuProps> = ({
         aria-label={`Export ${workspaceLabel}`}
         title={`Export ${workspaceLabel} as CSV or PDF`}
         onClick={() => setOpen((prev) => !prev)}
-        className={`h-8 px-3 rounded-[var(--radius-pill)] border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+        className={`h-9 px-3 rounded-[var(--radius-control)] border inline-flex items-center justify-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
           open
             ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border-[var(--brand)]'
-            : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-strong)]/60 hover:border-[var(--border-strong)] hover:bg-[var(--bg-tint)]'
+            : 'bg-white text-[var(--text-primary)] border-[var(--border-hair)] hover:border-[var(--brand)] hover:text-[var(--brand)]'
         }`}
       >
         <Download className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -92,7 +92,7 @@ export const WorkspaceExportMenu: React.FC<WorkspaceExportMenuProps> = ({
           role="menu"
           aria-label={`Export format for ${workspaceLabel}`}
           data-testid="workspace-export-menu"
-          className="absolute right-0 mt-2 w-64 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-strong)] shadow-[var(--shadow-overlay)] p-1.5 z-50 flex flex-col gap-1"
+          className="absolute right-0 mt-2 w-64 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] shadow-[var(--shadow-overlay)] p-1.5 z-50 flex flex-col gap-1"
         >
           <div className="px-2.5 py-1.5 border-b border-[var(--border-hair)] flex items-center justify-between gap-2">
             <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)] truncate">

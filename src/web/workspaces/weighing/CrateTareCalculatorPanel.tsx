@@ -59,10 +59,10 @@ export const CrateTareCalculatorPanel: React.FC<CrateTareCalculatorPanelProps> =
               type="button"
               data-testid={`tare-preset-${preset.id}`}
               onClick={() => handleSelectPreset(preset)}
-              className={`h-7 px-2.5 rounded-[var(--radius-pill)] text-[11px] font-semibold border transition-colors cursor-pointer ${
+              className={`h-8 px-2.5 rounded-[var(--radius-chip)] text-[11px] font-bold border transition-colors cursor-pointer ${
                 presetId === preset.id
                   ? 'bg-[var(--brand)] text-[var(--brand-fg)] border-[var(--brand)]'
-                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-hair)] hover:border-[var(--border-strong)]'
+                  : 'bg-[var(--bg-surface)] text-[var(--text-secondary)] border-[var(--border-hair)] hover:border-[var(--brand)] hover:text-[var(--text-primary)]'
               }`}
             >
               {preset.label}

@@ -180,7 +180,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                   <button
                     type="button"
                     onClick={startCamera}
-                    className="bg-[var(--brand)] text-[var(--brand-fg)] px-4 py-2 rounded-[var(--radius-pill)] text-xs font-semibold hover:bg-[var(--brand-hover)] transition-colors cursor-pointer"
+                    className="h-9 bg-[var(--brand)] text-[var(--brand-fg)] px-4 rounded-[var(--radius-control)] text-xs font-semibold hover:bg-[var(--brand-hover)] transition-colors cursor-pointer"
                   >
                     Activate Camera Scan
                   </button>
@@ -216,7 +216,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
               <button
                 type="submit"
                 disabled={!manualCode.trim()}
-                className="bg-[var(--brand)] text-[var(--brand-fg)] px-3.5 py-1.5 text-xs font-semibold rounded-[var(--radius-pill)] disabled:opacity-50 hover:bg-[var(--brand-hover)] cursor-pointer"
+                className="h-9 bg-[var(--brand)] text-[var(--brand-fg)] px-4 text-xs font-semibold rounded-[var(--radius-control)] disabled:opacity-50 hover:bg-[var(--brand-hover)] cursor-pointer"
               >
                 Submit
               </button>

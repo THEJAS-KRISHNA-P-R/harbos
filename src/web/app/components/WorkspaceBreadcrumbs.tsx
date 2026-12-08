@@ -1,5 +1,5 @@
 import React from 'react';
-import { Building2, ChevronRight } from 'lucide-react';
+import { MapPin, ChevronRight } from 'lucide-react';
 import type { BreadcrumbSegment } from '@web/lib/workspace-context.ts';
 import type { WorkspaceGroup } from '@web/lib/command-palette.ts';
 
@@ -38,7 +38,7 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
             >
               {index > 0 && (
                 <ChevronRight
-                  className="hidden sm:inline-block w-3.5 h-3.5 text-[var(--text-muted)] opacity-60 shrink-0"
+                  className="hidden sm:inline-block w-3.5 h-3.5 text-[var(--text-muted)] opacity-50 shrink-0"
                   aria-hidden="true"
                 />
               )}
@@ -47,7 +47,7 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
                 <span
                   aria-current="page"
                   data-testid="breadcrumb-current"
-                  className="font-semibold text-[var(--text-primary)] truncate max-w-[170px] sm:max-w-none"
+                  className="font-bold text-[var(--text-primary)] tracking-[-0.01em] truncate max-w-[170px] sm:max-w-none"
                 >
                   {segment.label}
                 </span>
@@ -56,10 +56,10 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
                   type="button"
                   data-testid="breadcrumb-tenant"
                   onClick={onClickTenant}
-                  className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] hover:text-[var(--brand)] transition-colors cursor-pointer truncate max-w-[180px] xl:max-w-[260px]"
+                  className="inline-flex items-center gap-1.5 font-bold text-[var(--text-primary)] hover:text-[var(--brand)] border-b-2 border-transparent hover:border-[var(--brand)] pb-0.5 transition-colors cursor-pointer truncate max-w-[200px] xl:max-w-[280px]"
                   title={segment.label}
                 >
-                  <Building2 className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                  <MapPin className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
                   <span className="truncate">{segment.label}</span>
                 </button>
               ) : isGroupClickable ? (
@@ -75,10 +75,10 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
               ) : (
                 <span
                   data-testid={`breadcrumb-${segment.kind}`}
-                  className="inline-flex items-center gap-1 font-medium text-[var(--text-secondary)] truncate max-w-[180px] xl:max-w-[260px]"
+                  className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-secondary)] truncate max-w-[200px] xl:max-w-[280px]"
                 >
                   {segment.kind === 'tenant' && (
-                    <Building2 className="w-3.5 h-3.5 shrink-0 opacity-75" aria-hidden="true" />
+                    <MapPin className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
                   )}
                   <span className="truncate">{segment.label}</span>
                 </span>
