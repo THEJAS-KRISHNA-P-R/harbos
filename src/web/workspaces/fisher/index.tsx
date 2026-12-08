@@ -299,30 +299,34 @@ export const FisherWorkspace: React.FC<{
       {/* Hero: the one number a fisher cares about */}
       <section
         aria-label={t('workspaces.fisherHeroLabel')}
-        className="rounded-[var(--radius-card)] bg-[var(--decor-aqua-soft)] border border-[var(--border-hair)] p-5 sm:p-6"
+        className="harbour-hero-gradient rounded-[var(--radius-hero)] text-[var(--brand-fg)] p-5 sm:p-6 shadow-[var(--shadow-card)] flex flex-col gap-5"
       >
-        <p className="text-sm font-semibold text-[var(--decor-ink)]">
-          {t('workspaces.fisherHeroLabel')}
-        </p>
-        <p
-          data-testid="fisher-hero-amount"
-          className="mt-1 text-[40px] sm:text-5xl leading-none font-bold font-mono-code tabular-nums text-[var(--decor-ink)]"
-        >
-          {formatInrFromPaise(payableAccount?.balance_paise ?? totalNetPaise)}
-        </p>
-        <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          {t('workspaces.fisherHeroSub')}
-        </p>
-        <dl className="mt-4 grid grid-cols-2 gap-3 border-t border-[var(--border-hair)] pt-4">
-          <div>
-            <dt className="text-xs text-[var(--text-secondary)]">{t('workspaces.fisherGross')}</dt>
-            <dd className="mt-0.5 text-base font-bold font-mono-code tabular-nums">
+        <div className="flex flex-col gap-1.5">
+          <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--hero-ink-soft)]">
+            <span className="w-2 h-2 rounded-full bg-[var(--status-ok-live)] shrink-0" aria-hidden="true" />
+            <span>{t('workspaces.fisherHeroLabel')}</span>
+          </div>
+          <p
+            data-testid="fisher-hero-amount"
+            className="text-[38px] sm:text-[48px] leading-none font-extrabold tracking-[-0.025em] tabular-nums text-[var(--brand-fg)]"
+          >
+            {formatInrFromPaise(payableAccount?.balance_paise ?? totalNetPaise)}
+          </p>
+          <p className="text-sm text-[var(--hero-ink-sub)]">
+            {t('workspaces.fisherHeroSub')}
+          </p>
+        </div>
+
+        <dl className="grid grid-cols-1 sm:grid-cols-2 rounded-[var(--radius-panel)] bg-[var(--brand-fg)]/[0.06] border border-[var(--brand-fg)]/12 divide-y sm:divide-y-0 sm:divide-x divide-[var(--brand-fg)]/12">
+          <div className="px-4 py-3.5">
+            <dt className="text-xs font-medium text-[var(--hero-ink-soft)]">{t('workspaces.fisherGross')}</dt>
+            <dd className="mt-1 text-lg font-bold tabular-nums text-[var(--brand-fg)]">
               {formatInrFromPaise(totalHammerPaise)}
             </dd>
           </div>
-          <div>
-            <dt className="text-xs text-[var(--text-secondary)]">{t('workspaces.splitBonus')}</dt>
-            <dd className="mt-0.5 text-base font-bold font-mono-code tabular-nums text-[var(--brand)]">
+          <div className="px-4 py-3.5">
+            <dt className="text-xs font-medium text-[var(--hero-ink-soft)]">{t('workspaces.splitBonus')}</dt>
+            <dd className="mt-1 text-lg font-bold tabular-nums text-[var(--hero-accent)]">
               {formatInrFromPaise(bonusEscrowAccount?.balance_paise ?? totalBonusPaise)}
             </dd>
           </div>
@@ -337,14 +341,14 @@ export const FisherWorkspace: React.FC<{
         <div
           role="img"
           aria-label="95 rupees to you, 2 rupees bonus saved for you, 1 rupee each to auctioneer, harbour office and co-operative society"
-          className="flex h-4 w-full overflow-hidden rounded-[var(--radius-pill)] bg-[var(--bg-sunken)]"
+          className="flex h-3.5 w-full overflow-hidden rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] border border-[var(--border-hair)]"
         >
           {[
             { w: 95, c: 'var(--brand)' },
-            { w: 2, c: 'var(--decor-aqua)' },
-            { w: 1, c: 'var(--decor-sun)' },
-            { w: 1, c: 'var(--decor-ink)' },
-            { w: 1, c: 'var(--decor-sand)' },
+            { w: 2, c: 'var(--status-ok)' },
+            { w: 1, c: 'var(--chart-amber)' },
+            { w: 1, c: 'var(--navy-700)' },
+            { w: 1, c: 'var(--chart-slate)' },
           ].map((seg, i) => (
             <span
               key={i}
@@ -375,32 +379,32 @@ export const FisherWorkspace: React.FC<{
             {
               label: t('workspaces.splitBonus'),
               rupees: '₹2',
-              c: 'var(--decor-aqua)',
+              c: 'var(--status-ok)',
               amt: totalBonusPaise,
             },
             {
               label: t('workspaces.splitAuctioneer'),
               rupees: '₹1',
-              c: 'var(--decor-sun)',
+              c: 'var(--chart-amber)',
               amt: totalCommissionPaise / 5n,
             },
             {
               label: t('workspaces.splitHarbour'),
               rupees: '₹1',
-              c: 'var(--decor-ink)',
+              c: 'var(--navy-700)',
               amt: totalCommissionPaise / 5n,
             },
             {
               label: t('workspaces.splitCoop'),
               rupees: '₹1',
-              c: 'var(--decor-sand)',
+              c: 'var(--chart-slate)',
               amt: totalCommissionPaise / 5n,
             },
           ].map((row) => (
             <li key={row.label} className="flex items-center gap-3 py-3 min-h-[52px]">
               <span
                 aria-hidden="true"
-                className="h-3 w-3 shrink-0 rounded-full"
+                className="h-2.5 w-2.5 shrink-0 rounded-full"
                 style={{ background: row.c }}
               />
               <span className="flex-1 min-w-0 text-sm text-[var(--text-primary)]">
@@ -409,7 +413,7 @@ export const FisherWorkspace: React.FC<{
               <span className="text-xs text-[var(--text-muted)] tabular-nums">{row.rupees}</span>
               <span
                 className={`w-28 text-right font-mono-code tabular-nums ${
-                  row.strong ? 'font-bold text-base' : 'text-sm'
+                  row.strong ? 'font-bold text-base text-[var(--text-primary)]' : 'text-sm text-[var(--text-primary)]'
                 }`}
               >
                 {formatInrFromPaise(row.amt)}

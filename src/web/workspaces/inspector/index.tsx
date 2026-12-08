@@ -498,10 +498,10 @@ export const InspectorWorkspace: React.FC<{
                     role="radio"
                     aria-checked={active}
                     onClick={() => handleSelectLot(lot)}
-                    className={`min-h-[68px] p-3 rounded-[var(--radius-card)] border text-left transition-all cursor-pointer flex items-center justify-between gap-2.5 ${
+                    className={`min-h-[68px] p-3 rounded-[var(--radius-panel)] border text-left transition-all cursor-pointer flex items-center justify-between gap-2.5 ${
                       active
                         ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-2 ring-[var(--brand)]'
-                        : 'bg-[var(--bg-surface)] border-[var(--border-strong)]/60 hover:bg-[var(--bg-tint)]'
+                        : 'bg-[var(--bg-surface)] border-[var(--control-border)] hover:border-[var(--brand)]/50 hover:bg-[var(--bg-tint)]'
                     }`}
                   >
                     <div className="flex items-center gap-2.5 min-w-0">
@@ -554,12 +554,12 @@ export const InspectorWorkspace: React.FC<{
                     role="radio"
                     aria-checked={selected}
                     onClick={() => setGrade(choice.value)}
-                    className={`min-h-[72px] p-3.5 rounded-[var(--radius-card)] border text-left transition-all cursor-pointer flex flex-col justify-between gap-1 ${
+                    className={`min-h-[72px] p-3.5 rounded-[var(--radius-panel)] border text-left transition-all cursor-pointer flex flex-col justify-between gap-1 ${
                       selected
                         ? choice.danger
                           ? 'bg-[var(--danger-bg)] border-[var(--danger)] ring-2 ring-[var(--danger)] text-[var(--danger-fg)]'
                           : 'bg-[var(--brand-soft)] border-[var(--brand)] ring-2 ring-[var(--brand)] text-[var(--brand-soft-fg)]'
-                        : 'bg-[var(--bg-surface)] border-[var(--border-strong)]/60 hover:bg-[var(--bg-tint)] text-[var(--text-primary)]'
+                        : 'bg-[var(--bg-surface)] border-[var(--control-border)] hover:border-[var(--brand)]/50 hover:bg-[var(--bg-tint)] text-[var(--text-primary)]'
                     }`}
                   >
                     <div className="flex items-center justify-between gap-1.5">

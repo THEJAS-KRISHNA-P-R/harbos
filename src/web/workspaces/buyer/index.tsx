@@ -396,36 +396,40 @@ export const BuyerWorkspace: React.FC<{
       {/* Hero: Buyer Available Trading Limit */}
       <section
         aria-label={t('workspaces.buyerLimitHero')}
-        className="rounded-[var(--radius-card)] bg-[var(--decor-aqua-soft)] border border-[var(--border-hair)] p-5 sm:p-6"
+        className="harbour-hero-gradient rounded-[var(--radius-hero)] text-[var(--brand-fg)] p-5 sm:p-6 shadow-[var(--shadow-card)] flex flex-col gap-5"
       >
-        <p className="text-sm font-semibold text-[var(--decor-ink)]">
-          {t('workspaces.buyerLimitHero')}
-        </p>
-        <p
-          data-testid="buyer-limit-amount"
-          className="mt-1 text-[38px] sm:text-5xl leading-none font-bold font-mono-code tabular-nums text-[var(--decor-ink)]"
-        >
-          {formatInrFromPaise(availablePaise)}
-        </p>
-        <p className="mt-2 text-sm text-[var(--text-secondary)]">
-          {t('workspaces.buyerLimitSub')}
-        </p>
-        <dl className="mt-4 grid grid-cols-2 sm:grid-cols-3 gap-3 border-t border-[var(--border-hair)] pt-4">
-          <div>
-            <dt className="text-xs text-[var(--text-secondary)]">{t('buyer.escrowBalance')}</dt>
-            <dd className="mt-0.5 text-base font-bold font-mono-code tabular-nums">
+        <div className="flex flex-col gap-1.5">
+          <div className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--hero-ink-soft)]">
+            <span className="w-2 h-2 rounded-full bg-[var(--status-ok-live)] shrink-0" aria-hidden="true" />
+            <span>{t('workspaces.buyerLimitHero')}</span>
+          </div>
+          <p
+            data-testid="buyer-limit-amount"
+            className="text-[36px] sm:text-[46px] leading-none font-extrabold tracking-[-0.025em] tabular-nums text-[var(--brand-fg)]"
+          >
+            {formatInrFromPaise(availablePaise)}
+          </p>
+          <p className="text-sm text-[var(--hero-ink-sub)]">
+            {t('workspaces.buyerLimitSub')}
+          </p>
+        </div>
+
+        <dl className="grid grid-cols-1 sm:grid-cols-3 rounded-[var(--radius-panel)] bg-[var(--brand-fg)]/[0.06] border border-[var(--brand-fg)]/12 divide-y sm:divide-y-0 sm:divide-x divide-[var(--brand-fg)]/12">
+          <div className="px-4 py-3.5">
+            <dt className="text-xs font-medium text-[var(--hero-ink-soft)]">{t('buyer.escrowBalance')}</dt>
+            <dd className="mt-1 text-lg font-bold tabular-nums text-[var(--brand-fg)]">
               {formatInrFromPaise(escrowPaise)}
             </dd>
           </div>
-          <div>
-            <dt className="text-xs text-[var(--text-secondary)]">{t('buyer.approvedCredit')}</dt>
-            <dd className="mt-0.5 text-base font-bold font-mono-code tabular-nums">
+          <div className="px-4 py-3.5">
+            <dt className="text-xs font-medium text-[var(--hero-ink-soft)]">{t('buyer.approvedCredit')}</dt>
+            <dd className="mt-1 text-lg font-bold tabular-nums text-[var(--brand-fg)]">
               {formatInrFromPaise(creditPaise)}
             </dd>
           </div>
-          <div className="col-span-2 sm:col-span-1">
-            <dt className="text-xs text-[var(--text-secondary)]">{t('buyer.dueToday')}</dt>
-            <dd className="mt-0.5 text-base font-bold font-mono-code tabular-nums text-[var(--brand)]">
+          <div className="px-4 py-3.5">
+            <dt className="text-xs font-medium text-[var(--hero-ink-soft)]">{t('buyer.dueToday')}</dt>
+            <dd className="mt-1 text-lg font-bold tabular-nums text-[var(--hero-accent)]">
               {formatInrFromPaise(payablesPaise)}
             </dd>
           </div>

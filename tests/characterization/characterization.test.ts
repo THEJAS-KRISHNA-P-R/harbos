@@ -180,7 +180,7 @@ test('Phase 0 Characterization — Route x Role Status & Response Shapes + Golde
 
   const seededHashBefore = await computeSeededRowsHash(platformDb);
 
-  await t.test('C1: Record / verify Route x Role status & response shape goldens across all 55 routes', async () => {
+  await t.test('C1: Record / verify Route x Role status & response shape goldens across all 73 routes', async () => {
     const probes: Array<{
       id: string;
       method: string;
@@ -508,8 +508,160 @@ test('Phase 0 Characterization — Route x Role Status & Response Shapes + Golde
         body: {},
       },
 
-      // 55. Notifications
+      // 55-57. Notifications & Outbox Worker Controls
       { id: 'GET /api/v1/notifications/outbox', method: 'GET', openApiPath: '/api/v1/notifications/outbox', path: '/api/v1/notifications/outbox', rolesToTest: ['UNAUTH', ...ROLES] },
+      {
+        id: 'POST /api/v1/notifications/outbox/{eventId}/requeue',
+        method: 'POST',
+        openApiPath: '/api/v1/notifications/outbox/{eventId}/requeue',
+        path: '/api/v1/notifications/outbox/EVT-NONEXISTENT/requeue',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'POST /api/v1/notifications/outbox/process',
+        method: 'POST',
+        openApiPath: '/api/v1/notifications/outbox/process',
+        path: '/api/v1/notifications/outbox/process',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: { limit: 1 },
+      },
+
+      // 58-59. Auth Tenant Switching & Session History
+      {
+        id: 'POST /api/v1/auth/tenant-switch',
+        method: 'POST',
+        openApiPath: '/api/v1/auth/tenant-switch',
+        path: '/api/v1/auth/tenant-switch',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'GET /api/v1/auth/session-history',
+        method: 'GET',
+        openApiPath: '/api/v1/auth/session-history',
+        path: '/api/v1/auth/session-history',
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+
+      // 60. Server-side QR HMAC Verifier
+      {
+        id: 'POST /api/v1/lots/verify-qr',
+        method: 'POST',
+        openApiPath: '/api/v1/lots/verify-qr',
+        path: '/api/v1/lots/verify-qr',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+
+      // 61-66. Live Auction Floor, Bidding & Distributed Leader Lease
+      {
+        id: 'GET /api/v1/auction/floor',
+        method: 'GET',
+        openApiPath: '/api/v1/auction/floor',
+        path: '/api/v1/auction/floor',
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+      {
+        id: 'POST /api/v1/auction/floor/active-lot',
+        method: 'POST',
+        openApiPath: '/api/v1/auction/floor/active-lot',
+        path: '/api/v1/auction/floor/active-lot',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'POST /api/v1/auction/floor/bid',
+        method: 'POST',
+        openApiPath: '/api/v1/auction/floor/bid',
+        path: '/api/v1/auction/floor/bid',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'DELETE /api/v1/auction/floor/bids/{bidId}',
+        method: 'DELETE',
+        openApiPath: '/api/v1/auction/floor/bids/{bidId}',
+        path: '/api/v1/auction/floor/bids/BID-NONEXISTENT',
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+      {
+        id: 'POST /api/v1/auction/sessions/{sessionId}/lease',
+        method: 'POST',
+        openApiPath: '/api/v1/auction/sessions/{sessionId}/lease',
+        path: '/api/v1/auction/sessions/SES-NONEXISTENT/lease',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'POST /api/v1/auction/sessions/{sessionId}/close',
+        method: 'POST',
+        openApiPath: '/api/v1/auction/sessions/{sessionId}/close',
+        path: '/api/v1/auction/sessions/SES-NONEXISTENT/close',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+
+      // 67. Signed Bank UPI Escrow Top-up Webhook
+      {
+        id: 'POST /api/v1/webhooks/upi-topup',
+        method: 'POST',
+        openApiPath: '/api/v1/webhooks/upi-topup',
+        path: '/api/v1/webhooks/upi-topup',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+
+      // 68-69. Boat Trip Economics & Crew Share ("Panku") Ledger
+      {
+        id: 'GET /api/v1/trip-settlements',
+        method: 'GET',
+        openApiPath: '/api/v1/trip-settlements',
+        path: '/api/v1/trip-settlements',
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+      {
+        id: 'POST /api/v1/trip-settlements',
+        method: 'POST',
+        openApiPath: '/api/v1/trip-settlements',
+        path: '/api/v1/trip-settlements',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+
+      // 70-72. Governance: Monsoon Trawl-Ban & Signed Audit Archive
+      {
+        id: 'GET /api/v1/governance/trawl-ban',
+        method: 'GET',
+        openApiPath: '/api/v1/governance/trawl-ban',
+        path: '/api/v1/governance/trawl-ban',
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+      {
+        id: 'POST /api/v1/governance/trawl-ban',
+        method: 'POST',
+        openApiPath: '/api/v1/governance/trawl-ban',
+        path: '/api/v1/governance/trawl-ban',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'GET /api/v1/governance/audit-archive',
+        method: 'GET',
+        openApiPath: '/api/v1/governance/audit-archive',
+        path: '/api/v1/governance/audit-archive',
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+
+      // 73. Live Engineering Invariant Proofs
+      {
+        id: 'POST /api/v1/engineering/proofs/{proofKind}',
+        method: 'POST',
+        openApiPath: '/api/v1/engineering/proofs/{proofKind}',
+        path: '/api/v1/engineering/proofs/unknown-proof',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
     ];
 
     // Assert exact 100% coverage of docs/openapi.json

@@ -1,15 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ResponsiveContainer,
-  LineChart,
-  Line,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-  Legend,
-} from 'recharts';
-import {
   Activity,
   Database,
   FileDown,
@@ -140,6 +130,7 @@ export const PerformanceDashboard: React.FC<{
   const [loading, setLoading] = useState(true);
   const [selectedService, setSelectedService] = useState<'ALL' | ServiceComponentId>('ALL');
   const [logSearchQuery, setLogSearchQuery] = useState('');
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
 
   const onMetricsRefreshedRef = React.useRef(onMetricsRefreshed);
   onMetricsRefreshedRef.current = onMetricsRefreshed;
@@ -309,7 +300,7 @@ export const PerformanceDashboard: React.FC<{
       <div className="flex flex-col gap-5" data-testid="performance-dashboard-widget">
         {/* 1. Observed Tenant Footprint, DB Statement Timeout & Rate-Limit Protection Banner */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-3.5">
-          <div className="p-3.5 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-1.5 min-w-0">
+          <div className="p-3.5 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-1.5 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
                 <Users className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
@@ -327,7 +318,7 @@ export const PerformanceDashboard: React.FC<{
             </div>
           </div>
 
-          <div className="p-3.5 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-1.5 min-w-0">
+          <div className="p-3.5 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-1.5 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
                 <Database className="w-3.5 h-3.5 text-[var(--info)] shrink-0" />
@@ -348,7 +339,7 @@ export const PerformanceDashboard: React.FC<{
             </div>
           </div>
 
-          <div className="p-3.5 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-1.5 min-w-0">
+          <div className="p-3.5 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-1.5 min-w-0">
             <div className="flex flex-wrap items-center justify-between gap-1.5">
               <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-secondary)]">
                 <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
@@ -369,8 +360,8 @@ export const PerformanceDashboard: React.FC<{
           </div>
         </div>
 
-        {/* 2. Recharts LineChart Visualizing Query Execution Times from /api/v1/metrics */}
-        <div className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-strong)] flex flex-col gap-3">
+        {/* 2. Pure SVG Latency Chart Visualizing Query Execution Times from /api/v1/metrics */}
+        <div className="p-4 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--border-hair)] flex flex-col gap-3">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
             <div className="flex items-center gap-2">
               <Activity className="w-4 h-4 text-[var(--brand)]" />
@@ -391,69 +382,143 @@ export const PerformanceDashboard: React.FC<{
             )}
           </div>
 
-          <div className="w-full h-64" data-testid="query-execution-line-chart">
-            <ResponsiveContainer width="100%" height="100%">
-              <LineChart
-                data={chartSeries}
-                margin={{ top: 10, right: 20, left: 0, bottom: 5 }}
-              >
-                <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hair)" />
-                <XAxis
-                  dataKey="bucketLabel"
-                  stroke="var(--text-secondary)"
-                  tick={{ fontSize: 11 }}
-                />
-                <YAxis
-                  unit=" ms"
-                  stroke="var(--text-secondary)"
-                  tick={{ fontSize: 11 }}
-                />
-                <Tooltip
-                  contentStyle={{
-                    backgroundColor: 'var(--bg-surface)',
-                    borderColor: 'var(--border-strong)',
-                    borderRadius: '8px',
-                    fontSize: '12px',
-                  }}
-                />
-                <Legend wrapperStyle={{ fontSize: '12px' }} />
-                <Line
-                  type="monotone"
-                  dataKey="p99Ms"
-                  name="p99 Query Latency (ms)"
-                  stroke="var(--danger)"
-                  strokeWidth={2}
-                  dot={{ r: 3 }}
-                  activeDot={{ r: 5 }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="p95Ms"
-                  name="p95 Query Latency (ms)"
-                  stroke="var(--amber-500)"
-                  strokeWidth={2.5}
-                  dot={{ r: 3 }}
-                  activeDot={{ r: 5 }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="avgMs"
-                  name="Avg Query Time (ms)"
-                  stroke="var(--info)"
-                  strokeWidth={2}
-                  dot={{ r: 2.5 }}
-                />
-                <Line
-                  type="monotone"
-                  dataKey="p50Ms"
-                  name="p50 Median Query Time (ms)"
-                  stroke="var(--brand)"
-                  strokeWidth={2}
-                  dot={{ r: 2.5 }}
-                />
-              </LineChart>
-            </ResponsiveContainer>
-          </div>
+          {(() => {
+            const W = 720;
+            const H = 220;
+            const padL = 46;
+            const padR = 16;
+            const padT = 16;
+            const padB = 30;
+            const plotW = W - padL - padR;
+            const plotH = H - padT - padB;
+            const maxVal = Math.max(
+              10,
+              ...chartSeries.flatMap((pt) => [pt.p99Ms, pt.p95Ms, pt.avgMs, pt.p50Ms])
+            );
+            const yMax = Math.ceil(maxVal / 5) * 5;
+            const xAt = (i: number) =>
+              chartSeries.length <= 1
+                ? padL + plotW / 2
+                : padL + (i / (chartSeries.length - 1)) * plotW;
+            const yAt = (v: number) => padT + plotH - (Math.max(0, v) / yMax) * plotH;
+            const seriesDefs = [
+              { key: 'p99Ms' as const, label: 'p99 Latency', color: 'var(--danger)', width: 2 },
+              { key: 'p95Ms' as const, label: 'p95 Latency', color: 'var(--chart-amber)', width: 2.5 },
+              { key: 'avgMs' as const, label: 'Avg Query', color: 'var(--status-ok)', width: 2 },
+              { key: 'p50Ms' as const, label: 'p50 Median', color: 'var(--brand)', width: 2.2 },
+            ];
+            const activePt = hoveredIdx !== null ? chartSeries[hoveredIdx] : null;
+            const yTicks = [0, 0.25, 0.5, 0.75, 1].map((frac) => Math.round(yMax * frac));
+
+            return (
+              <div className="relative w-full" data-testid="query-execution-line-chart">
+                <svg
+                  viewBox={`0 0 ${W} ${H}`}
+                  className="w-full h-56 overflow-visible"
+                  role="img"
+                  aria-label="Observed SQL query execution latency chart"
+                >
+                  {yTicks.map((tick) => {
+                    const y = yAt(tick);
+                    return (
+                      <g key={tick}>
+                        <line
+                          x1={padL}
+                          x2={W - padR}
+                          y1={y}
+                          y2={y}
+                          stroke="var(--border-hair)"
+                          strokeDasharray="3 3"
+                        />
+                        <text
+                          x={padL - 8}
+                          y={y + 4}
+                          textAnchor="end"
+                          fill="var(--text-muted)"
+                          fontSize="11"
+                          fontFamily="var(--font-mono)"
+                        >
+                          {tick}ms
+                        </text>
+                      </g>
+                    );
+                  })}
+
+                  {seriesDefs.map((s) => {
+                    const pts = chartSeries.map((pt, idx) => `${xAt(idx)},${yAt(pt[s.key])}`).join(' ');
+                    return (
+                      <g key={s.key}>
+                        {chartSeries.length > 1 && (
+                          <polyline
+                            fill="none"
+                            stroke={s.color}
+                            strokeWidth={s.width}
+                            strokeLinecap="round"
+                            strokeLinejoin="round"
+                            points={pts}
+                          />
+                        )}
+                        {chartSeries.map((pt, idx) => (
+                          <circle
+                            key={`${s.key}-${idx}`}
+                            cx={xAt(idx)}
+                            cy={yAt(pt[s.key])}
+                            r={hoveredIdx === idx ? 4.5 : 3}
+                            fill={s.color}
+                            stroke="var(--bg-surface)"
+                            strokeWidth="1.5"
+                          />
+                        ))}
+                      </g>
+                    );
+                  })}
+
+                  {chartSeries.map((pt, idx) => (
+                    <g key={`x-${idx}`}>
+                      <text
+                        x={xAt(idx)}
+                        y={H - 8}
+                        textAnchor="middle"
+                        fill="var(--text-secondary)"
+                        fontSize="11"
+                      >
+                        {pt.bucketLabel}
+                      </text>
+                      <rect
+                        x={xAt(idx) - Math.max(18, plotW / Math.max(chartSeries.length * 2, 2))}
+                        y={padT}
+                        width={Math.max(36, plotW / Math.max(chartSeries.length, 1))}
+                        height={plotH}
+                        fill="transparent"
+                        className="cursor-pointer"
+                        onMouseEnter={() => setHoveredIdx(idx)}
+                        onMouseLeave={() => setHoveredIdx(null)}
+                      />
+                    </g>
+                  ))}
+                </svg>
+
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--text-secondary)]">
+                  <div className="flex flex-wrap items-center gap-4">
+                    {seriesDefs.map((s) => (
+                      <span key={s.key} className="inline-flex items-center gap-1.5">
+                        <span
+                          className="w-2.5 h-2.5 rounded-full shrink-0"
+                          style={{ background: s.color }}
+                        />
+                        <span>{s.label}</span>
+                      </span>
+                    ))}
+                  </div>
+                  {activePt && (
+                    <span className="font-mono-code text-[11px] text-[var(--text-primary)] bg-[var(--bg-tint)] border border-[var(--tint-border)] px-2.5 py-0.5 rounded-[var(--radius-chip)] tabular-nums">
+                      {activePt.bucketLabel} · p50 {activePt.p50Ms}ms · p95 {activePt.p95Ms}ms · p99 {activePt.p99Ms}ms
+                    </span>
+                  )}
+                </div>
+              </div>
+            );
+          })()}
         </div>
 
         {/* 3. KPI Alerts */}

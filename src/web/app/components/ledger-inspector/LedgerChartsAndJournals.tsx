@@ -1,13 +1,4 @@
-import React from 'react';
-import {
-  ResponsiveContainer,
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  CartesianGrid,
-  Tooltip,
-} from 'recharts';
+import React, { useState } from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Badge } from '@web/ui/index.tsx';
 import {
@@ -32,75 +23,78 @@ export const LedgerChartsAndJournals: React.FC<LedgerChartsAndJournalsProps> = (
   expandedJournalId,
   onToggleJournal,
 }) => {
+  const [hoveredJournalId, setHoveredJournalId] = useState<string | null>(null);
+
+  const chartBars = bootstrap.journals.map((j) => ({
+    journalCode: j.journal_id.replace('JRN-ALLOC-', ''),
+    fullJournalId: j.journal_id,
+    description: j.description,
+    amountRupees: Number(BigInt(j.total_amount_paise)) / 100,
+    formattedInr: formatInrFromPaise(j.total_amount_paise),
+  }));
+  const maxRupees = Math.max(1000, ...chartBars.map((b) => b.amountRupees));
+  const hoveredBar = chartBars.find((b) => b.fullJournalId === hoveredJournalId) ?? null;
+
   return (
     <div className="flex flex-col gap-5">
-      {/* Recharts Volume Distribution BarChart */}
+      {/* Pure SVG Volume Distribution Bar Chart */}
       <section className="flex flex-col gap-2">
-        <div>
-          <h4 className="text-sm font-semibold text-[var(--text-primary)]">
-            Journal Volume Distribution
-          </h4>
-          <p className="text-xs text-[var(--text-muted)]">
-            Settlement value per double-entry journal (₹)
-          </p>
+        <div className="flex items-baseline justify-between gap-2 flex-wrap">
+          <div>
+            <h4 className="text-sm font-semibold text-[var(--text-primary)]">
+              Journal Volume Distribution
+            </h4>
+            <p className="text-xs text-[var(--text-muted)]">
+              Settlement value per double-entry journal (₹)
+            </p>
+          </div>
+          {hoveredBar && (
+            <span className="text-[11px] font-semibold tabular-nums text-[var(--brand)] bg-[var(--bg-tint)] border border-[var(--tint-border)] px-2.5 py-0.5 rounded-[var(--radius-chip)]">
+              {hoveredBar.journalCode} · {hoveredBar.formattedInr}
+            </span>
+          )}
         </div>
-        <div className="h-48 w-full p-3 rounded-[var(--radius-card)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)]">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={bootstrap.journals.map((j) => ({
-                journalCode: j.journal_id.replace('JRN-ALLOC-', ''),
-                fullJournalId: j.journal_id,
-                description: j.description,
-                amountRupees: Number(BigInt(j.total_amount_paise)) / 100,
-                formattedInr: formatInrFromPaise(j.total_amount_paise),
-              }))}
-              margin={{ top: 8, right: 12, left: 4, bottom: 4 }}
-            >
-              <CartesianGrid strokeDasharray="3 3" stroke="var(--border-hair)" vertical={false} />
-              <XAxis
-                dataKey="journalCode"
-                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
-                axisLine={{ stroke: 'var(--border-strong)' }}
-                tickLine={false}
-              />
-              <YAxis
-                tickFormatter={(val: number) => `₹${(val / 1000).toFixed(0)}k`}
-                tick={{ fill: 'var(--text-secondary)', fontSize: 11 }}
-                axisLine={false}
-                tickLine={false}
-              />
-              <Tooltip
-                content={({ active, payload }) => {
-                  if (!active || !payload || payload.length === 0) return null;
-                  const item = payload[0]?.payload as
-                    | {
-                        fullJournalId: string;
-                        description: string;
-                        formattedInr: string;
-                      }
-                    | undefined;
-                  if (!item) return null;
-                  return (
-                    <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs flex flex-col gap-1 max-w-xs">
-                      <div className="font-semibold text-[var(--text-primary)] tabular-nums">
-                        {item.fullJournalId}
-                      </div>
-                      <div className="text-[var(--text-secondary)]">{item.description}</div>
-                      <div className="font-bold text-[var(--brand)] tabular-nums pt-0.5">
-                        {item.formattedInr}
-                      </div>
+        <div className="w-full p-3.5 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)]">
+          {chartBars.length === 0 ? (
+            <div className="h-36 flex items-center justify-center text-xs text-[var(--text-muted)]">
+              No posted journals yet.
+            </div>
+          ) : (
+            <div className="flex items-end gap-2.5 h-40 pt-4">
+              {chartBars.map((bar) => {
+                const pct = Math.max(8, Math.round((bar.amountRupees / maxRupees) * 100));
+                const active = hoveredJournalId === bar.fullJournalId || expandedJournalId === bar.fullJournalId;
+                return (
+                  <button
+                    key={bar.fullJournalId}
+                    type="button"
+                    onMouseEnter={() => setHoveredJournalId(bar.fullJournalId)}
+                    onMouseLeave={() => setHoveredJournalId(null)}
+                    onClick={() => onToggleJournal(bar.fullJournalId)}
+                    title={`${bar.fullJournalId}: ${bar.formattedInr}`}
+                    className="flex-1 min-w-0 h-full flex flex-col justify-end items-center gap-1.5 group cursor-pointer focus:outline-none"
+                  >
+                    <span className="text-[10px] font-mono-code font-semibold tabular-nums text-[var(--text-secondary)] truncate max-w-full">
+                      ₹{(bar.amountRupees / 1000).toFixed(0)}k
+                    </span>
+                    <div className="w-full flex-1 flex items-end justify-center">
+                      <div
+                        style={{ height: `${pct}%` }}
+                        className={`w-full max-w-[44px] rounded-t-[var(--radius-chip)] transition-colors ${
+                          active
+                            ? 'bg-[var(--status-ok)]'
+                            : 'bg-[var(--brand)] group-hover:bg-[var(--brand-hover)]'
+                        }`}
+                      />
                     </div>
-                  );
-                }}
-              />
-              <Bar
-                dataKey="amountRupees"
-                name="Total Amount (₹)"
-                fill="var(--brand)"
-                radius={[6, 6, 0, 0]}
-              />
-            </BarChart>
-          </ResponsiveContainer>
+                    <span className="text-[10px] font-mono-code text-[var(--text-muted)] truncate max-w-full">
+                      {bar.journalCode}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       </section>
 
