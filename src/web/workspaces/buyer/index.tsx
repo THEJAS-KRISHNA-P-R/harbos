@@ -518,25 +518,25 @@ export const BuyerWorkspace: React.FC<{
 
       {/* Live Watchlist & Quick Remote Bid Controls */}
       <Card title={t('workspaces.buyerWatchlistTitle')}>
-        <div className="mb-4 p-3 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[12px] font-medium text-[var(--text-secondary)]">{t('buyer.bidPriceLabel')}</span>
+        <div className="mb-4 p-2.5 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-[12px] font-medium text-[var(--text-secondary)] mr-0.5">{t('buyer.bidPriceLabel')}</span>
             <button
               type="button"
               aria-label="Decrease remote bid by 10 rupees"
               onClick={() =>
                 setBidPriceRupees((prev) => String(Math.max(50, (Number(prev) || 500) - 10)))
               }
-              className="w-9 h-9 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+              className="w-8 h-8 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
             >
-              <Minus className="w-4 h-4" />
+              <Minus className="w-3.5 h-3.5" />
             </button>
             <input
               type="number"
               aria-label="Remote bid rupees per kg"
               value={bidPriceRupees}
               onChange={(e) => setBidPriceRupees(e.target.value)}
-              className="w-24 h-9 text-center font-mono-code text-sm font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)]"
+              className="w-20 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)]"
             />
             <button
               type="button"
@@ -544,23 +544,23 @@ export const BuyerWorkspace: React.FC<{
               onClick={() =>
                 setBidPriceRupees((prev) => String((Number(prev) || 500) + 10))
               }
-              className="w-9 h-9 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+              className="w-8 h-8 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5" />
             </button>
           </div>
 
-          <div className="flex items-center gap-2">
-            <span className="text-[12px] font-medium text-[var(--text-secondary)]">{t('buyer.boxesLabel')}</span>
+          <div className="flex items-center gap-1.5">
+            <span className="text-[12px] font-medium text-[var(--text-secondary)] mr-0.5">{t('buyer.boxesLabel')}</span>
             <button
               type="button"
               aria-label="Decrease remote bid boxes"
               onClick={() =>
                 setBidBoxes((prev) => String(Math.max(1, (Number(prev) || 1) - 1)))
               }
-              className="w-9 h-9 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+              className="w-8 h-8 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
             >
-              <Minus className="w-4 h-4" />
+              <Minus className="w-3.5 h-3.5" />
             </button>
             <input
               type="number"
@@ -568,7 +568,7 @@ export const BuyerWorkspace: React.FC<{
               min={1}
               value={bidBoxes}
               onChange={(e) => setBidBoxes(e.target.value)}
-              className="w-16 h-9 text-center font-mono-code text-sm font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)]"
+              className="w-14 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)]"
             />
             <button
               type="button"
@@ -576,9 +576,9 @@ export const BuyerWorkspace: React.FC<{
               onClick={() =>
                 setBidBoxes((prev) => String((Number(prev) || 1) + 1))
               }
-              className="w-9 h-9 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+              className="w-8 h-8 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5" />
             </button>
           </div>
         </div>

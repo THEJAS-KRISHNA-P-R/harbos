@@ -503,7 +503,7 @@ export const InspectorWorkspace: React.FC<{
                     role="radio"
                     aria-checked={active}
                     onClick={() => handleSelectLot(lot)}
-                    className={`min-h-[58px] p-2.5 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex items-center justify-between gap-2 active:translate-y-[0.5px] ${
+                    className={`min-h-[48px] p-2 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex items-center justify-between gap-2 active:translate-y-[0.5px] ${
                       active
                         ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
                         : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'
@@ -569,7 +569,7 @@ export const InspectorWorkspace: React.FC<{
                     role="radio"
                     aria-checked={selected}
                     onClick={() => setGrade(choice.value)}
-                    className={`min-h-[62px] p-3 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex flex-col justify-between gap-1 active:translate-y-[0.5px] ${
+                    className={`min-h-[54px] p-2.5 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex flex-col justify-between gap-1 active:translate-y-[0.5px] ${
                       selected
                         ? choice.danger
                           ? 'bg-[var(--danger-bg)] border-[var(--danger)] ring-1 ring-[var(--danger)] text-[var(--danger-fg)]'
@@ -622,7 +622,7 @@ export const InspectorWorkspace: React.FC<{
                   type="button"
                   aria-label="Decrease temperature by 0.5 degrees"
                   onClick={() => setCoreTempC((prev) => stepTemperatureC(prev, -0.5))}
-                  className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all shrink-0"
+                  className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all shrink-0"
                 >
                   <Minus className="w-3.5 h-3.5" />
                 </button>
@@ -632,13 +632,13 @@ export const InspectorWorkspace: React.FC<{
                   step="0.1"
                   value={coreTempC}
                   onChange={(e) => setCoreTempC(e.target.value)}
-                  className="flex-1 min-w-0 h-9 text-center font-mono-code text-sm font-bold tabular-nums rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+                  className="flex-1 min-w-0 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
                 />
                 <button
                   type="button"
                   aria-label="Increase temperature by 0.5 degrees"
                   onClick={() => setCoreTempC((prev) => stepTemperatureC(prev, 0.5))}
-                  className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all shrink-0"
+                  className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>
@@ -648,7 +648,6 @@ export const InspectorWorkspace: React.FC<{
             <div className="md:col-span-8">
               <Input
                 label={t('inspector.remarksLabel')}
-                dockSize
                 value={notes}
                 onChange={(e) => setNotes(e.target.value)}
               />

@@ -638,7 +638,6 @@ export const WeighingWorkspace: React.FC<{
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
             <Select
               label={t('weighing.selectVessel')}
-              dockSize
               value={selectedVesselId}
               onChange={(e) => setSelectedVesselId(e.target.value)}
               options={data.vessels.map((v) => ({
@@ -650,7 +649,6 @@ export const WeighingWorkspace: React.FC<{
             />
             <Select
               label={t('weighing.scaleAdapter')}
-              dockSize
               value={weightSource}
               onChange={(e) =>
                 setWeightSource(e.target.value as 'BLE_SCALE' | 'MANUAL')
@@ -733,7 +731,6 @@ export const WeighingWorkspace: React.FC<{
                 label={t('weighing.boxCount')}
                 type="number"
                 mono
-                dockSize
                 value={totalBoxes}
                 onChange={(e) => setTotalBoxes(e.target.value)}
               />
@@ -742,7 +739,6 @@ export const WeighingWorkspace: React.FC<{
                 type="number"
                 step="0.001"
                 mono
-                dockSize
                 data-testid="weighing-net-kg-input"
                 value={netKgInput}
                 onChange={(e) => setNetKgInput(e.target.value)}
@@ -754,7 +750,6 @@ export const WeighingWorkspace: React.FC<{
                   type="number"
                   step="0.1"
                   mono
-                  dockSize
                   value={coreTempC}
                   onChange={(e) => setCoreTempC(e.target.value)}
                 />

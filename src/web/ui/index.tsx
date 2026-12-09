@@ -167,9 +167,9 @@ export const Button: React.FC<ButtonProps> = ({
   ...rest
 }) => {
   const sizeClasses: Record<ButtonSize, string> = {
-    sm: 'h-8 px-3 text-[12.5px] rounded-[var(--radius-control)]',
-    md: 'h-9 px-4 text-[13px] rounded-[var(--radius-control)]',
-    dock: 'h-11 px-4 text-[13.5px] rounded-[var(--radius-control)]',
+    sm: 'h-7.5 px-2.5 text-[12px] rounded-[var(--radius-control)]',
+    md: 'h-8.5 px-3.5 text-[12.5px] rounded-[var(--radius-control)]',
+    dock: 'h-9.5 px-4 text-[13px] rounded-[var(--radius-control)]',
   };
 
   const variantClasses: Record<ButtonVariant, string> = {
@@ -256,8 +256,8 @@ export const Input: React.FC<InputProps> = ({
 }) => {
   const inputId = id ?? `input-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
   const heightClass = dockSize
-    ? 'h-10 sm:h-11 text-[13.5px] px-3'
-    : 'h-9 text-[13px] px-3';
+    ? 'h-9 text-[13px] px-2.5'
+    : 'h-8 text-[12.5px] px-2.5';
 
   return (
     <div className="flex flex-col gap-1">
@@ -279,11 +279,11 @@ export const Input: React.FC<InputProps> = ({
         {...rest}
       />
       {error ? (
-        <p id={`${inputId}-error`} className="text-xs font-medium text-[var(--danger-fg)]" role="alert">
+        <p id={`${inputId}-error`} className="text-[11px] font-medium text-[var(--danger-fg)]" role="alert">
           {error}
         </p>
       ) : hint ? (
-        <p id={`${inputId}-hint`} className="text-xs text-[var(--text-muted)]">
+        <p id={`${inputId}-hint`} className="text-[11px] text-[var(--text-muted)]">
           {hint}
         </p>
       ) : null}
@@ -318,7 +318,7 @@ export const Select: React.FC<SelectProps> = ({
 }) => {
   const selectId = id ?? `select-${(label || 'control').toLowerCase().replace(/[^a-z0-9]+/g, '-')}`;
   const heightClass = dockSize
-    ? 'h-10 sm:h-11 text-[13px] px-3'
+    ? 'h-9 text-[12.5px] font-medium px-2.5'
     : 'h-8 text-[12px] font-medium px-2.5';
   const radiusClass = 'rounded-[var(--radius-control)]';
 
@@ -400,21 +400,21 @@ export const Card: React.FC<CardProps> = ({
       className={`bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] overflow-hidden ${className}`}
     >
       {(title || actions) && (
-        <header className="px-5 py-3.5 bg-[var(--bg-surface)] border-b border-[var(--border-hair)] flex flex-wrap items-start sm:items-center justify-between gap-2 sm:gap-3">
+        <header className="px-4 py-3 bg-[var(--bg-surface)] border-b border-[var(--border-hair)] flex flex-wrap items-start sm:items-center justify-between gap-2 sm:gap-3">
           <div className="min-w-[160px] flex-1">
             {title && (
-              <h3 className="text-[14px] leading-5 font-semibold text-[var(--text-primary)] tracking-[-0.015em]">
+              <h3 className="text-[13.5px] leading-5 font-semibold text-[var(--text-primary)] tracking-[-0.015em]">
                 {title}
               </h3>
             )}
             {subtitle && (
-              <p className="text-[12px] text-[var(--text-muted)] mt-0.5 leading-snug">{subtitle}</p>
+              <p className="text-[11.5px] text-[var(--text-muted)] mt-0.5 leading-snug">{subtitle}</p>
             )}
           </div>
           {actions && <div className="flex flex-wrap items-center gap-1.5 shrink-0 max-w-full">{actions}</div>}
         </header>
       )}
-      <div className="p-5">
+      <div className="p-4">
         {loading ? (
           <div role="status" aria-busy="true" aria-label={loadingLabel}>
             <span className="sr-only">{loadingLabel}</span>
@@ -433,7 +433,7 @@ export const Card: React.FC<CardProps> = ({
         )}
       </div>
       {sunkenFooter && (
-        <footer className="px-5 py-3 bg-[var(--bg-tint)]/75 border-t border-[var(--border-hair)] text-xs text-[var(--text-secondary)]">
+        <footer className="px-4 py-2.5 bg-[var(--bg-tint)]/75 border-t border-[var(--border-hair)] text-xs text-[var(--text-secondary)]">
           {sunkenFooter}
         </footer>
       )}
@@ -524,20 +524,20 @@ export const Metric: React.FC<MetricProps> = ({
 }) => {
   return (
     <div
-      className={`flex flex-col justify-between gap-1.5 min-w-0 ${
+      className={`flex flex-col justify-between gap-1 min-w-0 ${
         borderless
-          ? 'px-5 py-4'
-          : 'rounded-[var(--radius-card)] px-5 py-4 border border-[var(--border-hair)] bg-[var(--bg-surface)] shadow-[var(--shadow-card)]'
+          ? 'px-4 py-3.5'
+          : 'rounded-[var(--radius-card)] px-4 py-3.5 border border-[var(--border-hair)] bg-[var(--bg-surface)] shadow-[var(--shadow-card)]'
       }`}
     >
       <div className="flex flex-wrap items-center justify-between gap-x-2 gap-y-1 min-w-0">
-        <span className="text-[12px] font-medium text-[var(--text-muted)] leading-snug truncate">
+        <span className="text-[11.5px] font-medium text-[var(--text-muted)] leading-snug truncate">
           {label}
         </span>
         {status && <Badge tone={status.tone} label={status.label} className="shrink-0" />}
       </div>
       <div className="flex items-baseline gap-1.5 min-w-0">
-        <span className="text-[22px] sm:text-[24px] leading-tight font-bold text-[var(--text-primary)] tabular-nums tracking-[-0.025em] truncate">
+        <span className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tabular-nums tracking-[-0.025em] truncate">
           {value}
         </span>
         {unit && (
@@ -1287,11 +1287,11 @@ export const Keypad: React.FC<KeypadProps> = ({
 
   return (
     <div className="flex flex-col gap-2">
-      <div className="px-3.5 py-2.5 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--brand)]/40 flex items-baseline justify-between gap-2">
+      <div className="px-3 py-2 rounded-[var(--radius-panel)] bg-[var(--bg-surface)] border border-[var(--brand)]/40 flex items-baseline justify-between gap-2">
         <span className="text-[11px] font-semibold text-[var(--text-secondary)]">
           {label}
         </span>
-        <span className="text-xl sm:text-2xl font-bold tabular-nums tracking-[-0.02em] text-[var(--brand)]">
+        <span className="text-lg sm:text-xl font-bold tabular-nums tracking-[-0.02em] text-[var(--brand)]">
           ₹{Number(value || '0').toLocaleString('en-IN')}/kg
         </span>
       </div>
@@ -1312,14 +1312,14 @@ export const Keypad: React.FC<KeypadProps> = ({
         </div>
       )}
 
-      <div className="p-2 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 grid grid-cols-3 gap-1.5">
+      <div className="p-1.5 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 grid grid-cols-3 gap-1.5">
         {keys.map((k) => (
           <button
             key={k}
             type="button"
             aria-label={k === 'BACK' ? 'Backspace' : k === 'C' ? 'Clear' : undefined}
             onClick={() => handleKey(k)}
-            className="min-h-[42px] sm:min-h-[46px] rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] active:translate-y-[0.5px] text-[15px] sm:text-base font-semibold tabular-nums text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-all"
+            className="min-h-[36px] sm:min-h-[38px] rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] active:translate-y-[0.5px] text-[14px] font-semibold tabular-nums text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-all"
           >
             {k === 'BACK' ? <Delete className="w-4 h-4" aria-hidden="true" /> : k}
           </button>
@@ -1354,7 +1354,7 @@ export const SpeciesTile: React.FC<SpeciesTileProps> = ({
     <button
       type="button"
       onClick={onSelect}
-      className={`min-h-[66px] px-3.5 py-2.5 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex flex-col justify-between gap-1.5 active:translate-y-[0.5px] ${
+      className={`min-h-[54px] px-3 py-2 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex flex-col justify-between gap-1 active:translate-y-[0.5px] ${
         selected
           ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)] shadow-[var(--shadow-subtle)]'
           : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)] hover:bg-[var(--bg-surface)]'
@@ -1412,7 +1412,7 @@ export const ConnectivityBadge: React.FC<ConnectivityBadgeProps> = ({
         type="button"
         onClick={onToggleSimulateOffline}
         title="Click to toggle offline queue simulation"
-        className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-[var(--radius-control)] border text-xs font-bold cursor-pointer transition-colors ${
+        className={`inline-flex items-center gap-1.5 h-7.5 px-2.5 rounded-[var(--radius-control)] border text-[11.5px] font-semibold cursor-pointer transition-colors ${
           online
             ? 'bg-[var(--decor-aqua-soft)] text-[var(--decor-aqua)] border-[var(--status-ok-border)]'
             : 'bg-[var(--warning-bg)] text-[var(--warning)] border-[var(--warning)]/40'

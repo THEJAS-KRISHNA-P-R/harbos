@@ -59,7 +59,7 @@ export const CrateTareCalculatorPanel: React.FC<CrateTareCalculatorPanelProps> =
               type="button"
               data-testid={`tare-preset-${preset.id}`}
               onClick={() => handleSelectPreset(preset)}
-              className={`h-8 px-2.5 rounded-[var(--radius-control)] text-[11.5px] font-semibold border transition-all active:translate-y-[0.5px] cursor-pointer ${
+              className={`h-7 px-2 rounded-[var(--radius-control)] text-[11px] font-semibold border transition-all active:translate-y-[0.5px] cursor-pointer ${
                 presetId === preset.id
                   ? 'bg-[var(--brand)] text-[var(--brand-fg)] border-[var(--brand)] shadow-[var(--shadow-btn-primary)]'
                   : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'
@@ -100,7 +100,7 @@ export const CrateTareCalculatorPanel: React.FC<CrateTareCalculatorPanelProps> =
                 key={pct}
                 type="button"
                 onClick={() => setIcePct(pct)}
-                className={`flex-1 h-9 rounded-[var(--radius-control)] text-xs font-semibold tabular-nums border transition-all active:translate-y-[0.5px] cursor-pointer ${
+                className={`flex-1 h-8 rounded-[var(--radius-control)] text-[12px] font-semibold tabular-nums border transition-all active:translate-y-[0.5px] cursor-pointer ${
                   icePct === pct
                     ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
                     : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'

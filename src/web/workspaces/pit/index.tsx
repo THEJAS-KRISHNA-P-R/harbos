@@ -545,7 +545,7 @@ export const PitWorkspace: React.FC<{
                     role="radio"
                     aria-checked={selected}
                     onClick={() => handleSelectLot(lot.lot_id)}
-                    className={`min-h-[68px] p-3 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex flex-col gap-1.5 active:translate-y-[0.5px] ${
+                    className={`min-h-[58px] p-2.5 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex flex-col gap-1 active:translate-y-[0.5px] ${
                       selected
                         ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
                         : unfit
@@ -640,7 +640,7 @@ export const PitWorkspace: React.FC<{
                       role="radio"
                       aria-checked={selected}
                       onClick={() => setSelectedBuyerId(b.buyer_id)}
-                      className={`min-h-[54px] p-2.5 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex items-center justify-between gap-2 active:translate-y-[0.5px] ${
+                      className={`min-h-[46px] p-2 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex items-center justify-between gap-2 active:translate-y-[0.5px] ${
                         selected
                           ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
                           : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'
@@ -701,7 +701,7 @@ export const PitWorkspace: React.FC<{
                     onClick={() =>
                       setBoxesRequested(String(clampBoxCount(numericBoxes - 1, maxBoxes)))
                     }
-                    className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+                    className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
@@ -712,7 +712,7 @@ export const PitWorkspace: React.FC<{
                     max={maxBoxes}
                     value={boxesRequested}
                     onChange={(e) => setBoxesRequested(e.target.value)}
-                    className="w-14 h-9 text-center font-mono-code text-sm font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+                    className="w-14 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
                   />
                   <button
                     type="button"
@@ -720,7 +720,7 @@ export const PitWorkspace: React.FC<{
                     onClick={() =>
                       setBoxesRequested(String(clampBoxCount(numericBoxes + 1, maxBoxes)))
                     }
-                    className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+                    className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -1210,9 +1210,9 @@ export const PitWorkspace: React.FC<{
                 data-testid="pit-confirm-hammer-btn"
                 loading={submitting}
                 disabled={isLotSoldOut}
-                icon={<Gavel className="w-5 h-5" />}
+                icon={<Gavel className="w-4 h-4" />}
                 onClick={handleConfirmAllocation}
-                className="w-full min-h-[52px]"
+                className="w-full"
               >
                 {t('workspaces.pitConfirmBtn')}
               </Button>

@@ -179,8 +179,8 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                 type="submit"
                 variant="primary"
                 size="dock"
-                className="w-full min-h-[56px]"
-                icon={<MessageSquareText className="w-5 h-5" />}
+                className="w-full"
+                icon={<MessageSquareText className="w-4 h-4" />}
               >
                 {t('login.sendCode')}
               </Button>
@@ -226,8 +226,8 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                 type="submit"
                 variant="primary"
                 size="dock"
-                className="w-full min-h-[56px]"
-                icon={<ArrowRight className="w-5 h-5" />}
+                className="w-full"
+                icon={<ArrowRight className="w-4 h-4" />}
               >
                 {t('login.verify')}
               </Button>
