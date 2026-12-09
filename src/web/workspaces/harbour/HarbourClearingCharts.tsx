@@ -183,30 +183,30 @@ export const HarbourClearingCharts: React.FC<{
                       {/* Background track */}
                       <rect
                         x={152}
-                        y={y + 6}
+                        y={y + 8}
                         width={356}
-                        height={15}
-                        rx={6}
+                        height={10}
+                        rx={5}
                         fill="var(--bg-sunken)"
                       />
                       {/* Cleared price bar */}
                       <rect
                         x={152}
-                        y={y + 6}
+                        y={y + 8}
                         width={clearedW}
-                        height={15}
-                        rx={6}
+                        height={10}
+                        rx={5}
                         fill={row.trend === 'BELOW_FLOOR' ? 'var(--chart-warn)' : 'var(--brand)'}
-                        opacity={hoveredSpeciesId && !isHovered ? 0.5 : 1}
+                        opacity={hoveredSpeciesId && !isHovered ? 0.45 : 1}
                       />
                       {/* §19 Floor Price vertical tick marker */}
                       <line
                         x1={floorX}
-                        y1={y + 2}
+                        y1={y + 4}
                         x2={floorX}
-                        y2={y + 25}
+                        y2={y + 22}
                         stroke="var(--ink-deep)"
-                        strokeWidth={2.2}
+                        strokeWidth={2}
                         strokeLinecap="round"
                       />
 
@@ -216,7 +216,7 @@ export const HarbourClearingCharts: React.FC<{
                         y={y + 13}
                         fill="var(--text-primary)"
                         fontSize={12}
-                        fontWeight={700}
+                        fontWeight={600}
                         className="font-mono-code"
                       >
                         {formatInrFromPaise(row.avgPricePaisePerKg)}
@@ -227,7 +227,7 @@ export const HarbourClearingCharts: React.FC<{
                         textAnchor="end"
                         fill={row.deltaVsFloorPct >= 0 ? 'var(--decor-aqua)' : 'var(--warning)'}
                         fontSize={11}
-                        fontWeight={700}
+                        fontWeight={600}
                         className="font-mono-code"
                       >
                         {row.deltaVsFloorPct >= 0 ? '+' : ''}
@@ -266,16 +266,16 @@ export const HarbourClearingCharts: React.FC<{
           <div className="flex flex-col gap-4">
             {/* Proportional 95 / 5 visual split bar */}
             <div>
-              <div className="flex items-baseline justify-between text-xs mb-1.5">
-                <span className="font-semibold text-[var(--text-primary)]">
+              <div className="flex items-baseline justify-between text-xs mb-2">
+                <span className="font-medium text-[var(--text-muted)]">
                   Gross Cleared Turnover
                 </span>
-                <span className="font-mono-code font-bold text-sm text-[var(--text-primary)]">
+                <span className="font-mono-code font-bold text-[15px] text-[var(--text-primary)]">
                   {formatInrFromPaise(settlementTotals.grossPaise)}
                 </span>
               </div>
               <div
-                className="h-3.5 w-full rounded-[var(--radius-pill)] overflow-hidden flex bg-[var(--bg-sunken)] border border-[var(--border-hair)]"
+                className="h-2.5 w-full rounded-[var(--radius-pill)] overflow-hidden flex bg-[var(--bg-sunken)]"
                 role="img"
                 aria-label="95 percent fisherman net settlement and 5 percent statutory commission pool"
               >
@@ -323,13 +323,13 @@ export const HarbourClearingCharts: React.FC<{
               ].map((item) => (
                 <div
                   key={item.account}
-                  className="py-2 flex items-center justify-between gap-2 text-xs"
+                  className="py-2.5 flex items-center justify-between gap-2 text-[12.5px]"
                 >
                   <div className="flex items-center gap-2 min-w-0">
-                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${item.dot}`} />
+                    <span className={`w-2 h-2 rounded-full shrink-0 ${item.dot}`} />
                     <span className="text-[var(--text-secondary)] truncate">{item.label}</span>
                   </div>
-                  <span className="font-bold tabular-nums text-[var(--text-primary)] shrink-0">
+                  <span className="font-semibold tabular-nums text-[var(--text-primary)] shrink-0">
                     {formatInrFromPaise(item.amount)}
                   </span>
                 </div>
@@ -339,14 +339,14 @@ export const HarbourClearingCharts: React.FC<{
             {/* UTR Nodal Bank Reconciliation Progress */}
             <div className="flex flex-col gap-1.5">
               <div className="flex items-center justify-between text-xs">
-                <span className="font-bold text-[var(--text-primary)]">
+                <span className="font-semibold text-[var(--text-primary)]">
                   Nodal Bank UTR Settlement
                 </span>
-                <span className="font-bold tabular-nums text-[var(--decor-aqua)]">
+                <span className="font-semibold tabular-nums text-[var(--decor-aqua)]">
                   {reconciliationRatePct}% ({reconciledBatchesCount}/{data.payoutBatches.length} batches)
                 </span>
               </div>
-              <div className="h-2.5 w-full rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] overflow-hidden">
+              <div className="h-2 w-full rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] overflow-hidden">
                 <div
                   className="h-full rounded-[var(--radius-pill)] bg-[var(--status-ok)] transition-all duration-300"
                   style={{ width: `${Math.min(100, Math.max(4, reconciliationRatePct))}%` }}

@@ -45,7 +45,7 @@ export const CrateTareCalculatorPanel: React.FC<CrateTareCalculatorPanelProps> =
   return (
     <div
       data-testid="weighing-tare-panel"
-      className="p-3.5 sm:p-4 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] flex flex-col gap-3"
+      className="p-3.5 sm:p-4 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 flex flex-col gap-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="text-xs font-bold text-[var(--text-primary)] inline-flex items-center gap-1.5">
@@ -61,8 +61,8 @@ export const CrateTareCalculatorPanel: React.FC<CrateTareCalculatorPanelProps> =
               onClick={() => handleSelectPreset(preset)}
               className={`h-8 px-2.5 rounded-[var(--radius-control)] text-[11.5px] font-semibold border transition-all active:translate-y-[0.5px] cursor-pointer ${
                 presetId === preset.id
-                  ? 'bg-[var(--brand)] text-[var(--brand-fg)] border-[var(--brand-hover)] shadow-[var(--shadow-btn-primary)]'
-                  : 'bg-[var(--btn-surface)] text-[var(--text-primary)] border-[var(--control-border)] shadow-[var(--shadow-btn)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/60'
+                  ? 'bg-[var(--brand)] text-[var(--brand-fg)] border-[var(--brand)] shadow-[var(--shadow-btn-primary)]'
+                  : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'
               }`}
             >
               {preset.label}
@@ -102,8 +102,8 @@ export const CrateTareCalculatorPanel: React.FC<CrateTareCalculatorPanelProps> =
                 onClick={() => setIcePct(pct)}
                 className={`flex-1 h-9 rounded-[var(--radius-control)] text-xs font-semibold tabular-nums border transition-all active:translate-y-[0.5px] cursor-pointer ${
                   icePct === pct
-                    ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border-[var(--brand)] ring-2 ring-[var(--brand)]/15'
-                    : 'bg-[var(--btn-surface)] text-[var(--text-primary)] border-[var(--control-border)] shadow-[var(--shadow-btn)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/60'
+                    ? 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
+                    : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'
                 }`}
               >
                 {pct}%

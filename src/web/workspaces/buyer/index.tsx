@@ -344,19 +344,19 @@ export const BuyerWorkspace: React.FC<{
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="text-base sm:text-[18px] font-bold text-[var(--text-primary)] tracking-[-0.015em] truncate">
+          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate">
             {t('workspaces.buyerTitle')}
           </h1>
-          <p className="text-xs text-[var(--text-muted)] truncate">
+          <p className="text-[12.5px] text-[var(--text-muted)] mt-1 truncate">
             {buyer?.buyer_name ?? 'No wholesale buyer registered yet'}
             {buyer ? ` · Paddle #${buyer.paddle_no}${buyer.gstin ? ` · GSTIN ${buyer.gstin}` : ''}` : ''}
           </p>
         </div>
         {buyer && (
-          <span className="text-xs font-mono-code font-bold text-[var(--brand)] shrink-0">
+          <span className="text-[12.5px] font-mono-code font-semibold text-[var(--brand)] shrink-0">
             Paddle #{buyer.paddle_no}
           </span>
         )}
@@ -393,43 +393,43 @@ export const BuyerWorkspace: React.FC<{
         onClearSelection={purchaseSelection.clearSelection}
       />
 
-      {/* Hero: Buyer Available Trading Limit */}
+      {/* Airy Executive Summary Card: Buyer Available Trading Limit */}
       <section
         aria-label={t('workspaces.buyerLimitHero')}
-        className="harbour-hero-gradient rounded-[var(--radius-hero)] text-[var(--brand-fg)] p-4 sm:p-5 flex flex-col gap-4"
+        className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] overflow-hidden"
       >
-        <div className="flex flex-col gap-1">
-          <div className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.02em] text-[var(--hero-ink-soft)]">
-            <span className="w-2 h-2 rounded-full bg-[var(--status-ok-live)] shrink-0" aria-hidden="true" />
+        <div className="p-5 sm:p-6 flex flex-col gap-1">
+          <div className="inline-flex items-center gap-2 text-[12px] font-medium text-[var(--text-muted)]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--decor-aqua)] shrink-0" aria-hidden="true" />
             <span>{t('workspaces.buyerLimitHero')}</span>
           </div>
           <p
             data-testid="buyer-limit-amount"
-            className="text-2xl sm:text-[28px] leading-tight font-bold tracking-[-0.025em] tabular-nums text-[var(--brand-fg)]"
+            className="text-[28px] sm:text-[32px] leading-tight font-bold tracking-[-0.03em] tabular-nums text-[var(--text-primary)]"
           >
             {formatInrFromPaise(availablePaise)}
           </p>
-          <p className="text-xs text-[var(--hero-ink-sub)]">
+          <p className="text-[12.5px] text-[var(--text-muted)]">
             {t('workspaces.buyerLimitSub')}
           </p>
         </div>
 
-        <dl className="grid grid-cols-1 sm:grid-cols-3 rounded-[var(--radius-panel)] bg-[var(--brand-fg)]/[0.06] border border-[var(--brand-fg)]/12 divide-y sm:divide-y-0 sm:divide-x divide-[var(--brand-fg)]/12">
-          <div className="px-3.5 py-2.5">
-            <dt className="text-[11px] font-medium text-[var(--hero-ink-soft)]">{t('buyer.escrowBalance')}</dt>
-            <dd className="mt-0.5 text-[15px] font-bold tabular-nums text-[var(--brand-fg)]">
+        <dl className="grid grid-cols-1 sm:grid-cols-3 border-t border-[var(--border-hair)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-hair)] bg-[var(--bg-tint)]/35">
+          <div className="px-5 py-3.5">
+            <dt className="text-[11.5px] font-medium text-[var(--text-muted)]">{t('buyer.escrowBalance')}</dt>
+            <dd className="mt-0.5 text-[17px] font-bold tabular-nums tracking-[-0.02em] text-[var(--text-primary)]">
               {formatInrFromPaise(escrowPaise)}
             </dd>
           </div>
-          <div className="px-3.5 py-2.5">
-            <dt className="text-[11px] font-medium text-[var(--hero-ink-soft)]">{t('buyer.approvedCredit')}</dt>
-            <dd className="mt-0.5 text-[15px] font-bold tabular-nums text-[var(--brand-fg)]">
+          <div className="px-5 py-3.5">
+            <dt className="text-[11.5px] font-medium text-[var(--text-muted)]">{t('buyer.approvedCredit')}</dt>
+            <dd className="mt-0.5 text-[17px] font-bold tabular-nums tracking-[-0.02em] text-[var(--text-primary)]">
               {formatInrFromPaise(creditPaise)}
             </dd>
           </div>
-          <div className="px-3.5 py-2.5">
-            <dt className="text-[11px] font-medium text-[var(--hero-ink-soft)]">{t('buyer.dueToday')}</dt>
-            <dd className="mt-0.5 text-[15px] font-bold tabular-nums text-[var(--hero-accent)]">
+          <div className="px-5 py-3.5">
+            <dt className="text-[11.5px] font-medium text-[var(--text-muted)]">{t('buyer.dueToday')}</dt>
+            <dd className="mt-0.5 text-[17px] font-bold tabular-nums tracking-[-0.02em] text-[var(--decor-aqua)]">
               {formatInrFromPaise(payablesPaise)}
             </dd>
           </div>
@@ -441,16 +441,16 @@ export const BuyerWorkspace: React.FC<{
         <section
           aria-label="Live lot currently on the auction block"
           data-testid="buyer-live-block-card"
-          className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border-2 border-[var(--brand)] p-4 sm:p-5 flex flex-col gap-3"
+          className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--brand)]/40 shadow-[var(--shadow-card)] p-5 flex flex-col gap-3.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <Radio className="w-4 h-4 text-[var(--brand)] shrink-0" />
-              <span className="text-xs font-bold uppercase tracking-wider text-[var(--brand)]">
+              <span className="text-[12px] font-semibold text-[var(--brand)]">
                 Live On The Auction Block · {liveBlockLot.lot_code}
               </span>
             </div>
-            <span className="text-xs font-mono-code tabular-nums text-[var(--text-secondary)]">
+            <span className="text-[12px] font-mono-code tabular-nums text-[var(--text-muted)]">
               {liveBlockLot.available_boxes} boxes ({formatKgFromGrams(liveBlockLot.available_grams)}) left
             </span>
           </div>
@@ -518,16 +518,16 @@ export const BuyerWorkspace: React.FC<{
 
       {/* Live Watchlist & Quick Remote Bid Controls */}
       <Card title={t('workspaces.buyerWatchlistTitle')}>
-        <div className="mb-4 p-3.5 rounded-[var(--radius-panel)] bg-[var(--bg-tint)] border border-[var(--tint-soft-border)] flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="mb-4 p-3 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-bold text-[var(--text-secondary)]">{t('buyer.bidPriceLabel')}</span>
+            <span className="text-[12px] font-medium text-[var(--text-secondary)]">{t('buyer.bidPriceLabel')}</span>
             <button
               type="button"
               aria-label="Decrease remote bid by 10 rupees"
               onClick={() =>
                 setBidPriceRupees((prev) => String(Math.max(50, (Number(prev) || 500) - 10)))
               }
-              className="w-10 h-10 rounded-[var(--radius-control)] bg-white border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors"
+              className="w-9 h-9 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
             >
               <Minus className="w-4 h-4" />
             </button>
@@ -536,7 +536,7 @@ export const BuyerWorkspace: React.FC<{
               aria-label="Remote bid rupees per kg"
               value={bidPriceRupees}
               onChange={(e) => setBidPriceRupees(e.target.value)}
-              className="w-24 h-10 text-center font-mono-code text-sm font-extrabold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)]"
+              className="w-24 h-9 text-center font-mono-code text-sm font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)]"
             />
             <button
               type="button"
@@ -544,21 +544,21 @@ export const BuyerWorkspace: React.FC<{
               onClick={() =>
                 setBidPriceRupees((prev) => String((Number(prev) || 500) + 10))
               }
-              className="w-10 h-10 rounded-[var(--radius-control)] bg-white border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors"
+              className="w-9 h-9 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
             >
               <Plus className="w-4 h-4" />
             </button>
           </div>
 
           <div className="flex items-center gap-2">
-            <span className="text-xs font-bold text-[var(--text-secondary)]">{t('buyer.boxesLabel')}</span>
+            <span className="text-[12px] font-medium text-[var(--text-secondary)]">{t('buyer.boxesLabel')}</span>
             <button
               type="button"
               aria-label="Decrease remote bid boxes"
               onClick={() =>
                 setBidBoxes((prev) => String(Math.max(1, (Number(prev) || 1) - 1)))
               }
-              className="w-10 h-10 rounded-[var(--radius-control)] bg-white border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors"
+              className="w-9 h-9 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
             >
               <Minus className="w-4 h-4" />
             </button>
@@ -568,7 +568,7 @@ export const BuyerWorkspace: React.FC<{
               min={1}
               value={bidBoxes}
               onChange={(e) => setBidBoxes(e.target.value)}
-              className="w-16 h-10 text-center font-mono-code text-sm font-extrabold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)]"
+              className="w-16 h-9 text-center font-mono-code text-sm font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)]"
             />
             <button
               type="button"
@@ -576,7 +576,7 @@ export const BuyerWorkspace: React.FC<{
               onClick={() =>
                 setBidBoxes((prev) => String((Number(prev) || 1) + 1))
               }
-              className="w-10 h-10 rounded-[var(--radius-control)] bg-white border border-[var(--tint-border)] text-[var(--brand)] hover:bg-[var(--brand-soft)] shadow-[var(--shadow-subtle)] inline-flex items-center justify-center cursor-pointer active:scale-95 transition-colors"
+              className="w-9 h-9 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
             >
               <Plus className="w-4 h-4" />
             </button>

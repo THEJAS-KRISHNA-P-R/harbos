@@ -17,54 +17,54 @@
   --accent-bright: #2D4A80;
   --accent-mid: #1F3866;
   --accent-deep: #162A4F;
-  --tint-border: #C5D0E3;
-  --tint-soft-border: #D8E1EE;
-  --tint-hover: #F1F4F9;
-  --tint-hover-strong: #E6EBF4;
+  --tint-border: #CBD5E6;
+  --tint-soft-border: #DCE3F0;
+  --tint-hover: #F2F5FA;
+  --tint-hover-strong: #E8EEF7;
   --status-ok: #1B5E92;
   --status-ok-deep: #144973;
   --status-ok-live: #38BDF8;
   --status-ok-border: #B8D6EE;
   --chart-amber: #C47A16;
   --chart-warn: #8A5300;
-  --control-border: #C8D1E0;
-  --key-border: #D2DAE6;
+  --control-border: #CBD4E1;
+  --key-border: #D4DCE8;
   --chart-slate: #8A98B0;
   --ink-deep: #0F1F3D;
   --hero-ink-soft: #C5D4EE;
   --hero-ink-sub: #DCE6F7;
 
-  /* Crisp HarbourOS Light Surfaces: warm off-white canvas + pure white elevated cards */
-  --bg-app: #F6F6F3;      /* authentic HarbourOS off-white page canvas */
-  --bg-sunken: #ECEDE8;   /* subtle recessed wells & input trays */
-  --bg-surface: #FFFFFF;  /* pure white elevated cards, topbar, sidebar, modals */
-  --bg-tint: #F1F4F9;     /* clean navy-50 hover & selection wash */
-  --scrim: rgba(15, 31, 61, 0.48);
+  /* Crisp HarbourOS Cool-Alabaster Surfaces: calm canvas + pure white paper cards */
+  --bg-app: #F7F8FA;      /* cool alabaster page canvas harmonized with Maritime Navy */
+  --bg-sunken: #EEF1F6;   /* subtle recessed control trays & table headers */
+  --bg-surface: #FFFFFF;  /* pure white cards, topbar, sidebar, modals */
+  --bg-tint: #F2F5FA;     /* clean whisper-soft hover & row wash */
+  --scrim: rgba(15, 31, 61, 0.44);
 
-  /* Standardized Pure-White Sidebar Rail (Navy Active Highlight) */
+  /* Calm Pure-White Sidebar Rail (Navy Active Highlight) */
   --sidebar-bg: #FFFFFF;
   --sidebar-surface: #F7F8FA;
-  --sidebar-hover: #F1F4F9;
-  --sidebar-active: #E6EBF4;
-  --sidebar-border: #DDE2EA;
+  --sidebar-hover: #F2F5FA;
+  --sidebar-active: #EDF2FA;
+  --sidebar-border: #E6EAF2;
   --sidebar-text: #0F1F3D;
   --sidebar-text-muted: #5A6882;
 
   /* Maritime Ink Hierarchy (WCAG AA/AAA verified) */
-  --text-primary: #0F1F3D;   /* 15.11:1 on bg-app */
-  --text-secondary: #3B4A66; /* 8.23:1 on bg-app */
-  --text-muted: #5A6882;     /* 5.19:1 on bg-app, 5.62:1 on bg-surface */
+  --text-primary: #0F1F3D;   /* 15.4:1 on bg-app */
+  --text-secondary: #3B4A66; /* 8.4:1 on bg-app */
+  --text-muted: #5A6882;     /* 5.3:1 on bg-app, 5.6:1 on bg-surface */
 
   /* Hairline & Strong Borders */
-  --border-hair: #DDE2EA;    /* crisp card & row dividers */
-  --border-strong: #74829F;  /* inputs, outline controls (3.57:1 on bg-app) */
+  --border-hair: #E6EAF2;    /* whisper-soft card & row dividers */
+  --border-strong: #74829F;  /* inputs, outline controls (3.63:1 on bg-app) */
 
   /* Primary Brand = Authentic HarbourOS Maritime Navy */
   --brand: #1F3866;          /* 11.57:1 with #FFFFFF */
   --brand-hover: #162A4F;    /* 14.21:1 with #FFFFFF */
   --brand-fg: #FFFFFF;
-  --brand-soft: #E6EBF4;     /* soft maritime navy selection wash */
-  --brand-soft-fg: #162A4F;  /* 11.88:1 on #E6EBF4 */
+  --brand-soft: #EDF2FA;     /* modern tinted secondary button & selection wash */
+  --brand-soft-fg: #162A4F;  /* 12.4:1 on #EDF2FA */
   --focus: #2D4A80;          /* crisp maritime focus ring (8.07:1) */
 
   /* Semantic Status Palette (Zero Green — Ocean Cobalt, Coastal Amber, Crimson) */
@@ -96,32 +96,32 @@
   --space-6: 24px;
   --space-8: 32px;
 
-  /* Standardized Refined Radii Family (Cards 12px vs. Sharp Tactile Controls 8px) */
-  --radius-pill: 9999px;   /* strictly for progress bars and tiny live dots */
-  --radius-hero: 14px;     /* hero banners & dialog sheets */
-  --radius-card: 12px;     /* static structural cards, KPI tiles, tables */
-  --radius-panel: 10px;    /* inner callouts, selectable tiles */
-  --radius-control: 8px;   /* ALL clickable buttons, inputs, selects, steppers, keypad */
-  --radius-chip: 6px;      /* ALL badges, tags, filter chips, avatars */
+  /* Standardized Refined Radii Family (Airy 14px Cards vs. Crisp 8px Controls) */
+  --radius-pill: 9999px;   /* strictly for progress bars, avatars, and tiny live dots */
+  --radius-hero: 16px;     /* dialog sheets & feature surfaces */
+  --radius-card: 14px;     /* static structural cards, unified KPI strips, tables */
+  --radius-panel: 12px;    /* inner recessed control trays & callouts */
+  --radius-control: 8px;   /* ALL clickable buttons, inputs, selects, keypad keys */
+  --radius-chip: 6px;      /* restrained status chips */
 
-  /* Tactile Button vs. Flat Card Differentiation Tokens */
-  --btn-surface: #F4F6FA;
-  --btn-surface-hover: #E6EBF4;
-  --shadow-btn: 0 1px 2px rgba(15, 31, 61, 0.08), inset 0 -1px 0 rgba(15, 31, 61, 0.07);
-  --shadow-btn-primary: 0 1px 2px rgba(15, 31, 61, 0.22), inset 0 1px 0 rgba(255, 255, 255, 0.14);
+  /* Modern Pure-White Interactive Control Surfaces (Zero Murky Grey Bevels) */
+  --btn-surface: #FFFFFF;
+  --btn-surface-hover: #F2F5FA;
+  --shadow-btn: 0 1px 2px rgba(15, 31, 61, 0.05);
+  --shadow-btn-primary: 0 1px 2px rgba(31, 56, 102, 0.22);
 
-  /* Crisp Single-Elevation Architecture: Flat Cards + Tactile Interactive Hover */
-  --shadow-subtle: 0 1px 2px rgba(15, 31, 61, 0.05);
-  --shadow-sm: 0 1px 3px rgba(15, 31, 61, 0.07);
-  --shadow-card: none;
-  --shadow-card-hover: 0 4px 14px rgba(15, 31, 61, 0.08);
-  --shadow-cta: 0 1px 3px rgba(31, 56, 102, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.14);
-  --shadow-topbar: 0 1px 0 rgba(15, 31, 61, 0.04);
-  --shadow-overlay: 0 20px 44px -12px rgba(15, 31, 61, 0.24);
+  /* Crisp Stripe/Mercury Paper Elevation Architecture */
+  --shadow-subtle: 0 1px 2px rgba(15, 31, 61, 0.04);
+  --shadow-sm: 0 1px 3px rgba(15, 31, 61, 0.06);
+  --shadow-card: 0 1px 2px rgba(15, 31, 61, 0.04);
+  --shadow-card-hover: 0 4px 12px rgba(15, 31, 61, 0.07);
+  --shadow-cta: 0 1px 3px rgba(31, 56, 102, 0.22);
+  --shadow-topbar: 0 1px 0 rgba(15, 31, 61, 0.03);
+  --shadow-overlay: 0 20px 44px -12px rgba(15, 31, 61, 0.22);
   --ease: cubic-bezier(0.16, 1, 0.3, 1);
   --dur: 150ms;
 
-  /* Deep Maritime Navy Command Hero Tokens */
+  /* Deep Maritime Navy Accent Tokens (retained for dark modal/accent uses) */
   --hero-bg: #162A4F;
   --hero-bg-elevated: rgba(255, 255, 255, 0.1);
   --hero-border: rgba(255, 255, 255, 0.18);
@@ -153,8 +153,8 @@ body {
   background-color: var(--bg-app);
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 13px;
-  line-height: 1.45;
+  font-size: 13.5px;
+  line-height: 1.5;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;

@@ -203,18 +203,18 @@ export const FisherWorkspace: React.FC<{
   }
 
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+    <div className="flex flex-col gap-5">
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-base sm:text-[18px] font-bold text-[var(--text-primary)] tracking-[-0.015em] truncate">
+          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate">
             {t('workspaces.fisherTitle')}
           </h1>
-          <p className="text-xs text-[var(--text-muted)] truncate">
+          <p className="text-[12.5px] text-[var(--text-muted)] mt-1 truncate">
             {fisherman?.full_name ?? 'Vessel Owner'}
             {vessel ? ` · ${vessel.vessel_name_en} (${vessel.registration_no})` : ''}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
           <Button
             variant="primary"
             size="sm"
@@ -225,7 +225,7 @@ export const FisherWorkspace: React.FC<{
             {t('fisher.listenBtn')} ({locale === 'ml' ? 'മലയാളം' : 'EN'})
           </Button>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
             data-testid="fisher-listen-ml-btn"
             icon={<Volume2 className="w-3.5 h-3.5" />}
@@ -245,7 +245,7 @@ export const FisherWorkspace: React.FC<{
             {t('actions.printSettlement')}
           </Button>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
             icon={<FileDown className="w-3.5 h-3.5" />}
             onClick={handleExportPassbookCsv}
@@ -296,37 +296,37 @@ export const FisherWorkspace: React.FC<{
         onClearSelection={saleSelection.clearSelection}
       />
 
-      {/* Hero: the one number a fisher cares about */}
+      {/* Airy Executive Summary Card: the one number a fisher cares about */}
       <section
         aria-label={t('workspaces.fisherHeroLabel')}
-        className="harbour-hero-gradient rounded-[var(--radius-hero)] text-[var(--brand-fg)] p-4 sm:p-5 flex flex-col gap-4"
+        className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] overflow-hidden"
       >
-        <div className="flex flex-col gap-1">
-          <div className="inline-flex items-center gap-2 text-[11px] font-semibold tracking-[0.02em] text-[var(--hero-ink-soft)]">
-            <span className="w-2 h-2 rounded-full bg-[var(--status-ok-live)] shrink-0" aria-hidden="true" />
+        <div className="p-5 sm:p-6 flex flex-col gap-1">
+          <div className="inline-flex items-center gap-2 text-[12px] font-medium text-[var(--text-muted)]">
+            <span className="w-1.5 h-1.5 rounded-full bg-[var(--decor-aqua)] shrink-0" aria-hidden="true" />
             <span>{t('workspaces.fisherHeroLabel')}</span>
           </div>
           <p
             data-testid="fisher-hero-amount"
-            className="text-2xl sm:text-[28px] leading-tight font-bold tracking-[-0.025em] tabular-nums text-[var(--brand-fg)]"
+            className="text-[28px] sm:text-[32px] leading-tight font-bold tracking-[-0.03em] tabular-nums text-[var(--text-primary)]"
           >
             {formatInrFromPaise(payableAccount?.balance_paise ?? totalNetPaise)}
           </p>
-          <p className="text-xs text-[var(--hero-ink-sub)]">
+          <p className="text-[12.5px] text-[var(--text-muted)]">
             {t('workspaces.fisherHeroSub')}
           </p>
         </div>
 
-        <dl className="grid grid-cols-1 sm:grid-cols-2 rounded-[var(--radius-panel)] bg-[var(--brand-fg)]/[0.06] border border-[var(--brand-fg)]/12 divide-y sm:divide-y-0 sm:divide-x divide-[var(--brand-fg)]/12">
-          <div className="px-3.5 py-2.5">
-            <dt className="text-[11px] font-medium text-[var(--hero-ink-soft)]">{t('workspaces.fisherGross')}</dt>
-            <dd className="mt-0.5 text-[15px] font-bold tabular-nums text-[var(--brand-fg)]">
+        <dl className="grid grid-cols-1 sm:grid-cols-2 border-t border-[var(--border-hair)] divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-hair)] bg-[var(--bg-tint)]/35">
+          <div className="px-5 py-3.5">
+            <dt className="text-[11.5px] font-medium text-[var(--text-muted)]">{t('workspaces.fisherGross')}</dt>
+            <dd className="mt-0.5 text-[17px] font-bold tabular-nums tracking-[-0.02em] text-[var(--text-primary)]">
               {formatInrFromPaise(totalHammerPaise)}
             </dd>
           </div>
-          <div className="px-3.5 py-2.5">
-            <dt className="text-[11px] font-medium text-[var(--hero-ink-soft)]">{t('workspaces.splitBonus')}</dt>
-            <dd className="mt-0.5 text-[15px] font-bold tabular-nums text-[var(--hero-accent)]">
+          <div className="px-5 py-3.5">
+            <dt className="text-[11.5px] font-medium text-[var(--text-muted)]">{t('workspaces.splitBonus')}</dt>
+            <dd className="mt-0.5 text-[17px] font-bold tabular-nums tracking-[-0.02em] text-[var(--decor-aqua)]">
               {formatInrFromPaise(bonusEscrowAccount?.balance_paise ?? totalBonusPaise)}
             </dd>
           </div>

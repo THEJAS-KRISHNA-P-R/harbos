@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Building2,
   CheckCircle2,
   BookOpen,
   Languages,
@@ -14,7 +13,6 @@ import {
   AppShell,
   DocksideShell,
   Button,
-  Select,
   Modal,
   Toast,
   EmptyState,
@@ -1305,7 +1303,7 @@ export const App: React.FC = () => {
           data-network-status={realtimeConnected ? 'live-sync' : 'online'}
           aria-label={realtimeConnected ? `${networkStatus.ariaLabel} · Live multi-device sync active` : networkStatus.ariaLabel}
           title={realtimeConnected ? 'Online · Live multi-device harbour stream connected' : networkStatus.ariaLabel}
-          className="h-8 w-8 rounded-[var(--radius-control)] bg-[var(--decor-aqua-soft)] text-[var(--decor-aqua)] border border-[var(--status-ok-border)] inline-flex items-center justify-center shrink-0"
+          className="h-8 px-1.5 rounded-[var(--radius-control)] text-[var(--decor-aqua)] inline-flex items-center justify-center shrink-0"
         >
           {realtimeConnected ? (
             <Radio className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
@@ -1333,9 +1331,9 @@ export const App: React.FC = () => {
         }}
         aria-label={locale === 'en' ? 'Switch interface language to Malayalam' : 'Switch interface language to English'}
         title={locale === 'en' ? 'Switch to Malayalam (മലയാളം)' : 'Switch to English'}
-        className="h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--btn-surface)] hover:bg-[var(--btn-surface-hover)] text-[var(--text-primary)] border border-[var(--control-border)] hover:border-[var(--brand)]/60 shadow-[var(--shadow-btn)] inline-flex items-center justify-center gap-1.5 text-xs font-semibold cursor-pointer shrink-0 transition-all active:translate-y-[0.5px]"
+        className="h-8 px-2.5 rounded-[var(--radius-control)] bg-transparent hover:bg-[var(--tint-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 text-[12.5px] font-medium cursor-pointer shrink-0 transition-colors"
       >
-        <Languages className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
+        <Languages className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" aria-hidden="true" />
         <span>{locale === 'en' ? 'മലയാളം' : 'EN'}</span>
       </button>
 
@@ -1349,9 +1347,9 @@ export const App: React.FC = () => {
         }}
         aria-label="Open Command Palette"
         title="Command Palette (⌘K)"
-        className="hidden sm:inline-flex h-8 w-8 rounded-[var(--radius-control)] bg-[var(--btn-surface)] hover:bg-[var(--btn-surface-hover)] text-[var(--text-secondary)] hover:text-[var(--brand)] border border-[var(--control-border)] hover:border-[var(--brand)]/60 shadow-[var(--shadow-btn)] items-center justify-center cursor-pointer shrink-0 transition-all active:translate-y-[0.5px]"
+        className="hidden sm:inline-flex h-8 w-8 rounded-[var(--radius-control)] bg-transparent hover:bg-[var(--tint-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] items-center justify-center cursor-pointer shrink-0 transition-colors"
       >
-        <Search className="w-3.5 h-3.5" />
+        <Search className="w-4 h-4" />
       </button>
 
       {screenMode === 'workspace' && (
@@ -1366,37 +1364,36 @@ export const App: React.FC = () => {
       )}
 
       {!import.meta.env.PROD && (
-        <div className="hidden xl:block shrink-0 w-[134px]">
-          <Select
-            label=""
+        <div className="hidden xl:block shrink-0">
+          <select
             aria-label="Switch Role Persona (Demo Mode)"
             value={user?.role ?? 'HARBOUR_ADMIN'}
             onChange={(e) => {
               const nextRole = e.target.value as Role;
               void handlePersonaSwitch(nextRole);
             }}
-            options={[
-              { value: 'HARBOUR_ADMIN', label: 'HMS Admin' },
-              { value: 'ACCOUNTANT', label: 'Accountant' },
-              { value: 'WEIGHING_OPERATOR', label: 'Weighing' },
-              { value: 'LICENSED_AUCTIONEER', label: 'Auctioneer' },
-              { value: 'WHOLESALE_BUYER', label: 'Buyer #101' },
-              { value: 'FISHERMAN_BOAT_OWNER', label: 'Vessel Owner' },
-              { value: 'AUTHORIZED_INSPECTOR', label: 'QC Inspector' },
-              { value: 'SUPER_ADMIN', label: 'Super Admin' },
-            ]}
-          />
+            className="h-8 px-2 rounded-[var(--radius-control)] bg-transparent hover:bg-[var(--tint-hover)] text-[12.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent focus:outline-none focus:border-[var(--control-border)] focus:bg-white cursor-pointer transition-colors"
+          >
+            <option value="HARBOUR_ADMIN">HMS Admin</option>
+            <option value="ACCOUNTANT">Accountant</option>
+            <option value="WEIGHING_OPERATOR">Weighing</option>
+            <option value="LICENSED_AUCTIONEER">Auctioneer</option>
+            <option value="WHOLESALE_BUYER">Buyer #101</option>
+            <option value="FISHERMAN_BOAT_OWNER">Vessel Owner</option>
+            <option value="AUTHORIZED_INSPECTOR">QC Inspector</option>
+            <option value="SUPER_ADMIN">Super Admin</option>
+          </select>
         </div>
       )}
 
-      <span className="hidden sm:block h-4 w-px bg-[var(--border-hair)] mx-0.5 shrink-0" aria-hidden="true" />
+      <span className="hidden sm:block h-4 w-px bg-[var(--border-hair)] mx-1 shrink-0" aria-hidden="true" />
 
       {canAccessLedger && (
         <button
           type="button"
           onClick={() => setLedgerDrawerOpen(true)}
           aria-label="Open Ledger Inspector"
-          className="hidden sm:inline-flex h-8 px-3 rounded-[var(--radius-control)] bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white border border-[var(--brand-hover)] shadow-[var(--shadow-btn-primary)] items-center justify-center gap-1.5 text-xs font-semibold transition-all active:translate-y-[0.5px] cursor-pointer shrink-0"
+          className="hidden sm:inline-flex h-8 px-3 rounded-[var(--radius-control)] bg-[var(--brand-soft)] hover:bg-[var(--navy-100)] text-[var(--brand)] items-center justify-center gap-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer shrink-0"
         >
           <BookOpen className="w-3.5 h-3.5 shrink-0" />
           <span>Ledger</span>
@@ -1412,11 +1409,9 @@ export const App: React.FC = () => {
         }}
         title={`${shortOperatorName} (${activeRoleMeta.shortBadge})`}
         aria-label="Open Operator Profile & Session Settings"
-        className="h-8 w-8 rounded-[var(--radius-control)] bg-[var(--btn-surface)] border border-[var(--control-border)] hover:border-[var(--brand)]/60 shadow-[var(--shadow-btn)] inline-flex items-center justify-center transition-all active:translate-y-[0.5px] cursor-pointer shrink-0"
+        className="ml-0.5 h-8 w-8 rounded-full bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-[11px] font-semibold inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
       >
-        <span className="w-6 h-6 rounded-[5px] bg-[var(--brand)] text-white text-[10.5px] font-bold inline-flex items-center justify-center shrink-0">
-          {activeInitials}
-        </span>
+        {activeInitials}
       </button>
     </>
   );
@@ -1426,16 +1421,21 @@ export const App: React.FC = () => {
   const canOnboardTenant = user?.role === 'SUPER_ADMIN' || !import.meta.env.PROD;
 
   const sidebarTenantSwitcher = (
-    <div className="p-2.5 rounded-[var(--radius-panel)] bg-[var(--bg-tint)] border border-[var(--tint-soft-border)] flex flex-col gap-2">
-      <div className="flex items-center justify-between gap-2">
-        <span className="inline-flex items-center gap-1.5 text-[10.5px] font-semibold text-[var(--brand-soft-fg)]">
-          <Building2 className="w-3.5 h-3.5 text-[var(--brand)]" />
-          Active harbour
+    <div className="pt-2.5 pb-1 border-t border-[var(--sidebar-border)] flex flex-col gap-1.5">
+      <div className="px-2 flex items-center justify-between gap-2">
+        <span className="text-[11px] font-medium text-[var(--text-muted)]">
+          Harbour
         </span>
-        {allTenants.length > 1 && (
-          <span className="px-1.5 py-0.5 rounded-[var(--radius-chip)] bg-white text-[10px] font-bold tabular-nums text-[var(--brand)] border border-[var(--tint-border)]">
-            {allTenants.length}
-          </span>
+        {canOnboardTenant && (
+          <button
+            type="button"
+            data-testid="sidebar-onboard-harbour-btn"
+            onClick={() => setOnboardingOpen(true)}
+            className="text-[11px] font-semibold text-[var(--brand)] hover:text-[var(--brand-hover)] inline-flex items-center gap-0.5 cursor-pointer transition-colors"
+          >
+            <Plus className="w-3 h-3" />
+            Onboard Harbour
+          </button>
         )}
       </div>
 
@@ -1450,7 +1450,7 @@ export const App: React.FC = () => {
               void handleSwitchTenant(nextId);
             }
           }}
-          className="w-full h-8 px-2.5 rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-xs font-semibold text-[var(--sidebar-text)] cursor-pointer focus:outline-none focus:border-[var(--brand)]"
+          className="w-full h-8 px-2 rounded-[var(--radius-control)] bg-[var(--sidebar-surface)] hover:bg-[var(--sidebar-hover)] border border-[var(--border-hair)] text-[12.5px] font-semibold text-[var(--sidebar-text)] cursor-pointer focus:outline-none focus:border-[var(--brand)] transition-colors"
         >
           {allTenants.map((ten) => (
             <option key={ten.tenant_id} value={ten.tenant_id}>
@@ -1459,21 +1459,9 @@ export const App: React.FC = () => {
           ))}
         </select>
       ) : (
-        <div className="text-[12.5px] font-semibold text-[var(--sidebar-text)] leading-snug line-clamp-2">
+        <div className="px-2 py-0.5 text-[12.5px] font-semibold text-[var(--sidebar-text)] leading-snug">
           {bootstrap?.tenant?.name_en ?? 'Munambam Fishing Harbour'}
         </div>
-      )}
-
-      {canOnboardTenant && (
-        <button
-          type="button"
-          data-testid="sidebar-onboard-harbour-btn"
-          onClick={() => setOnboardingOpen(true)}
-          className="w-full h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--btn-surface)] hover:bg-[var(--btn-surface-hover)] text-[var(--brand)] border border-[var(--control-border)] hover:border-[var(--brand)]/60 shadow-[var(--shadow-btn)] text-xs font-semibold inline-flex items-center justify-center gap-1 transition-all active:translate-y-[0.5px] cursor-pointer"
-        >
-          <Plus className="w-3.5 h-3.5" />
-          Onboard Harbour
-        </button>
       )}
     </div>
   );

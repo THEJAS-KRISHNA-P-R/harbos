@@ -29,7 +29,6 @@ import {
   SpeciesGlyph,
   SkeletonCardGrid,
   WorkspaceSkeleton,
-  AuctionPitAmphitheatreSvgDecor,
   humanizeCode,
   type DataTableColumn,
 } from '@web/ui/index.tsx';
@@ -426,23 +425,18 @@ export const PitWorkspace: React.FC<{
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       {/* Frameless Pit Header matching all workspaces */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="hidden sm:block shrink-0">
-            <AuctionPitAmphitheatreSvgDecor size={30} />
-          </div>
-          <div className="min-w-0">
-            <h1 className="text-base sm:text-[18px] font-bold text-[var(--text-primary)] tracking-[-0.015em] truncate">
-              {t('workspaces.pitTitle')}
-            </h1>
-            <p className="text-xs text-[var(--text-muted)] truncate">
-              {openLots.length} {t('pit.openLotsLabel')} · {activeModeLabel} · {lastLatencyMs} ms
-            </p>
-          </div>
+        <div className="min-w-0">
+          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate">
+            {t('workspaces.pitTitle')}
+          </h1>
+          <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
+            {openLots.length} {t('pit.openLotsLabel')} · {activeModeLabel} · {lastLatencyMs} ms
+          </p>
         </div>
-        <div className="flex flex-wrap items-center gap-2 shrink-0">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
           <Button
             variant={isCurrentLotOnBlock ? 'primary' : 'outline'}
             size="sm"
@@ -464,7 +458,7 @@ export const PitWorkspace: React.FC<{
             Harbour TV Board
           </Button>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
             icon={<ScanLine className="w-3.5 h-3.5" />}
             onClick={() => setScannerOpen(true)}
@@ -472,7 +466,7 @@ export const PitWorkspace: React.FC<{
             {t('actions.scanLotQr')}
           </Button>
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
             aria-label="Refresh auction lots"
             icon={<RefreshCw className="w-3.5 h-3.5" />}
@@ -536,7 +530,7 @@ export const PitWorkspace: React.FC<{
               role="radiogroup"
               aria-label="Landed lots for auction"
               data-testid="pit-lot-picker"
-              className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+              className="p-2 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 grid grid-cols-1 sm:grid-cols-2 gap-2"
             >
               {data.lots.map((lot) => {
                 const sp = data.species.find((s) => s.species_id === lot.species_id);
@@ -553,12 +547,12 @@ export const PitWorkspace: React.FC<{
                     onClick={() => handleSelectLot(lot.lot_id)}
                     className={`min-h-[68px] p-3 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex flex-col gap-1.5 active:translate-y-[0.5px] ${
                       selected
-                        ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-2 ring-[var(--brand)]/20'
+                        ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
                         : unfit
-                        ? 'bg-[var(--danger-bg)]/45 border-[var(--danger)]/40 hover:border-[var(--danger)]'
+                        ? 'bg-[var(--danger-bg)]/55 border-[var(--danger)]/40 hover:border-[var(--danger)]'
                         : soldOut
-                        ? 'bg-[var(--bg-sunken)]/70 border-[var(--border-hair)] opacity-70'
-                        : 'bg-[var(--btn-surface)] border-[var(--control-border)] shadow-[var(--shadow-btn)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55'
+                        ? 'bg-[var(--bg-surface)]/65 border-[var(--border-hair)] opacity-65'
+                        : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'
                     }`}
                   >
                     <div className="flex items-start justify-between gap-2">
@@ -630,7 +624,7 @@ export const PitWorkspace: React.FC<{
                 role="radiogroup"
                 aria-label="Winning buyer paddle"
                 data-testid="pit-buyer-picker"
-                className="grid grid-cols-1 sm:grid-cols-2 gap-2.5"
+                className="p-2 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 grid grid-cols-1 sm:grid-cols-2 gap-2"
               >
                 {data.buyers.map((b) => {
                   const avail =
@@ -648,8 +642,8 @@ export const PitWorkspace: React.FC<{
                       onClick={() => setSelectedBuyerId(b.buyer_id)}
                       className={`min-h-[54px] p-2.5 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex items-center justify-between gap-2 active:translate-y-[0.5px] ${
                         selected
-                          ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-2 ring-[var(--brand)]/20'
-                          : 'bg-[var(--btn-surface)] border-[var(--control-border)] shadow-[var(--shadow-btn)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55'
+                          ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'
                       }`}
                     >
                       <div className="flex items-center gap-2.5 min-w-0">
@@ -707,7 +701,7 @@ export const PitWorkspace: React.FC<{
                     onClick={() =>
                       setBoxesRequested(String(clampBoxCount(numericBoxes - 1, maxBoxes)))
                     }
-                    className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--btn-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55 shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+                    className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
@@ -726,7 +720,7 @@ export const PitWorkspace: React.FC<{
                     onClick={() =>
                       setBoxesRequested(String(clampBoxCount(numericBoxes + 1, maxBoxes)))
                     }
-                    className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--btn-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55 shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+                    className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -968,7 +962,7 @@ export const PitWorkspace: React.FC<{
             <section
               aria-label="Active lot sale summary"
               data-testid="pit-active-lot-card"
-              className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] border-t-2 border-t-[var(--brand)] p-4 flex flex-col gap-2.5"
+              className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] shadow-[var(--shadow-card)] p-5 flex flex-col gap-3"
             >
               <div className="flex items-start justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">

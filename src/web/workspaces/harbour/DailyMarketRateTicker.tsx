@@ -1,6 +1,6 @@
 import React, { useMemo } from 'react';
 import { TrendingUp, ArrowUpRight, ArrowDownRight, Minus } from 'lucide-react';
-import { Card, SpeciesGlyph } from '@web/ui/index.tsx';
+import { SpeciesGlyph } from '@web/ui/index.tsx';
 import {
   formatInrFromPaise,
   formatKgFromGrams,
@@ -25,48 +25,57 @@ export const DailyMarketRateTicker: React.FC<{
   const clearedSpeciesCount = rates.filter((r) => r.salesCount > 0).length;
 
   return (
-    <Card
-      title="Today's Harbour Catch Rates (Live Mandi Ticker)"
-      subtitle="Volume-weighted cleared ₹/kg, daily high/low spread, and performance vs §19 statutory floor"
-      actions={
-        <span className="text-xs font-mono-code text-[var(--text-muted)] inline-flex items-center gap-1.5">
-          <TrendingUp className="w-3.5 h-3.5 text-[var(--brand)]" />
-          {clearedSpeciesCount} of {rates.length} species actively trading
-        </span>
-      }
+    <section
+      aria-label="Today's Harbour Catch Rates"
+      className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] overflow-hidden"
     >
+      <header className="px-5 py-3.5 border-b border-[var(--border-hair)] flex flex-wrap items-start sm:items-center justify-between gap-2">
+        <div className="min-w-0">
+          <h3 className="text-[14px] leading-5 font-semibold text-[var(--text-primary)] tracking-[-0.015em]">
+            Today&apos;s Harbour Catch Rates
+          </h3>
+          <p className="text-[12px] text-[var(--text-muted)] mt-0.5 leading-snug">
+            Volume-weighted cleared ₹/kg, daily spread, and performance vs §19 statutory floor
+          </p>
+        </div>
+        <span className="text-[12px] font-medium text-[var(--text-muted)] inline-flex items-center gap-1.5 shrink-0">
+          <TrendingUp className="w-3.5 h-3.5 text-[var(--brand)]" />
+          {clearedSpeciesCount} of {rates.length} species trading
+        </span>
+      </header>
+
       <div
         data-testid="harbour-daily-market-rates"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3"
+        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 -mr-px -mb-px"
       >
         {rates.slice(0, 8).map((row) => {
           const manglish = extractManglishName(row.nameMl, row.code);
           return (
             <div
               key={row.speciesId}
-              className="rounded-[var(--radius-panel)] border border-[var(--border-hair)] bg-[var(--bg-surface)] shadow-[var(--shadow-subtle)] hover:shadow-[var(--shadow-card-hover)] hover:border-[var(--tint-border)] transition-all p-3.5 flex flex-col gap-2.5"
+              className="px-5 py-4 border-b border-r border-[var(--border-hair)] flex flex-col gap-2.5 min-w-0"
             >
               <div className="flex items-start justify-between gap-2">
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <span className="w-9 h-9 rounded-[var(--radius-control)] bg-[var(--brand-soft)] border border-[var(--tint-soft-border)] inline-flex items-center justify-center shrink-0">
-                    <SpeciesGlyph code={`${row.code} ${row.nameEn}`} size={20} />
+                  <span className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-tint)] inline-flex items-center justify-center shrink-0">
+                    <SpeciesGlyph code={`${row.code} ${row.nameEn}`} size={18} />
                   </span>
                   <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-bold text-[var(--text-primary)] tracking-[-0.01em] truncate">
+                    <div className="text-[13px] font-semibold text-[var(--text-primary)] tracking-[-0.01em] truncate">
                       {row.nameEn}
                     </div>
-                    <div className="text-[11px] font-medium text-[var(--text-muted)] truncate">
+                    <div className="text-[11.5px] text-[var(--text-muted)] truncate">
                       {manglish || row.code}
                     </div>
                   </div>
                 </div>
                 <span
-                  className={`px-1.5 py-0.5 rounded-[6px] text-[11px] font-bold tabular-nums inline-flex items-center gap-0.5 shrink-0 ${
+                  className={`text-[11.5px] font-semibold tabular-nums inline-flex items-center gap-0.5 shrink-0 ${
                     row.trend === 'BELOW_FLOOR'
-                      ? 'bg-[var(--warning-bg)] text-[var(--warning)]'
+                      ? 'text-[var(--warning)]'
                       : row.trend === 'ABOVE_FLOOR'
-                      ? 'bg-[var(--decor-aqua-soft)] text-[var(--decor-aqua)]'
-                      : 'bg-[var(--bg-sunken)] text-[var(--text-muted)]'
+                      ? 'text-[var(--decor-aqua)]'
+                      : 'text-[var(--text-muted)]'
                   }`}
                 >
                   {row.trend === 'ABOVE_FLOOR' ? (
@@ -82,23 +91,23 @@ export const DailyMarketRateTicker: React.FC<{
                 </span>
               </div>
 
-              <div className="flex items-baseline justify-between gap-2 pt-1.5 border-t border-[var(--border-hair)]">
-                <div className="text-lg font-extrabold tabular-nums tracking-[-0.02em] text-[var(--text-primary)]">
+              <div className="flex items-baseline justify-between gap-2">
+                <div className="text-[18px] font-bold tabular-nums tracking-[-0.02em] text-[var(--text-primary)]">
                   {formatInrFromPaise(row.avgPricePaisePerKg)}
-                  <span className="text-xs font-semibold text-[var(--text-muted)]">/kg</span>
+                  <span className="text-[11.5px] font-medium text-[var(--text-muted)]">/kg</span>
                 </div>
-                <div className="text-[11px] font-medium tabular-nums text-[var(--text-secondary)]">
+                <div className="text-[11.5px] tabular-nums text-[var(--text-muted)]">
                   Floor {formatInrFromPaise(row.floorPricePaisePerKg)}
                 </div>
               </div>
 
-              <div className="text-[11px] tabular-nums text-[var(--text-muted)] flex items-center justify-between gap-2">
+              <div className="text-[11.5px] tabular-nums text-[var(--text-muted)] flex items-center justify-between gap-2">
                 <span className="truncate">
                   {row.salesCount > 0
-                    ? `Range ${formatInrFromPaise(row.lowPricePaisePerKg)}–${formatInrFromPaise(row.highPricePaisePerKg)}`
+                    ? `${formatInrFromPaise(row.lowPricePaisePerKg)}–${formatInrFromPaise(row.highPricePaisePerKg)}`
                     : 'No hammers yet'}
                 </span>
-                <span className="shrink-0 font-semibold text-[var(--text-secondary)]">
+                <span className="shrink-0 font-medium text-[var(--text-secondary)]">
                   {row.salesCount > 0
                     ? `${formatKgFromGrams(row.soldGrams)} sold`
                     : `${formatKgFromGrams(row.landedGrams)} landed`}
@@ -108,6 +117,6 @@ export const DailyMarketRateTicker: React.FC<{
           );
         })}
       </div>
-    </Card>
+    </section>
   );
 };

@@ -1,5 +1,5 @@
 import React from 'react';
-import { MapPin, ChevronRight } from 'lucide-react';
+import { ChevronRight } from 'lucide-react';
 import type { BreadcrumbSegment } from '@web/lib/workspace-context.ts';
 import type { WorkspaceGroup } from '@web/lib/command-palette.ts';
 
@@ -22,7 +22,7 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
       data-testid="workspace-breadcrumbs"
       className="no-print min-w-0"
     >
-      <ol className="flex items-center gap-1 sm:gap-1.5 text-xs sm:text-[13px] text-[var(--text-muted)] overflow-hidden whitespace-nowrap">
+      <ol className="flex items-center gap-1 sm:gap-1.5 text-[12.5px] sm:text-[13px] text-[var(--text-muted)] overflow-hidden whitespace-nowrap">
         {segments.map((segment, index) => {
           const isLast = index === segments.length - 1 || Boolean(segment.current);
           const isTenantClickable = segment.kind === 'tenant' && Boolean(onClickTenant);
@@ -38,7 +38,7 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
             >
               {index > 0 && (
                 <ChevronRight
-                  className="hidden sm:inline-block w-3.5 h-3.5 text-[var(--text-muted)] opacity-50 shrink-0"
+                  className="hidden sm:inline-block w-3.5 h-3.5 text-[var(--text-muted)] opacity-45 shrink-0"
                   aria-hidden="true"
                 />
               )}
@@ -47,7 +47,7 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
                 <span
                   aria-current="page"
                   data-testid="breadcrumb-current"
-                  className="font-bold text-[var(--text-primary)] tracking-[-0.01em] truncate max-w-[170px] sm:max-w-none"
+                  className="font-semibold text-[var(--text-primary)] tracking-[-0.01em] truncate max-w-[180px] sm:max-w-none"
                 >
                   {segment.label}
                 </span>
@@ -56,18 +56,17 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
                   type="button"
                   data-testid="breadcrumb-tenant"
                   onClick={onClickTenant}
-                  className="inline-flex items-center gap-1.5 font-bold text-[var(--text-primary)] hover:text-[var(--brand)] border-b-2 border-transparent hover:border-[var(--brand)] pb-0.5 transition-colors cursor-pointer truncate max-w-[200px] xl:max-w-[280px]"
+                  className="font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer truncate max-w-[200px] xl:max-w-[260px]"
                   title={segment.label}
                 >
-                  <MapPin className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
-                  <span className="truncate">{segment.label}</span>
+                  {segment.label}
                 </button>
               ) : isGroupClickable ? (
                 <button
                   type="button"
                   data-testid="breadcrumb-group"
                   onClick={() => onClickGroup?.(segment.groupId!)}
-                  className="font-medium text-[var(--text-secondary)] hover:text-[var(--brand)] transition-colors cursor-pointer truncate max-w-[130px] xl:max-w-[190px]"
+                  className="font-medium text-[var(--text-muted)] hover:text-[var(--text-primary)] transition-colors cursor-pointer truncate max-w-[130px] xl:max-w-[190px]"
                   title={`Quick jump within ${segment.label}`}
                 >
                   {segment.label}
@@ -75,12 +74,9 @@ export const WorkspaceBreadcrumbs: React.FC<WorkspaceBreadcrumbsProps> = ({
               ) : (
                 <span
                   data-testid={`breadcrumb-${segment.kind}`}
-                  className="inline-flex items-center gap-1.5 font-semibold text-[var(--text-secondary)] truncate max-w-[200px] xl:max-w-[280px]"
+                  className="font-medium text-[var(--text-muted)] truncate max-w-[200px] xl:max-w-[260px]"
                 >
-                  {segment.kind === 'tenant' && (
-                    <MapPin className="w-3.5 h-3.5 shrink-0 text-[var(--brand)]" aria-hidden="true" />
-                  )}
-                  <span className="truncate">{segment.label}</span>
+                  {segment.label}
                 </span>
               )}
             </li>

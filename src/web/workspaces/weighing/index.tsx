@@ -496,20 +496,20 @@ export const WeighingWorkspace: React.FC<{
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       {/* Lightweight Action Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <h1 className="text-base sm:text-[18px] font-bold text-[var(--text-primary)] tracking-[-0.015em] truncate">
+          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate">
             {t('workspaces.weighingTitle')}
           </h1>
-          <p className="text-xs text-[var(--text-muted)] truncate">
+          <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
             {data.vessels.length} registered vessel{data.vessels.length === 1 ? '' : 's'} · {data.species.length} catch species
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button
-            variant="outline"
+            variant="ghost"
             size="sm"
             aria-label="Refresh landed lots"
             icon={<RefreshCw className="w-3.5 h-3.5" />}
@@ -596,25 +596,29 @@ export const WeighingWorkspace: React.FC<{
         onClearSelection={lotSelection.clearSelection}
       />
 
-      {/* Clean 3-Metric Strip (zero decorative pill clutter) */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-        <div className="col-span-2 sm:col-span-1">
-          <Metric
-            featured
-            label={t('weighing.totalLandedWeight')}
-            value={formatKgFromGrams(
-              data.lots.reduce((acc, l) => acc + BigInt(l.net_grams), 0n)
-            )}
-            sublabel="Exact gram precision"
-          />
-        </div>
+      {/* Unified 3-Metric Hairline Strip */}
+      <section
+        aria-label="Weighing session summary"
+        className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] grid grid-cols-1 sm:grid-cols-3 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-hair)] overflow-hidden"
+      >
         <Metric
+          borderless
+          featured
+          label={t('weighing.totalLandedWeight')}
+          value={formatKgFromGrams(
+            data.lots.reduce((acc, l) => acc + BigInt(l.net_grams), 0n)
+          )}
+          sublabel="Exact gram precision"
+        />
+        <Metric
+          borderless
           label={t('weighing.taggedLotsToday')}
           value={String(data.lots.length)}
           unit="LOTS"
           sublabel="Signed dockside QR tags"
         />
         <Metric
+          borderless
           label={t('weighing.offlineQueue')}
           value={String(effectiveQueuedCount)}
           unit="PENDING"
@@ -626,7 +630,7 @@ export const WeighingWorkspace: React.FC<{
                 : 'Live sync active'
           }
         />
-      </div>
+      </section>
 
       {/* Main Weighing Terminal Card */}
       <Card title={t('workspaces.weighingCard')}>
@@ -679,7 +683,7 @@ export const WeighingWorkspace: React.FC<{
             <div className="text-xs font-semibold text-[var(--text-secondary)] mb-2">
               {t('weighing.selectSpeciesPrompt')}
             </div>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-2 sm:gap-3">
+            <div className="p-2 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 grid grid-cols-2 lg:grid-cols-4 gap-2">
               {data.species.map((sp) => (
                 <SpeciesTile
                   key={sp.species_id}

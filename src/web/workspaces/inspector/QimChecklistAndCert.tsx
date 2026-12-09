@@ -43,7 +43,7 @@ export const QimSensoryChecklist: React.FC<{
   return (
     <div
       data-testid="inspector-qim-checklist"
-      className="p-4 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] flex flex-col gap-3"
+      className="p-4 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 flex flex-col gap-3"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
         <div className="flex items-center gap-2">
@@ -96,8 +96,8 @@ export const QimSensoryChecklist: React.FC<{
                         selected
                           ? opt.level === 0
                             ? 'bg-[var(--danger-bg)] text-[var(--danger-fg)] border-[var(--danger)]'
-                            : 'bg-[var(--brand)] text-[var(--brand-fg)] border-[var(--brand-hover)] shadow-[var(--shadow-btn-primary)]'
-                          : 'bg-[var(--btn-surface)] text-[var(--text-primary)] border-[var(--control-border)] shadow-[var(--shadow-btn)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--brand)]/55'
+                            : 'bg-[var(--brand)] text-[var(--brand-fg)] border-[var(--brand)] shadow-[var(--shadow-btn-primary)]'
+                          : 'bg-[var(--bg-surface)] text-[var(--text-primary)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'
                       }`}
                     >
                       {opt.label}
