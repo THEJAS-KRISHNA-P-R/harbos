@@ -206,7 +206,7 @@ export const BuyerWorkspace: React.FC<{
       key: 'code',
       header: t('buyer.lotHeader'),
       mono: true,
-      render: (r) => <span className="font-semibold">{r.lot_code}</span>,
+      render: (r) => <span className="font-semibold whitespace-nowrap">{r.lot_code}</span>,
     },
     {
       key: 'species',

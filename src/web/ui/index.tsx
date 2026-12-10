@@ -800,8 +800,10 @@ export function DataTable<T>({
                         />
                       )}
                       <div
-                        className={`min-w-0 flex-1 text-xs font-semibold text-[var(--text-primary)] [overflow-wrap:anywhere] ${
-                          primaryCol.mono ? 'font-mono-code tabular-nums' : ''
+                        className={`min-w-0 flex-1 text-xs font-semibold text-[var(--text-primary)] ${
+                          primaryCol.mono
+                            ? 'font-mono-code tabular-nums whitespace-nowrap truncate'
+                            : '[overflow-wrap:anywhere]'
                         }`}
                       >
                         {primaryCol.render(row)}
@@ -874,7 +876,7 @@ export function DataTable<T>({
                 <th
                   key={col.key}
                   scope="col"
-                  className={`px-3.5 py-2.5 text-[11px] leading-4 font-semibold text-[var(--text-secondary)] ${
+                  className={`px-3.5 py-2.5 text-[11px] leading-4 font-semibold text-[var(--text-secondary)] whitespace-nowrap ${
                     col.align === 'right' ? 'text-right' : 'text-left'
                   }`}
                 >
@@ -933,7 +935,7 @@ export function DataTable<T>({
                         key={col.key}
                         className={`px-3.5 py-2.5 text-[12.5px] leading-5 text-[var(--text-primary)] tabular-nums ${
                           col.align === 'right' ? 'text-right' : 'text-left'
-                        } ${col.mono ? 'font-mono-code text-[11.5px]' : ''}`}
+                        } ${col.mono ? 'font-mono-code text-[11.5px] whitespace-nowrap' : ''}`}
                       >
                         {col.render(row)}
                       </td>

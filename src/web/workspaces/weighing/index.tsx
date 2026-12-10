@@ -415,7 +415,7 @@ export const WeighingWorkspace: React.FC<{
       key: 'lot_code',
       header: t('weighing.lotCode'),
       mono: true,
-      render: (r) => <span className="font-semibold">{r.lot_code}</span>,
+      render: (r) => <span className="font-semibold whitespace-nowrap">{r.lot_code}</span>,
     },
     {
       key: 'vessel',

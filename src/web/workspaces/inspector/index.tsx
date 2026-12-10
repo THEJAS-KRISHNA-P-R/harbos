@@ -261,7 +261,7 @@ export const InspectorWorkspace: React.FC<{
       key: 'code',
       header: t('inspector.lotCodeHeader'),
       mono: true,
-      render: (r) => <span className="font-semibold">{r.lot_code}</span>,
+      render: (r) => <span className="font-semibold whitespace-nowrap">{r.lot_code}</span>,
     },
     {
       key: 'species',
@@ -318,7 +318,12 @@ export const InspectorWorkspace: React.FC<{
       key: 'notes',
       header: t('inspector.notesHeader'),
       render: (r) => (
-        <span className="text-xs text-[var(--text-secondary)]">{r.inspection_notes}</span>
+        <span
+          title={r.inspection_notes}
+          className="block max-w-[240px] truncate text-xs text-[var(--text-secondary)]"
+        >
+          {r.inspection_notes}
+        </span>
       ),
     },
     {
