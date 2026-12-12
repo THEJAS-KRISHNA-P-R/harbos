@@ -1,5 +1,17 @@
 import type { DbPort } from '@server/ports/db.ts';
-import type { CommercialMode, FloorEnforcement } from '@shared/ids.ts';
+import type {
+  CommissionPolicyRow,
+  ExistingAllocationRow,
+  FinalizeAllocationParams,
+  InsertEntryAndUpdateAccountParams,
+  InsertJournalRowParams,
+  LedgerEntryRow,
+  LockedBuyerRow,
+  LockedLotRow,
+  ReversalRequestRow,
+  TenantLedgerConfigRow,
+  WinningFloorBidRow,
+} from './repo-types.ts';
 
 export async function lockAccountsSortedInTx(
   tx: DbPort,
@@ -41,22 +53,7 @@ export async function lockTenantHeadInTx(
   return { currentSeq: 0n, prevHash: genesisHash };
 }
 
-export async function insertJournalRowInTx(
-  tx: DbPort,
-  params: {
-    journalId: string;
-    tenantId: string;
-    referenceType: string;
-    referenceId: string;
-    description: string;
-    reversesJournalId: string | null;
-    authorizedByUser1: string | null;
-    authorizedByUser2: string | null;
-    reasonNote: string | null;
-    totalAmountPaise: string;
-    createdAtIso: string;
-  }
-): Promise<void> {
+export async function insertJournalRowInTx(tx: DbPort, params: InsertJournalRowParams): Promise<void> {
   await tx.query(
     `INSERT INTO ledger.journals (
       journal_id, tenant_id, reference_type, reference_id, description,
@@ -64,35 +61,16 @@ export async function insertJournalRowInTx(
       total_amount_paise, created_at
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
     [
-      params.journalId,
-      params.tenantId,
-      params.referenceType,
-      params.referenceId,
-      params.description,
-      params.reversesJournalId,
-      params.authorizedByUser1,
-      params.authorizedByUser2,
-      params.reasonNote,
-      params.totalAmountPaise,
-      params.createdAtIso,
+      params.journalId, params.tenantId, params.referenceType, params.referenceId, params.description,
+      params.reversesJournalId, params.authorizedByUser1, params.authorizedByUser2, params.reasonNote,
+      params.totalAmountPaise, params.createdAtIso,
     ]
   );
 }
 
 export async function insertEntryAndUpdateAccountInTx(
   tx: DbPort,
-  params: {
-    entrySeq: string;
-    tenantId: string;
-    journalId: string;
-    accountId: string;
-    direction: 'D' | 'C';
-    amountPaise: string;
-    prevRowHash: string;
-    rowHash: string;
-    createdAtIso: string;
-    newBalancePaise: string | null;
-  }
+  params: InsertEntryAndUpdateAccountParams
 ): Promise<void> {
   await tx.query(
     `INSERT INTO ledger.entries (
@@ -100,15 +78,8 @@ export async function insertEntryAndUpdateAccountInTx(
       amount_paise, prev_row_hash, row_hash, created_at_utc_iso_ms
     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
     [
-      params.entrySeq,
-      params.tenantId,
-      params.journalId,
-      params.accountId,
-      params.direction,
-      params.amountPaise,
-      params.prevRowHash,
-      params.rowHash,
-      params.createdAtIso,
+      params.entrySeq, params.tenantId, params.journalId, params.accountId, params.direction,
+      params.amountPaise, params.prevRowHash, params.rowHash, params.createdAtIso,
     ]
   );
   if (params.newBalancePaise !== null) {
@@ -150,22 +121,8 @@ export async function resolveOrCreateBankClearingAccountInTx(
   return fallbackBankId;
 }
 
-export async function fetchEntriesPage(
-  db: DbPort,
-  tenantId: string,
-  afterSeq: bigint,
-  limit: number
-) {
-  const res = await db.query<{
-    entry_seq: string;
-    journal_id: string;
-    account_id: string;
-    direction: 'D' | 'C';
-    amount_paise: string;
-    prev_row_hash: string;
-    row_hash: string;
-    created_at_utc_iso_ms: string;
-  }>(
+export async function fetchEntriesPage(db: DbPort, tenantId: string, afterSeq: bigint, limit: number) {
+  const res = await db.query<LedgerEntryRow>(
     `SELECT entries.entry_seq::text AS entry_seq, entries.journal_id, entries.account_id, entries.direction,
             entries.amount_paise::text AS amount_paise, entries.prev_row_hash, entries.row_hash, entries.created_at_utc_iso_ms
      FROM ledger.entries WHERE entries.tenant_id = $1 AND entries.entry_seq > $2 ORDER BY entries.entry_seq ASC LIMIT $3`,
@@ -183,11 +140,7 @@ export async function fetchLatestAnchor(db: DbPort, tenantId: string) {
   return res.rows[0] ?? null;
 }
 
-export async function fetchEntryCountAndAnchorRow(
-  db: DbPort,
-  tenantId: string,
-  anchorSeq: bigint
-) {
+export async function fetchEntryCountAndAnchorRow(db: DbPort, tenantId: string, anchorSeq: bigint) {
   const cntRes = await db.query<{ cnt: number }>(
     `SELECT COUNT(*)::int AS cnt FROM ledger.entries WHERE tenant_id = $1 AND entry_seq <= $2`,
     [tenantId, anchorSeq.toString()]
@@ -196,10 +149,7 @@ export async function fetchEntryCountAndAnchorRow(
     `SELECT row_hash FROM ledger.entries WHERE tenant_id = $1 AND entry_seq = $2`,
     [tenantId, anchorSeq.toString()]
   );
-  return {
-    priorCount: cntRes.rows[0]?.cnt ?? 0,
-    anchorRowHash: hashRes.rows[0]?.row_hash ?? null,
-  };
+  return { priorCount: cntRes.rows[0]?.cnt ?? 0, anchorRowHash: hashRes.rows[0]?.row_hash ?? null };
 }
 
 export async function findExistingAllocationByIdempotencyInTx(
@@ -207,17 +157,7 @@ export async function findExistingAllocationByIdempotencyInTx(
   tenantId: string,
   idempotencyKey: string
 ) {
-  const res = await tx.query<{
-    allocation_id: string;
-    journal_id: string;
-    hammer_paise: string;
-    buyer_payable_paise: string;
-    fisherman_net_paise: string;
-    bonus_escrow_paise: string;
-    floor_warning_triggered: boolean;
-    server_latency_ms: number;
-    request_hash: string | null;
-  }>(
+  const res = await tx.query<ExistingAllocationRow>(
     `SELECT allocation_id, journal_id, hammer_paise, buyer_payable_paise,
             fisherman_net_paise, bonus_escrow_paise, floor_warning_triggered,
             server_latency_ms, request_hash
@@ -236,23 +176,46 @@ export async function fetchLotRemainingInTx(tx: DbPort, tenantId: string, lotId:
 }
 
 export async function lockSessionInTx(tx: DbPort, tenantId: string, sessionId: string) {
-  const res = await tx.query<{ fencing_token: number; status: string }>(
-    `SELECT fencing_token, status FROM auction.sessions WHERE session_id = $1 AND tenant_id = $2 FOR UPDATE`,
+  const res = await tx.query<{ fencing_token: number; status: string; floor_id: string | null }>(
+    `SELECT fencing_token, status, floor_id FROM auction.sessions WHERE session_id = $1 AND tenant_id = $2 FOR UPDATE`,
     [sessionId, tenantId]
   );
   return res.rows[0] ?? null;
 }
 
+export async function fetchWinningFloorBidForLotInTx(
+  tx: DbPort,
+  params: { tenantId: string; lotId: string; floorId: string | null; auctionMode: 'HYBRID_REMOTE' | 'DUTCH_CLOCK' }
+): Promise<WinningFloorBidRow | null> {
+  if (params.auctionMode === 'DUTCH_CLOCK') {
+    const floorRes = await tx.query<{ dutch_winner_bid_id: string | null }>(
+      params.floorId
+        ? `SELECT dutch_winner_bid_id FROM auction.floors WHERE tenant_id = $1 AND floor_id = $2 AND active_lot_id = $3 LIMIT 1`
+        : `SELECT dutch_winner_bid_id FROM auction.floors WHERE tenant_id = $1 AND active_lot_id = $2 LIMIT 1`,
+      params.floorId ? [params.tenantId, params.floorId, params.lotId] : [params.tenantId, params.lotId]
+    );
+    const dutchWinnerId = floorRes.rows[0]?.dutch_winner_bid_id ?? null;
+    if (dutchWinnerId) {
+      const winnerRes = await tx.query<WinningFloorBidRow>(
+        `SELECT bid_id, buyer_id, price_per_kg_paise::text AS price_per_kg_paise, boxes_requested
+         FROM auction.live_floor_bids WHERE tenant_id = $1 AND bid_id = $2 AND lot_id = $3 AND status = 'ACTIVE'`,
+        [params.tenantId, dutchWinnerId, params.lotId]
+      );
+      if (winnerRes.rows[0]) return winnerRes.rows[0];
+    }
+  }
+  const topBidRes = await tx.query<WinningFloorBidRow>(
+    `SELECT bid_id, buyer_id, price_per_kg_paise::text AS price_per_kg_paise, boxes_requested
+     FROM auction.live_floor_bids
+     WHERE tenant_id = $1 AND lot_id = $2 AND status = 'ACTIVE'
+     ORDER BY price_per_kg_paise DESC, created_at ASC LIMIT 1`,
+    [params.tenantId, params.lotId]
+  );
+  return topBidRes.rows[0] ?? null;
+}
+
 export async function fetchTenantAndPolicyInTx(tx: DbPort, tenantId: string) {
-  const tenantRes = await tx.query<{
-    floor_enforcement: FloorEnforcement;
-    active_policy_id: string;
-    hms_account_id: string;
-    coop_pool_account_id: string;
-    harbouros_revenue_account_id: string;
-    gst_payable_account_id: string;
-    timezone: string;
-  }>(
+  const tenantRes = await tx.query<TenantLedgerConfigRow>(
     `SELECT floor_enforcement, active_policy_id, hms_account_id, coop_pool_account_id,
             harbouros_revenue_account_id, gst_payable_account_id,
             COALESCE(timezone, 'Asia/Kolkata') AS timezone
@@ -261,21 +224,7 @@ export async function fetchTenantAndPolicyInTx(tx: DbPort, tenantId: string) {
   );
   const tenant = tenantRes.rows[0] ?? null;
   if (!tenant) return { tenant: null, policy: null };
-
-  const policyRes = await tx.query<{
-    policy_id: string;
-    commercial_mode: CommercialMode;
-    commission_bps: number;
-    auctioneer_share_bps: number;
-    hms_share_bps: number;
-    fisher_bonus_share_bps: number;
-    coop_share_bps: number;
-    institutional_tech_share_bps: number;
-    buyer_fee_bps: number;
-    gst_rate_bps: number;
-    legal_signoff_ref: string | null;
-    legal_signoff_date: string | null;
-  }>(
+  const policyRes = await tx.query<CommissionPolicyRow>(
     `SELECT policy_id, commercial_mode, commission_bps, auctioneer_share_bps,
             hms_share_bps, fisher_bonus_share_bps, coop_share_bps,
             institutional_tech_share_bps, buyer_fee_bps, gst_rate_bps,
@@ -287,19 +236,7 @@ export async function fetchTenantAndPolicyInTx(tx: DbPort, tenantId: string) {
 }
 
 export async function lockLotInTx(tx: DbPort, tenantId: string, lotId: string) {
-  const res = await tx.query<{
-    lot_id: string;
-    lot_code: string;
-    vessel_id: string;
-    fisherman_id: string;
-    species_id: string;
-    total_boxes: number;
-    available_boxes: number;
-    net_grams: string;
-    available_grams: string;
-    inspection_grade: string | null;
-    status: string;
-  }>(
+  const res = await tx.query<LockedLotRow>(
     `SELECT lot_id, lot_code, vessel_id, fisherman_id, species_id,
             total_boxes, available_boxes, net_grams, available_grams,
             inspection_grade, status
@@ -352,15 +289,7 @@ export async function fetchAllocationActorsInTx(
 }
 
 export async function lockBuyerInTx(tx: DbPort, tenantId: string, buyerId: string) {
-  const res = await tx.query<{
-    buyer_id: string;
-    buyer_name: string;
-    escrow_balance_paise: string;
-    approved_credit_paise: string;
-    unsettled_payables_paise: string;
-    active_holds_paise: string;
-    receivable_account_id: string;
-  }>(
+  const res = await tx.query<LockedBuyerRow>(
     `SELECT buyer_id, buyer_name, escrow_balance_paise::text AS escrow_balance_paise,
             approved_credit_paise::text AS approved_credit_paise,
             unsettled_payables_paise::text AS unsettled_payables_paise,
@@ -372,11 +301,7 @@ export async function lockBuyerInTx(tx: DbPort, tenantId: string, buyerId: strin
   return res.rows[0] ?? null;
 }
 
-export async function fetchNextAllocationSeqInTx(
-  tx: DbPort,
-  tenantId: string,
-  lotId: string
-): Promise<number> {
+export async function fetchNextAllocationSeqInTx(tx: DbPort, tenantId: string, lotId: string): Promise<number> {
   const seqRes = await tx.query<{ next_seq: number }>(
     `SELECT COALESCE(MAX(allocation_seq), 0) + 1 AS next_seq FROM auction.sale_allocations WHERE tenant_id = $1 AND lot_id = $2`,
     [tenantId, lotId]
@@ -384,23 +309,7 @@ export async function fetchNextAllocationSeqInTx(
   return Number(seqRes.rows[0]?.next_seq ?? 1);
 }
 
-export async function finalizeAllocationStateInTx(
-  tx: DbPort,
-  params: {
-    tenantId: string;
-    buyerId: string;
-    buyerPayableDeltaPaise: string;
-    lotId: string;
-    remainingBoxes: number;
-    remainingGrams: string;
-    newLotStatus: string;
-    allocationRowParams: ReadonlyArray<unknown>;
-    outboxEventId: string;
-    fishermanId: string;
-    outboxPayloadJson: string;
-    nowIso: string;
-  }
-): Promise<void> {
+export async function finalizeAllocationStateInTx(tx: DbPort, params: FinalizeAllocationParams): Promise<void> {
   await tx.query(
     `UPDATE harbour.buyers SET unsettled_payables_paise = unsettled_payables_paise + $1 WHERE buyer_id = $2 AND tenant_id = $3`,
     [params.buyerPayableDeltaPaise, params.buyerId, params.tenantId]
@@ -417,10 +326,10 @@ export async function finalizeAllocationStateInTx(
       bonus_escrow_paise, auctioneer_paise, hms_net_paise, coop_net_paise,
       harbouros_revenue_paise, gst_paise, floor_warning_triggered,
       government_permission_ref, idempotency_key, request_hash, fencing_token, journal_id,
-      server_latency_ms, created_at
+      server_latency_ms, created_at, matched_bid_id, hammer_override_reason
     ) VALUES (
       $1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15,
-      $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29
+      $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, $31
     )`,
     params.allocationRowParams
   );
@@ -432,13 +341,7 @@ export async function finalizeAllocationStateInTx(
 }
 
 export async function lockReversalRequestInTx(tx: DbPort, tenantId: string, reversalId: string) {
-  const res = await tx.query<{
-    reversal_id: string;
-    original_journal_id: string;
-    reason_note: string;
-    requested_by_user_id: string;
-    status: string;
-  }>(
+  const res = await tx.query<ReversalRequestRow>(
     `SELECT reversal_id, original_journal_id, reason_note, requested_by_user_id, status
      FROM ledger.reversal_requests WHERE reversal_id = $1 AND tenant_id = $2 FOR UPDATE`,
     [reversalId, tenantId]

@@ -1,5 +1,5 @@
-const SHELL_CACHE = 'harbouros-shell-v1';
-const ASSET_CACHE = 'harbouros-assets-v1';
+const SHELL_CACHE = 'harbouros-shell-v2';
+const ASSET_CACHE = 'harbouros-assets-v2';
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/favicon.svg', '/pwa-192x192.png'];
 
 self.addEventListener('install', (event) => {
@@ -33,7 +33,7 @@ self.addEventListener('fetch', (event) => {
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
 
-  // Never cache authenticated API traffic, SSE streams, or health endpoints
+  // Never cache authenticated API traffic, SSE streams, or health probes
   if (
     url.pathname.startsWith('/api/') ||
     url.pathname === '/healthz' ||
@@ -42,23 +42,34 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation requests: network-first with cached shell fallback
+  // Navigation requests: network-first with cached route + root shell fallback for offline reload
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
         .then((res) => {
           if (res.ok) {
-            const copy = res.clone();
-            caches.open(SHELL_CACHE).then((c) => c.put('/', copy)).catch(() => undefined);
+            const copyRoot = res.clone();
+            const copyPath = res.clone();
+            event.waitUntil(
+              caches
+                .open(SHELL_CACHE)
+                .then((c) => Promise.all([c.put('/', copyRoot), c.put(url.pathname, copyPath)]))
+                .catch(() => undefined)
+            );
           }
           return res;
         })
-        .catch(() => caches.match('/').then((cached) => cached || Response.error()))
+        .catch(() =>
+          caches
+            .match(url.pathname)
+            .then((byPath) => byPath || caches.match('/'))
+            .then((cached) => cached || Response.error())
+        )
     );
     return;
   }
 
-  // Static assets: stale-while-revalidate
+  // Immutable built assets: stale-while-revalidate
   if (
     url.pathname.startsWith('/assets/') ||
     url.pathname.endsWith('.png') ||
@@ -72,7 +83,9 @@ self.addEventListener('fetch', (event) => {
           .then((res) => {
             if (res.ok) {
               const copy = res.clone();
-              caches.open(ASSET_CACHE).then((c) => c.put(req, copy)).catch(() => undefined);
+              event.waitUntil(
+                caches.open(ASSET_CACHE).then((c) => c.put(req, copy)).catch(() => undefined)
+              );
             }
             return res;
           })
@@ -80,5 +93,21 @@ self.addEventListener('fetch', (event) => {
         return cached || networkFetch;
       })
     );
+    return;
   }
+
+  // Same-origin JS/CSS/TS module fetches (supports offline reload in both dev and prod shells)
+  event.respondWith(
+    fetch(req)
+      .then((res) => {
+        if (res.ok) {
+          const copy = res.clone();
+          event.waitUntil(
+            caches.open(ASSET_CACHE).then((c) => c.put(req, copy)).catch(() => undefined)
+          );
+        }
+        return res;
+      })
+      .catch(() => caches.match(req).then((cached) => cached || Response.error()))
+  );
 });

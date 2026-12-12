@@ -150,6 +150,7 @@ export const PitWorkspace: React.FC<{
     return [...map.values()];
   }, [pagedOpenLots, data.lots]);
 
+  const [advancedOptionsOpen, setAdvancedOptionsOpen] = useState(false);
   const tenantScope = data.tenant?.tenant_id ?? 'TEN-MUN';
   const effectiveFloorId = selectedFloorId || floor?.floorId || floors[0]?.floorId || '';
   const activeSession = useMemo(() => {
@@ -873,10 +874,20 @@ export const PitWorkspace: React.FC<{
 
           {/* Secondary / Advanced Pit Options Collapsed by Default */}
           <details
-            open={auctionMode === 'HMS_DIRECT_TAKEOVER' || fencingToken !== liveSessionToken}
+            open={
+              advancedOptionsOpen ||
+              auctionMode === 'HMS_DIRECT_TAKEOVER' ||
+              fencingToken !== liveSessionToken
+            }
             className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] p-4"
           >
-            <summary className="cursor-pointer min-h-[44px] flex items-center justify-between gap-2 text-sm font-semibold text-[var(--text-primary)]">
+            <summary
+              onClick={(e) => {
+                e.preventDefault();
+                setAdvancedOptionsOpen((prev) => !prev);
+              }}
+              className="cursor-pointer min-h-[44px] flex items-center justify-between gap-2 text-sm font-semibold text-[var(--text-primary)]"
+            >
               <span className="inline-flex items-center gap-2">
                 <SlidersHorizontal className="w-4 h-4 text-[var(--brand)]" />
                 <span>{t('workspaces.pitMoreOptions')}</span>

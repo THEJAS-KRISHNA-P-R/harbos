@@ -58,6 +58,8 @@ describe('M0 & M3 Foundation — Config Safety, WCAG Contrast, Boundaries & RBAC
     envMap.RAZORPAY_KEY_SECRET = crypto.randomBytes(24).toString('hex');
     envMap.MSG91_AUTH_KEY = crypto.randomBytes(16).toString('hex');
     envMap.MSG91_OTP_TEMPLATE_ID = '1207160000000000001';
+    envMap.MSG91_LOT_SOLD_TEMPLATE_ID = '1207160000000000002';
+    envMap.MSG91_PAYOUT_READY_TEMPLATE_ID = '1207160000000000003';
 
     const parsed = parseEnvConfig(envMap);
     assert.equal(parsed.NODE_ENV, 'production');

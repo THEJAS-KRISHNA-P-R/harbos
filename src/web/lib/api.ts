@@ -485,6 +485,8 @@ export interface BootstrapData {
   outboxEvents: ReadonlyArray<OutboxEventRow>;
   auditLogs?: ReadonlyArray<AuditLogRow>;
   demoMode?: boolean;
+  masterdataVersion?: string;
+  snapshotGeneratedAt?: string;
   ledgerVerification: {
     verified: boolean;
     entryCount: number;
@@ -493,6 +495,22 @@ export interface BootstrapData {
     failedAtSeq?: string;
     failureReason?: string;
   };
+}
+
+export class ApiHttpError extends Error {
+  public readonly status: number;
+  public readonly code: string | undefined;
+
+  constructor(message: string, status: number, code?: string) {
+    super(message);
+    this.name = 'ApiHttpError';
+    this.status = status;
+    this.code = code;
+  }
+}
+
+export function isAuthRejectionError(err: unknown): boolean {
+  return err instanceof ApiHttpError && (err.status === 401 || err.status === 403);
 }
 
 export interface SessionUser {
@@ -604,7 +622,11 @@ export async function apiRequest<T>(
 
     const data = (await res.json()) as T & { error?: { code?: string; message?: string } };
     if (!res.ok) {
-      throw new Error(data.error?.message ?? `Request failed (${res.status})`);
+      throw new ApiHttpError(
+        data.error?.message ?? `Request failed (${res.status})`,
+        res.status,
+        data.error?.code
+      );
     }
     return data;
   };

@@ -176,11 +176,11 @@ jobs:
           }
           trap cleanup_load EXIT
           NODE_ENV=production PORT=3001 JWT_ACCESS_SECRET="$JWT_SECRET" QR_HMAC_SECRET="$QR_SECRET" \
-            SMS_PROVIDER=msg91 MSG91_AUTH_KEY=ci-dummy-key MSG91_SENDER_ID=HARBOS MSG91_OTP_TEMPLATE_ID=ci-tpl \
+            SMS_PROVIDER=msg91 MSG91_AUTH_KEY=ci-dummy-key MSG91_SENDER_ID=HARBOS MSG91_OTP_TEMPLATE_ID=ci-tpl MSG91_LOT_SOLD_TEMPLATE_ID=ci-lot-tpl MSG91_PAYOUT_READY_TEMPLATE_ID=ci-pay-tpl \
             node dist/server/web.js >/tmp/web1.log 2>&1 &
           WEB1_PID=$!
           NODE_ENV=production PORT=3002 JWT_ACCESS_SECRET="$JWT_SECRET" QR_HMAC_SECRET="$QR_SECRET" \
-            SMS_PROVIDER=msg91 MSG91_AUTH_KEY=ci-dummy-key MSG91_SENDER_ID=HARBOS MSG91_OTP_TEMPLATE_ID=ci-tpl \
+            SMS_PROVIDER=msg91 MSG91_AUTH_KEY=ci-dummy-key MSG91_SENDER_ID=HARBOS MSG91_OTP_TEMPLATE_ID=ci-tpl MSG91_LOT_SOLD_TEMPLATE_ID=ci-lot-tpl MSG91_PAYOUT_READY_TEMPLATE_ID=ci-pay-tpl \
             node dist/server/web.js >/tmp/web2.log 2>&1 &
           WEB2_PID=$!
           for p in 3001 3002; do
@@ -221,6 +221,8 @@ jobs:
             -e MSG91_AUTH_KEY="$(openssl rand -hex 16)" \
             -e MSG91_SENDER_ID="HARBOS" \
             -e MSG91_OTP_TEMPLATE_ID="$(openssl rand -hex 8)" \
+            -e MSG91_LOT_SOLD_TEMPLATE_ID="$(openssl rand -hex 8)" \
+            -e MSG91_PAYOUT_READY_TEMPLATE_ID="$(openssl rand -hex 8)" \
             harbouros:ci
           READY=0
           for i in $(seq 1 30); do

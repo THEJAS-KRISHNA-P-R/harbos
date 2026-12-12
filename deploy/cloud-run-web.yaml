@@ -109,6 +109,16 @@ spec:
                 secretKeyRef:
                   name: harbouros-msg91-otp-template-id
                   key: latest
+            - name: MSG91_LOT_SOLD_TEMPLATE_ID
+              valueFrom:
+                secretKeyRef:
+                  name: harbouros-msg91-lot-sold-template-id
+                  key: latest
+            - name: MSG91_PAYOUT_READY_TEMPLATE_ID
+              valueFrom:
+                secretKeyRef:
+                  name: harbouros-msg91-payout-ready-template-id
+                  key: latest
           startupProbe:
             httpGet:
               path: /healthz

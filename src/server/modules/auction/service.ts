@@ -149,6 +149,7 @@ export async function executeLotAllocation(
     pricePerKgPaise: number | string;
     fencingToken: number;
     governmentPermissionRef?: string | undefined;
+    overrideReason?: string | undefined;
   }
 ) {
   if (
@@ -200,6 +201,9 @@ export async function executeLotAllocation(
           ...(input.governmentPermissionRef
             ? { governmentPermissionRef: input.governmentPermissionRef }
             : {}),
+          ...(input.overrideReason ? { overrideReason: input.overrideReason } : {}),
+          actorUserId: claims.sub,
+          actorRole: claims.role,
           nowIso: new Date().toISOString(),
         });
         return {

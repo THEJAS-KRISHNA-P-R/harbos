@@ -26,6 +26,13 @@ export function createDbRequestStats(): DbRequestStats {
   };
 }
 
+export interface DbPoolStats {
+  readonly totalCount: number;
+  readonly idleCount: number;
+  readonly waitingCount: number;
+  readonly maxCount: number;
+}
+
 export interface DbPort {
   readonly isPglite?: boolean | undefined;
   query<T = Record<string, unknown>>(
@@ -41,6 +48,7 @@ export interface DbPort {
     channel: string,
     onPayload: (payload: string) => void
   ): Promise<() => Promise<void>>;
+  getPoolStats?(): DbPoolStats;
   close?(): Promise<void>;
 }
 

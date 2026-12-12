@@ -995,6 +995,32 @@
             }
           }
         }
+      },
+      "get": {
+        "summary": "List all harbour tenants with lifecycle and SaaS billing status",
+        "tags": [
+          "Tenancy"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/v1/tenants/{tenantId}/users": {
@@ -1135,6 +1161,468 @@
                   }
                 },
                 "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users": {
+      "get": {
+        "summary": "List and search operators (scoped to harbour for HARBOUR_ADMIN)",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{userId}": {
+      "patch": {
+        "summary": "Edit operator name, role, entity link, or locale (with anti-escalation)",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "fullName": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 120
+                  },
+                  "role": {
+                    "type": "string",
+                    "enum": [
+                      "SUPER_ADMIN",
+                      "HARBOUR_ADMIN",
+                      "LICENSED_AUCTIONEER",
+                      "FISHERMAN_BOAT_OWNER",
+                      "WHOLESALE_BUYER",
+                      "WEIGHING_OPERATOR",
+                      "ACCOUNTANT",
+                      "AUTHORIZED_INSPECTOR"
+                    ]
+                  },
+                  "entityRefId": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "preferredLocale": {
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "ml"
+                    ]
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{userId}/status": {
+      "post": {
+        "summary": "Deactivate or reactivate an operator account (audited)",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "isActive": {
+                    "type": "boolean"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 400
+                  }
+                },
+                "required": [
+                  "isActive"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{userId}/revoke-sessions": {
+      "post": {
+        "summary": "Immediately revoke active JWTs and refresh tokens for an operator",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 400
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{userId}/clear-otp-lockout": {
+      "post": {
+        "summary": "Clear active OTP brute-force lockout for an operator phone",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/admin/users/{userId}/supervisor-pin": {
+      "post": {
+        "summary": "Set or reset a supervisor PIN (stored as scrypt hash, audited)",
+        "tags": [
+          "Admin"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "pin": {
+                    "type": "string",
+                    "pattern": "^[0-9]{4,12}$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 400
+                  }
+                },
+                "required": [
+                  "pin"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/suspend": {
+      "post": {
+        "summary": "Suspend a harbour tenant into read-only mode (audited)",
+        "tags": [
+          "Tenancy"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/reactivate": {
+      "post": {
+        "summary": "Reactivate a suspended harbour tenant (audited)",
+        "tags": [
+          "Tenancy"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 500
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/offboard": {
+      "post": {
+        "summary": "Offboard a harbour tenant, lock writes, and return full data export",
+        "tags": [
+          "Tenancy"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 500
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/tenants/{tenantId}/export": {
+      "get": {
+        "summary": "Download full redacted JSON data export for a harbour tenant",
+        "tags": [
+          "Tenancy"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
               }
             }
           }
@@ -3345,6 +3833,11 @@
                   "governmentPermissionRef": {
                     "type": "string"
                   },
+                  "overrideReason": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 400
+                  },
                   "idempotencyKey": {
                     "type": "string"
                   }
@@ -4433,6 +4926,194 @@
         }
       }
     },
+    "/api/v1/bonus-escrow-releases": {
+      "get": {
+        "summary": "List Fisher Bonus Escrow balances, configurable annual schedule, and historical/pending release runs",
+        "tags": [
+          "payouts"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Propose a Fisher Bonus Escrow release run (Key 1 of two-person approval) computed from escrow ledger balances",
+        "tags": [
+          "payouts"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "BONUS_ESCROW_RELEASE_PROPOSED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "default": {},
+                "type": "object",
+                "properties": {
+                  "releaseLabel": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 160
+                  },
+                  "releaseYear": {
+                    "type": "integer",
+                    "minimum": 2020,
+                    "maximum": 2100
+                  },
+                  "releaseMonth": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 12
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bonus-escrow-releases/schedule": {
+      "patch": {
+        "summary": "Configure annual Fisher Bonus Escrow release month (1..12) for the tenant harbour",
+        "tags": [
+          "payouts"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "BONUS_RELEASE_SCHEDULE_UPDATED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "releaseMonth": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 12
+                  }
+                },
+                "required": [
+                  "releaseMonth"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/bonus-escrow-releases/{releaseId}/approve": {
+      "post": {
+        "summary": "Approve Fisher Bonus Escrow release (Key 2 distinct operator), post balanced journals, and create verified payout batch",
+        "tags": [
+          "payouts"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "BONUS_ESCROW_RELEASE_APPROVED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "default": {},
+                "type": "object",
+                "properties": {
+                  "approvalNote": {
+                    "type": "string",
+                    "maxLength": 400
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/ledger/journals": {
       "get": {
         "summary": "List double-entry journals (keyset paginated)",
@@ -4581,6 +5262,451 @@
                 "schema": {
                   "type": "object"
                 }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gst-documents": {
+      "get": {
+        "summary": "List GST Tax Invoices, Bills of Supply, and SaaS Tax Invoices",
+        "tags": [
+          "Billing"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN",
+          "ACCOUNTANT",
+          "WHOLESALE_BUYER"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gst-documents/from-allocation/{allocationId}": {
+      "post": {
+        "summary": "Issue gap-free Bill of Supply (fish HSN 0302) and Tax Invoice (buyer fee + GST) for an allocation",
+        "tags": [
+          "Billing"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN",
+          "ACCOUNTANT"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gst-documents/gstr1": {
+      "get": {
+        "summary": "Export monthly GSTR-1-ready CSV or JSON summary using policy rates and HSN/SAC codes",
+        "tags": [
+          "Billing"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN",
+          "ACCOUNTANT"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/gst-documents/{documentId}/pdf": {
+      "get": {
+        "summary": "Download server-generated PDF 1.4 for a Tax Invoice, Bill of Supply, or SaaS Tax Invoice",
+        "tags": [
+          "Billing"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN",
+          "ACCOUNTANT",
+          "WHOLESALE_BUYER"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/saas/subscriptions": {
+      "get": {
+        "summary": "List Mode A SaaS billing subscriptions",
+        "tags": [
+          "SaaS Billing"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN",
+          "ACCOUNTANT"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/saas/subscriptions/{tenantId}": {
+      "put": {
+        "summary": "Configure Mode A SaaS plan/fee and grace period for a harbour (blocks revenue-share without legal sign-off)",
+        "tags": [
+          "SaaS Billing"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "planCode": {
+                    "default": "MODE_A_STANDARD",
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 40
+                  },
+                  "planName": {
+                    "default": "HarbourOS Mode A Fixed Monthly Plan",
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 120
+                  },
+                  "commercialMode": {
+                    "default": "FIXED_SAAS_ONLY",
+                    "type": "string",
+                    "enum": [
+                      "FIXED_SAAS_ONLY",
+                      "INSTITUTIONAL_TECH_SHARE",
+                      "BUYER_SERVICE_FEE"
+                    ]
+                  },
+                  "monthlyFeePaise": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^\\d+$"
+                      },
+                      {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 9007199254740991
+                      }
+                    ]
+                  },
+                  "gracePeriodDays": {
+                    "default": 15,
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 90
+                  },
+                  "legalSignoffRef": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "maxLength": 120
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "planCode",
+                  "planName",
+                  "commercialMode",
+                  "monthlyFeePaise",
+                  "gracePeriodDays"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/saas/invoices": {
+      "get": {
+        "summary": "List monthly platform SaaS invoices",
+        "tags": [
+          "SaaS Billing"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN",
+          "ACCOUNTANT"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/saas/invoices/generate": {
+      "post": {
+        "summary": "Generate a monthly Mode A platform SaaS Tax Invoice via the shared GST engine",
+        "tags": [
+          "SaaS Billing"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tenantId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "billingMonth": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-(0[1-9]|1[0-2])$"
+                  },
+                  "issueDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  },
+                  "dueDays": {
+                    "default": 10,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 60
+                  }
+                },
+                "required": [
+                  "tenantId",
+                  "billingMonth",
+                  "dueDays"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/saas/invoices/{saasInvoiceId}/mark-paid": {
+      "post": {
+        "summary": "Mark a SaaS invoice PAID and automatically restore tenant if suspended for non-payment",
+        "tags": [
+          "SaaS Billing"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "paymentRef": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 120
+                  }
+                },
+                "required": [
+                  "paymentRef"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/saas/billing/evaluate-grace": {
+      "post": {
+        "summary": "Evaluate unpaid SaaS invoices against due and grace-period deadlines (auto-suspends past grace)",
+        "tags": [
+          "SaaS Billing"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "tenantId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 120
+                  },
+                  "asOfDate": {
+                    "type": "string",
+                    "pattern": "^\\d{4}-\\d{2}-\\d{2}$"
+                  }
+                },
+                "additionalProperties": false
               }
             }
           }
@@ -4748,6 +5874,172 @@
                   "batchLimit"
                 ],
                 "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/templates": {
+      "get": {
+        "summary": "List registered DLT SMS and WhatsApp templates for the harbour",
+        "tags": [
+          "notifications"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "HARBOUR_ADMIN",
+          "ACCOUNTANT",
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "put": {
+        "summary": "Create or update a DLT notification template (EN or ML Unicode)",
+        "tags": [
+          "notifications"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN"
+        ],
+        "x-audit-code": "NOTIFICATION_TEMPLATE_UPSERTED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "templateCode": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 64,
+                    "pattern": "^[A-Z0-9_]+$"
+                  },
+                  "channel": {
+                    "default": "SMS",
+                    "type": "string",
+                    "enum": [
+                      "SMS",
+                      "WHATSAPP"
+                    ]
+                  },
+                  "locale": {
+                    "default": "en",
+                    "type": "string",
+                    "enum": [
+                      "en",
+                      "ml"
+                    ]
+                  },
+                  "dltTemplateId": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 80
+                  },
+                  "senderId": {
+                    "default": "HRBROS",
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 16
+                  },
+                  "bodyTemplate": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 1000
+                  },
+                  "variables": {
+                    "default": [],
+                    "maxItems": 12,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 40
+                    }
+                  },
+                  "isUnicode": {
+                    "type": "boolean"
+                  },
+                  "isActive": {
+                    "default": true,
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "templateCode",
+                  "channel",
+                  "locale",
+                  "dltTemplateId",
+                  "senderId",
+                  "bodyTemplate",
+                  "variables",
+                  "isActive"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/notifications/templates/{templateId}": {
+      "delete": {
+        "summary": "Delete a DLT notification template from the harbour registry",
+        "tags": [
+          "notifications"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN"
+        ],
+        "x-audit-code": "NOTIFICATION_TEMPLATE_DELETED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
               }
             }
           }

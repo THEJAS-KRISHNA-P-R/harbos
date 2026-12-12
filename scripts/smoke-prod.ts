@@ -33,6 +33,10 @@ async function main(): Promise<void> {
   process.env.MSG91_AUTH_KEY = process.env.MSG91_AUTH_KEY || validAccessSecret.slice(0, 24);
   process.env.MSG91_SENDER_ID = process.env.MSG91_SENDER_ID || 'HRBROS';
   process.env.MSG91_OTP_TEMPLATE_ID = process.env.MSG91_OTP_TEMPLATE_ID || '1207160000000000001';
+  process.env.MSG91_LOT_SOLD_TEMPLATE_ID =
+    process.env.MSG91_LOT_SOLD_TEMPLATE_ID || '1207160000000000002';
+  process.env.MSG91_PAYOUT_READY_TEMPLATE_ID =
+    process.env.MSG91_PAYOUT_READY_TEMPLATE_ID || '1207160000000000003';
   process.env.DATABASE_URL =
     process.env.DATABASE_URL || 'postgres://harbour_app:secret@localhost:5432/harbouros_test';
   process.env.DATABASE_PLATFORM_URL =
@@ -64,6 +68,8 @@ async function main(): Promise<void> {
     MSG91_AUTH_KEY: process.env.MSG91_AUTH_KEY,
     MSG91_SENDER_ID: process.env.MSG91_SENDER_ID,
     MSG91_OTP_TEMPLATE_ID: process.env.MSG91_OTP_TEMPLATE_ID,
+    MSG91_LOT_SOLD_TEMPLATE_ID: process.env.MSG91_LOT_SOLD_TEMPLATE_ID,
+    MSG91_PAYOUT_READY_TEMPLATE_ID: process.env.MSG91_PAYOUT_READY_TEMPLATE_ID,
   });
 
   assert.equal(prodConfig.NODE_ENV, 'production');
@@ -90,6 +96,8 @@ async function main(): Promise<void> {
     MSG91_AUTH_KEY: process.env.MSG91_AUTH_KEY,
     MSG91_SENDER_ID: process.env.MSG91_SENDER_ID,
     MSG91_OTP_TEMPLATE_ID: process.env.MSG91_OTP_TEMPLATE_ID,
+    MSG91_LOT_SOLD_TEMPLATE_ID: process.env.MSG91_LOT_SOLD_TEMPLATE_ID,
+    MSG91_PAYOUT_READY_TEMPLATE_ID: process.env.MSG91_PAYOUT_READY_TEMPLATE_ID,
   });
   assert.equal(cloudRunConfig.PORT, 8080, 'PORT=8080 must bind 8080 in production');
   console.log(

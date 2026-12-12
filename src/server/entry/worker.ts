@@ -4,6 +4,7 @@ import { PgPoolAdapter } from '@server/adapters/db-pg.ts';
 import { PGliteAdapter } from '@server/adapters/db-pglite.ts';
 import { createDefaultSmsAdapter } from '@server/adapters/sms-msg91.ts';
 import { createDefaultWhatsAppAdapter } from '@server/adapters/whatsapp-meta.ts';
+import { getDefaultErrorReporter } from '@server/adapters/error-reporter-sentry.ts';
 import { logger } from '@server/platform/logger.ts';
 import { processOutboxBatchOnce } from '@server/modules/notifications/index.ts';
 import { reconcileStuckPaymentIntents } from '@server/modules/payments/index.ts';
@@ -58,6 +59,10 @@ export async function startOutboxWorker(options?: {
           logger.warn('Pending payment intent reconciliation poll failed', {
             error: payErr instanceof Error ? payErr.message : String(payErr),
           });
+          void getDefaultErrorReporter().captureException(payErr, {
+            service: 'harbouros-worker',
+            tags: { task: 'reconcile_payment_intents' },
+          });
         }
       }
       if (options?.once) {
@@ -99,9 +104,13 @@ if (import.meta.url === `file://${process.argv[1]}`) {
   if (!once) {
     startWorkerHealthServer(config.PORT);
   }
-  startOutboxWorker({ once }).catch((err: unknown) => {
+  startOutboxWorker({ once }).catch(async (err: unknown) => {
     logger.error('Outbox worker fatal error', {
       error: err instanceof Error ? err.message : String(err),
+    });
+    await getDefaultErrorReporter().captureException(err, {
+      service: 'harbouros-worker',
+      tags: { fatal: 'true' },
     });
     process.exit(1);
   });

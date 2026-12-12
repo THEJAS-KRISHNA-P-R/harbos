@@ -7,8 +7,11 @@ import type { DbPort } from '@server/ports/db.ts';
 import { AppError } from '@server/platform/errors.ts';
 import { mountDeclarativeRoutes } from '@server/platform/http-route.ts';
 import { logger } from '@server/platform/logger.ts';
-import { recordRateLimitEvent } from '@server/platform/observability.ts';
+import { recordHttpResponseStatus, recordRateLimitEvent } from '@server/platform/observability.ts';
+import { getDefaultErrorReporter } from '@server/adapters/error-reporter-sentry.ts';
+import { adminRoutes } from '@server/modules/admin/index.ts';
 import { auctionRoutes } from '@server/modules/auction/index.ts';
+import { billingRoutes } from '@server/modules/billing/index.ts';
 import { identityRoutes, resolveClientIpFromHeaders } from '@server/modules/identity/index.ts';
 import {
   SimpleLruCache,
@@ -105,7 +108,7 @@ export function createApiApp(db: DbPort, runCatchAssist?: CatchAssistFn, platfor
     if (req.path.startsWith('/api/')) res.setHeader('Cache-Control', 'no-store');
     else if (req.path.startsWith('/assets/')) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     else if (req.path === '/' || req.path.endsWith('.html')) res.setHeader('Cache-Control', 'no-cache');
-
+    res.on('finish', () => { if (req.path.startsWith('/api/')) recordHttpResponseStatus(res.statusCode); });
     next();
   });
 
@@ -117,7 +120,7 @@ export function createApiApp(db: DbPort, runCatchAssist?: CatchAssistFn, platfor
 
   mountDeclarativeRoutes(
     app,
-    [...platformRoutes, ...identityRoutes, ...tenancyRoutes, ...masterdataRoutes, ...createLotsRoutes(runCatchAssist), ...auctionRoutes, ...paymentsRoutes, ...payoutsRoutes, ...ledgerRoutes, ...syncRoutes, ...notificationsRoutes, ...reportsRoutes],
+    [...platformRoutes, ...identityRoutes, ...tenancyRoutes, ...adminRoutes, ...masterdataRoutes, ...createLotsRoutes(runCatchAssist), ...auctionRoutes, ...paymentsRoutes, ...payoutsRoutes, ...ledgerRoutes, ...billingRoutes, ...syncRoutes, ...notificationsRoutes, ...reportsRoutes],
     { db, platformDb, readDb, demoMode: options?.demoMode }
   );
 
@@ -133,6 +136,7 @@ export function createApiApp(db: DbPort, runCatchAssist?: CatchAssistFn, platfor
       return;
     }
     logger.error('Unhandled API exception', { path: req.originalUrl, error: err instanceof Error ? err.message : String(err) });
+    void getDefaultErrorReporter().captureException(err, { service: 'harbouros-api', method: req.method, path: req.originalUrl, statusCode: 500, requestId: String(res.getHeader('X-Request-Id') || '') });
     res.status(500).json({ error: { code: 'INTERNAL_ERROR', message: 'An unexpected internal error occurred.' } });
   });
 

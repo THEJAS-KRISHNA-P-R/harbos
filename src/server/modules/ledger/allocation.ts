@@ -1,4 +1,4 @@
-import { type DbPort } from '@server/ports/db.ts';
+import { auditInTx, type DbPort } from '@server/ports/db.ts';
 import { AppError } from '@server/platform/errors.ts';
 import { computeWeightAmountPaise } from '@shared/domain/money.ts';
 import {
@@ -19,6 +19,7 @@ import {
   fetchLotRemainingInTx,
   fetchNextAllocationSeqInTx,
   fetchTenantAndPolicyInTx,
+  fetchWinningFloorBidForLotInTx,
   finalizeAllocationStateInTx,
   findExistingAllocationByIdempotencyInTx,
   lockBuyerInTx,
@@ -39,6 +40,9 @@ export interface AllocateLotSaleInput {
   readonly idempotencyKey: string;
   readonly fencingToken: number;
   readonly governmentPermissionRef?: string;
+  readonly overrideReason?: string;
+  readonly actorUserId?: string;
+  readonly actorRole?: string;
   readonly nowIso: string;
 }
 
@@ -285,6 +289,53 @@ export async function allocateLotSale(
 
     const settlement = computeSaleSettlement(hammerPaise, policyConfig, input.auctionMode);
 
+    // In HYBRID_REMOTE and DUTCH_CLOCK modes, the hammer MUST match the winning floor bid
+    // unless the auctioneer supplies an explicit overrideReason (which is immutably audited).
+    let matchedBidId: string | null = null;
+    let hammerOverrideReason: string | null = null;
+    let expectedWinningBidForAudit: {
+      bidId: string | null;
+      buyerId: string | null;
+      pricePerKgPaise: string | null;
+    } | null = null;
+
+    if (input.auctionMode === 'HYBRID_REMOTE' || input.auctionMode === 'DUTCH_CLOCK') {
+      const winningBid = await fetchWinningFloorBidForLotInTx(tx, {
+        tenantId: input.tenantId,
+        lotId: input.lotId,
+        floorId: session.floor_id,
+        auctionMode: input.auctionMode,
+      });
+
+      const matchesWinner =
+        winningBid !== null &&
+        winningBid.buyer_id === input.buyerId &&
+        BigInt(winningBid.price_per_kg_paise) === effectivePricePerKgPaise;
+
+      if (matchesWinner) {
+        matchedBidId = winningBid.bid_id;
+      } else {
+        const cleanOverride = input.overrideReason?.trim() ?? '';
+        if (cleanOverride.length < 5) {
+          const detail = winningBid
+            ? `Winning floor bid is buyer ${winningBid.buyer_id} at ${winningBid.price_per_kg_paise} paise/kg (got buyer ${input.buyerId} at ${effectivePricePerKgPaise.toString()} paise/kg).`
+            : `No active winning floor bid exists for ${input.auctionMode} on lot ${lot.lot_code}.`;
+          throw new AppError(
+            'HAMMER_BID_MISMATCH',
+            `Hammer does not match winning ${input.auctionMode} bid. ${detail} Supply overrideReason (>= 5 chars) for an audited auctioneer override.`,
+            409
+          );
+        }
+        hammerOverrideReason = cleanOverride;
+        matchedBidId = winningBid?.bid_id ?? null;
+        expectedWinningBidForAudit = {
+          bidId: winningBid?.bid_id ?? null,
+          buyerId: winningBid?.buyer_id ?? null,
+          pricePerKgPaise: winningBid?.price_per_kg_paise ?? null,
+        };
+      }
+    }
+
     // Release any active floor-bid escrow holds on this lot BEFORE locking buyer for credit check
     // so the winning buyer's own floor bid hold never blocks settlement and losing bidders are freed immediately.
     await releaseLotFloorHoldsInTx(tx, {
@@ -385,6 +436,8 @@ export async function allocateLotSale(
         journalId,
         serverLatencyMs,
         input.nowIso,
+        matchedBidId,
+        hammerOverrideReason,
       ],
       outboxEventId: `OUT-${allocationId}`,
       fishermanId: lot.fisherman_id,
@@ -397,6 +450,28 @@ export async function allocateLotSale(
       }),
       nowIso: input.nowIso,
     });
+
+    if (hammerOverrideReason && expectedWinningBidForAudit) {
+      await auditInTx(tx, {
+        tenantId: input.tenantId,
+        actorUserId: input.actorUserId ?? input.auctioneerLicenceId,
+        actorRole: input.actorRole ?? 'LICENSED_AUCTIONEER',
+        actionCode: 'HAMMER_BID_OVERRIDE',
+        targetType: 'SALE_ALLOCATION',
+        targetId: allocationId,
+        details: {
+          lotId: input.lotId,
+          lotCode: lot.lot_code,
+          auctionMode: input.auctionMode,
+          expectedWinningBidId: expectedWinningBidForAudit.bidId,
+          expectedBuyerId: expectedWinningBidForAudit.buyerId,
+          expectedPricePerKgPaise: expectedWinningBidForAudit.pricePerKgPaise,
+          overriddenBuyerId: input.buyerId,
+          overriddenPricePerKgPaise: effectivePricePerKgPaise.toString(),
+          overrideReason: hammerOverrideReason,
+        },
+      });
+    }
 
     return {
       allocationId,

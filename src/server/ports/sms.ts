@@ -1,4 +1,11 @@
-export type SmsTemplateCode = 'OTP_LOGIN' | 'LOT_SOLD' | 'PAYOUT_READY';
+export const KNOWN_SMS_TEMPLATE_CODES = [
+  'OTP_LOGIN',
+  'LOT_SOLD',
+  'PAYOUT_READY',
+] as const;
+
+export type KnownSmsTemplateCode = (typeof KNOWN_SMS_TEMPLATE_CODES)[number];
+export type SmsTemplateCode = KnownSmsTemplateCode | (string & {});
 
 export interface SmsDispatchInput {
   readonly eventId: string;
@@ -8,6 +15,9 @@ export interface SmsDispatchInput {
   readonly locale: 'ml' | 'en';
   readonly variables: Record<string, string>;
   readonly messageText: string;
+  readonly dltTemplateId?: string | undefined;
+  readonly senderId?: string | undefined;
+  readonly isUnicode?: boolean | undefined;
 }
 
 export interface SmsDispatchResult {

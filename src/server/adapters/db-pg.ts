@@ -49,6 +49,7 @@ export async function executeWithStatementTimeout<T>(
 export class PgPoolAdapter implements DbPort {
   public readonly isPglite = false;
   private readonly pool: pg.Pool;
+  private readonly poolMax: number;
   public readonly statementTimeoutMs: number;
 
   constructor(
@@ -57,6 +58,7 @@ export class PgPoolAdapter implements DbPort {
     poolMax = config.PG_POOL_MAX
   ) {
     this.statementTimeoutMs = statementTimeoutMs;
+    this.poolMax = poolMax;
     // Phase 2.8: Zero startup GUC options on Pool so PgBouncer in transaction mode works cleanly.
     // Timeouts are enforced on role `harbour_app` / `harbour_platform` via migration 012.
     this.pool = new Pool({
@@ -219,6 +221,15 @@ export class PgPoolAdapter implements DbPort {
       } finally {
         client.release();
       }
+    };
+  }
+
+  public getPoolStats() {
+    return {
+      totalCount: this.pool.totalCount,
+      idleCount: this.pool.idleCount,
+      waitingCount: this.pool.waitingCount,
+      maxCount: this.poolMax,
     };
   }
 

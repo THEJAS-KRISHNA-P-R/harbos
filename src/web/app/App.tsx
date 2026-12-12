@@ -32,6 +32,7 @@ import {
   formatOperatorInitials,
   getInMemoryAccessToken,
   getRoleDisplayMeta,
+  isAuthRejectionError,
   resolveGlobalKeyboardShortcut,
   setInMemoryAccessToken,
   type BootstrapData,
@@ -68,6 +69,12 @@ import {
   mergeOfflineActionLists,
   type OfflineQueuePersistenceAdapter,
 } from '@web/lib/offline-queue-idb.ts';
+import {
+  computeMasterdataStaleness,
+  createMasterdataCacheAdapter,
+  extractCachedMasterdataCounts,
+  type MasterdataCacheAdapter,
+} from '@web/lib/masterdata-cache-idb.ts';
 import {
   clearStoredSession,
   extractWorkspaceFromPathname,
@@ -303,6 +310,19 @@ export const App: React.FC = () => {
     }
     return offlineQueueAdapterRef.current;
   }, []);
+  const masterdataCacheRef = useRef<MasterdataCacheAdapter | null>(null);
+  const getMasterdataCacheAdapter = useCallback((): MasterdataCacheAdapter => {
+    if (!masterdataCacheRef.current) {
+      masterdataCacheRef.current = createMasterdataCacheAdapter();
+    }
+    return masterdataCacheRef.current;
+  }, []);
+  const [snapshotMeta, setSnapshotMeta] = useState<{
+    versionStamp: string | null;
+    cachedAtIso: string | null;
+    fromCache: boolean;
+  }>({ versionStamp: null, cachedAtIso: null, fromCache: false });
+  const [stalenessClockMs, setStalenessClockMs] = useState<number>(() => Date.now());
   const replayingRef = useRef(false);
   const wasOfflineRef = useRef<boolean>(!isOnline);
 
@@ -348,6 +368,28 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  useEffect(() => {
+    const id = setInterval(() => setStalenessClockMs(Date.now()), 60_000);
+    return () => {
+      clearInterval(id);
+      masterdataCacheRef.current?.close();
+      masterdataCacheRef.current = null;
+    };
+  }, []);
+
+  // Persist role-scoped masterdata snapshot (vessels, species, buyers, open lots) to IndexedDB on every fresh fetch
+  useEffect(() => {
+    if (!bootstrap || !user || snapshotMeta.fromCache) return;
+    const versionStamp = bootstrap.masterdataVersion ?? snapshotMeta.versionStamp ?? undefined;
+    const cachedAtIso = bootstrap.snapshotGeneratedAt ?? snapshotMeta.cachedAtIso ?? new Date().toISOString();
+    void getMasterdataCacheAdapter().saveSnapshot({
+      user,
+      snapshot: bootstrap,
+      versionStamp,
+      cachedAtIso,
+    });
+  }, [bootstrap, user, snapshotMeta.fromCache, snapshotMeta.versionStamp, snapshotMeta.cachedAtIso, getMasterdataCacheAdapter]);
+
   const loadBootstrap = useCallback(async (jwt: string): Promise<void> => {
     setBootstrapRefreshing(true);
     try {
@@ -356,6 +398,11 @@ export const App: React.FC = () => {
         token: jwt,
       });
       setBootstrap(data);
+      setSnapshotMeta({
+        versionStamp: data.masterdataVersion ?? null,
+        cachedAtIso: data.snapshotGeneratedAt ?? new Date().toISOString(),
+        fromCache: false,
+      });
     } finally {
       setBootstrapRefreshing(false);
     }
@@ -827,6 +874,11 @@ export const App: React.FC = () => {
             setEditPhoneE164(restoredUser.phoneE164);
             setProfileData(profileRes);
             setBootstrap(bootstrapRes);
+            setSnapshotMeta({
+              versionStamp: bootstrapRes.masterdataVersion ?? null,
+              cachedAtIso: bootstrapRes.snapshotGeneratedAt ?? new Date().toISOString(),
+              fromCache: false,
+            });
             commitActiveWorkspace(targetWorkspace);
             if (!LEDGER_ALLOWED_ROLES.has(restoredUser.role)) {
               setLedgerDrawerOpen(false);
@@ -837,7 +889,35 @@ export const App: React.FC = () => {
             setScreenMode((prev) => (prev === 'gallery' ? 'gallery' : 'workspace'));
             return;
           }
-        } catch {
+        } catch (err) {
+          if (!isAuthRejectionError(err)) {
+            const cached = await getMasterdataCacheAdapter().loadLatestSnapshot();
+            if (cached) {
+              const targetWorkspace = resolveRehydratedWorkspace({
+                pathname,
+                storedWorkspace,
+                role: cached.user.role,
+                roleDefaultWorkspace: ROLE_DEFAULT_WORKSPACE[cached.user.role] ?? 'harbour',
+              });
+              commitAccessToken(storedJwt);
+              setUser(cached.user);
+              setPhoneInput(cached.user.phoneE164);
+              setEditFullName(cached.user.fullName);
+              setEditPhoneE164(cached.user.phoneE164);
+              setBootstrap(cached.snapshot);
+              setSnapshotMeta({
+                versionStamp: cached.versionStamp,
+                cachedAtIso: cached.cachedAtIso,
+                fromCache: true,
+              });
+              commitActiveWorkspace(targetWorkspace);
+              if (!LEDGER_ALLOWED_ROLES.has(cached.user.role)) {
+                setLedgerDrawerOpen(false);
+              }
+              setScreenMode((prev) => (prev === 'gallery' ? 'gallery' : 'workspace'));
+              return;
+            }
+          }
           clearStoredSession(storage, { clearWorkspace: false });
           setInMemoryAccessToken(null);
         } finally {
@@ -862,7 +942,7 @@ export const App: React.FC = () => {
     };
 
     void runInitialBootstrap();
-  }, [commitAccessToken, commitActiveWorkspace, handlePersonaSwitch]);
+  }, [commitAccessToken, commitActiveWorkspace, getMasterdataCacheAdapter, handlePersonaSwitch]);
 
   const allowedWorkspaces = useMemo(
     () => (user ? WORKSPACES.filter((w) => w.allowedRoles.includes(user.role)) : []),
@@ -1526,8 +1606,34 @@ export const App: React.FC = () => {
     />
   );
 
+  const masterdataStaleness = useMemo(
+    () =>
+      computeMasterdataStaleness({
+        cachedAtIso: snapshotMeta.cachedAtIso ?? bootstrap?.snapshotGeneratedAt ?? null,
+        versionStamp: snapshotMeta.versionStamp ?? bootstrap?.masterdataVersion ?? null,
+        isOnline,
+        servingFromCache: snapshotMeta.fromCache,
+        nowMs: stalenessClockMs,
+      }),
+    [
+      snapshotMeta.cachedAtIso,
+      snapshotMeta.versionStamp,
+      snapshotMeta.fromCache,
+      bootstrap?.snapshotGeneratedAt,
+      bootstrap?.masterdataVersion,
+      isOnline,
+      stalenessClockMs,
+    ]
+  );
+
+  const cachedCounts = useMemo(
+    () => (bootstrap ? extractCachedMasterdataCounts(bootstrap) : null),
+    [bootstrap]
+  );
+
   const hasTopBarToasts = Boolean(
-    (networkStatus.toast && !(networkStatus.status === 'reconnected' && queueSyncFeedback)) ||
+    masterdataStaleness.showBanner ||
+      (networkStatus.toast && !(networkStatus.status === 'reconnected' && queueSyncFeedback)) ||
       queueSyncFeedback ||
       exportFeedback ||
       liveSyncNotice
@@ -1535,6 +1641,45 @@ export const App: React.FC = () => {
 
   const workspaceTopBar = hasTopBarToasts ? (
     <div className="flex flex-col gap-3 no-print">
+      {masterdataStaleness.showBanner && (
+        <div
+          role="status"
+          aria-live="polite"
+          data-testid="masterdata-staleness-banner"
+          data-staleness-severity={masterdataStaleness.severity}
+          className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--radius-card)] border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-4 py-2.5 text-xs text-[var(--ink-900)]"
+        >
+          <div className="flex items-center gap-2.5 min-w-0">
+            <WifiOff className="w-4 h-4 shrink-0 text-[var(--warning)]" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-semibold text-[var(--ink-900)]">
+                {masterdataStaleness.summary}
+              </p>
+              {cachedCounts && (
+                <p className="text-[11px] text-[var(--ink-600)] mt-0.5">
+                  Cached snapshot: {cachedCounts.vessels} vessels · {cachedCounts.species} species ·{' '}
+                  {cachedCounts.buyers} buyers · {cachedCounts.openLots} open lots
+                </p>
+              )}
+            </div>
+          </div>
+          {isOnline && token && (
+            <button
+              type="button"
+              data-testid="refresh-masterdata-snapshot-btn"
+              onClick={() => {
+                void loadBootstrap(token).catch(() => {
+                  setBootstrapRefreshing(false);
+                });
+              }}
+              disabled={bootstrapRefreshing}
+              className="h-8 px-3 rounded-[var(--radius-control)] border border-[var(--line-300)] bg-[var(--surface-1)] text-xs font-semibold text-[var(--ink-900)] hover:border-[var(--brand)] cursor-pointer shrink-0 disabled:opacity-60"
+            >
+              {bootstrapRefreshing ? 'Refreshing…' : 'Refresh Masterdata'}
+            </button>
+          )}
+        </div>
+      )}
       {networkStatus.toast &&
         !(networkStatus.status === 'reconnected' && queueSyncFeedback) && (
         <div data-testid="network-status-toast">
@@ -1782,9 +1927,11 @@ export const App: React.FC = () => {
             console.warn('Server logout revocation failed; clearing local session', err);
           }
           clearStoredSession(getBrowserLocalStorage());
+          void getMasterdataCacheAdapter().clear();
           setToken(null);
           setUser(null);
           setBootstrap(null);
+          setSnapshotMeta({ versionStamp: null, cachedAtIso: null, fromCache: false });
           setProfileData(null);
           setProfileDrawerOpen(false);
           setScreenMode('login');

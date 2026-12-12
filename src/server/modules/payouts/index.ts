@@ -24,4 +24,11 @@ export {
   listTripSettlements,
   type UpiEscrowTopupPayload,
 } from './upi-topup.ts';
+export {
+  listBonusEscrowReleases,
+  updateBonusReleaseSchedule,
+  proposeBonusEscrowRelease,
+  approveAndPayBonusEscrowRelease,
+} from './bonus-release.ts';
 export { payoutsRoutes } from './routes.ts';
+

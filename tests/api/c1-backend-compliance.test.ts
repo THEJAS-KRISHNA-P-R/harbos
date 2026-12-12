@@ -93,6 +93,7 @@ describe('C1 Backend Compliance: MSG91/Outbox, Atomic CSV Import, Reports Parity
         authKey: 'test-msg91-auth-key-2026', // gitleaks:allow
         senderId: 'HRBROS',
         otpTemplateId: 'DLT-TPL-TEST-01',
+        lotSoldTemplateId: 'DLT-TPL-FLOW-02',
         baseUrl: `http://127.0.0.1:${stubAddr.port}`,
         timeoutMs: 3_000,
       });
@@ -110,11 +111,28 @@ describe('C1 Backend Compliance: MSG91/Outbox, Atomic CSV Import, Reports Parity
       assert.equal(okRes.provider, 'msg91');
       assert.equal(okRes.providerMessageId, 'MSG91-REQ-998877');
       assert.equal(receivedRequests.length, 1);
-      assert.equal(receivedRequests[0]!.url, '/api/v5/flow/');
+      assert.equal(receivedRequests[0]!.url, '/api/v5/otp');
       assert.equal(receivedRequests[0]!.authkey, 'test-msg91-auth-key-2026'); // gitleaks:allow
       assert.equal(receivedRequests[0]!.body.template_id, 'DLT-TPL-TEST-01');
       assert.equal(receivedRequests[0]!.body.sender, 'HRBROS');
-      const recipients = receivedRequests[0]!.body.recipients as Array<Record<string, unknown>>;
+      assert.equal(receivedRequests[0]!.body.mobile, '919847123456');
+
+      const flowRes = await adapter.sendSms({
+        eventId: 'EVT-MSG91-FLOW',
+        tenantId: 'ten-msg91',
+        phoneE164: '+919847123456',
+        templateCode: 'LOT_SOLD',
+        locale: 'ml',
+        variables: { lotCode: 'LOT-001' },
+        messageText: 'Lot LOT-001 sold',
+      });
+      assert.equal(flowRes.provider, 'msg91');
+      assert.equal(receivedRequests.length, 2);
+      assert.equal(receivedRequests[1]!.url, '/api/v5/flow/');
+      assert.equal(receivedRequests[1]!.body.template_id, 'DLT-TPL-FLOW-02');
+      assert.equal(receivedRequests[1]!.body.sender, 'HRBROS');
+      assert.equal(receivedRequests[1]!.body.unicode, '1');
+      const recipients = receivedRequests[1]!.body.recipients as Array<Record<string, unknown>>;
       assert.equal(recipients[0]!.mobiles, '919847123456');
 
       nextMode = 'api_error';

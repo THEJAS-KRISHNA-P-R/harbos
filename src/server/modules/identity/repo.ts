@@ -189,8 +189,16 @@ export async function fetchUserActiveStatusInTenantTx(
     tenant_id: string;
     role: Role;
     is_active: boolean;
+    sessions_revoked_at: string | null;
+    tenant_status: 'ACTIVE' | 'SUSPENDED' | 'OFFBOARDED';
   }>(
-    `SELECT user_id, tenant_id, role, is_active FROM core.users WHERE user_id = $1 AND tenant_id = $2 LIMIT 1`,
+    `SELECT u.user_id, u.tenant_id, u.role, u.is_active,
+            u.sessions_revoked_at::text AS sessions_revoked_at,
+            COALESCE(t.status, 'ACTIVE') AS tenant_status
+     FROM core.users u
+     LEFT JOIN core.tenants t ON t.tenant_id = u.tenant_id
+     WHERE u.user_id = $1 AND u.tenant_id = $2
+     LIMIT 1`,
     [userId, tenantId]
   );
   return res.rows[0] ?? null;

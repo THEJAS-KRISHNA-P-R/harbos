@@ -258,6 +258,18 @@ export async function seedDemoData(db: DbPort): Promise<void> {
       idempotencyKey: 'SEED-ALLOC-001', fencingToken: 10, nowIso: '2026-11-06T05:30:00.000Z',
     });
 
+    await db.query(
+      `INSERT INTO auction.live_floor_bids (
+        bid_id, tenant_id, floor_id, lot_id, buyer_id, paddle_no, buyer_name,
+        boxes_requested, price_per_kg_paise, hold_paise, status,
+        submitted_by_user_id, submitted_by_name, created_at
+      ) VALUES (
+        'BID-SEED-002', $1, $2, 'LOT-2026-002', 'BUY-02', 204, 'Malabar Cold Chain Pvt Ltd',
+        8, 55000, 0, 'ACTIVE', 'USR-BUYER-01', 'Seeded Remote Bid', '2026-11-06T05:37:30.000Z'
+      ) ON CONFLICT (bid_id) DO NOTHING`,
+      [tId, primaryFloorId]
+    );
+
     const alloc2 = await allocateLotSale(db, {
       tenantId: tId, lotId: 'LOT-2026-002', sessionId: 'SES-MUN-MORNING-01', auctionMode: 'HYBRID_REMOTE',
       auctioneerLicenceId: 'LIC-MUN-002', buyerId: 'BUY-02', boxesRequested: 8, pricePerKgPaise: 550_00n,
@@ -301,6 +313,7 @@ export async function seedDemoData(db: DbPort): Promise<void> {
       alloc1JournalId: alloc1.journalId,
     });
     await seedSessionHistoryIfEmpty(db, tId);
+    await seedPhase4DefaultsIfMissing(db, tId);
   } finally {
     await db.query(`SELECT set_config('app.tenant_id', '', false)`);
   }
@@ -397,7 +410,23 @@ async function seedMidMorningActivityIfMissing(db: DbPort, tId: string): Promise
     { lotId: 'LOT-2026-010', auctionMode: 'PHYSICAL_SHOUT' as const, licenceId: 'LIC-MUN-001', buyerId: 'BUY-06', boxes: 10, pricePerKgPaise: 195_00n, key: 'SEED-ALLOC-007', at: '2026-11-06T06:04:00.000Z' },
   ];
 
+  const primaryFloorId = `FLR-${tId}-01`;
   for (const a of extraAllocations) {
+    if (a.auctionMode === 'HYBRID_REMOTE') {
+      await db.query(
+        `INSERT INTO auction.live_floor_bids (
+          bid_id, tenant_id, floor_id, lot_id, buyer_id, paddle_no, buyer_name,
+          boxes_requested, price_per_kg_paise, hold_paise, status,
+          submitted_by_user_id, submitted_by_name, created_at
+        )
+        SELECT $1, $2, $3, $4, b.buyer_id, b.paddle_no, b.buyer_name,
+               $5, $6, 0, 'ACTIVE', 'USR-BUYER-01', 'Seeded Remote Bid', $7
+        FROM harbour.buyers b
+        WHERE b.tenant_id = $2 AND b.buyer_id = $8
+        ON CONFLICT (bid_id) DO NOTHING`,
+        [`BID-${a.key}`, tId, primaryFloorId, a.lotId, a.boxes, a.pricePerKgPaise.toString(), a.at, a.buyerId]
+      );
+    }
     await allocateLotSale(db, {
       tenantId: tId,
       lotId: a.lotId,
@@ -475,19 +504,13 @@ async function seedAuditLogsIfEmpty(
   }
 }
 
-async function seedSessionHistoryIfEmpty(
-  db: DbPort,
-  tenantId: string
-): Promise<void> {
+async function seedSessionHistoryIfEmpty(db: DbPort, tenantId: string): Promise<void> {
   const existing = await db.query<{ cnt: number }>(
     `SELECT COUNT(*)::int AS cnt FROM core.audit_logs WHERE tenant_id = $1 AND action_code = 'USER_SESSION_LOGIN'`,
     [tenantId]
   );
-
-  const seedSessions: ReadonlyArray<
-    readonly [string, string, string, string, string, string, string, string, string]
-  > = [
-    // Capt. Mathew Thomas (Harbour Admin) — usual region: Kochi, KL
+  type SessTuple = readonly [string, string, string, string, string, string, string, string, string];
+  const seedSessions: ReadonlyArray<SessTuple> = [
     ['AUD-SESS-SEED-001', 'USR-HADMIN-01', 'HARBOUR_ADMIN', '2026-11-26T05:12:08.000Z', 'Munambam Harbour Office, Kochi, KL', 'Munambam Harbour Office, Kochi, KL', '103.42.88.14', 'OTP_SMS', 'Chrome · macOS'],
     ['AUD-SESS-SEED-002', 'USR-HADMIN-01', 'HARBOUR_ADMIN', '2026-11-25T16:40:22.000Z', 'Ernakulam Fisheries Directorate, Kochi, KL', 'Munambam Harbour Office, Kochi, KL', '103.42.89.51', 'OTP_SMS', 'Safari · iOS'],
     ['AUD-SESS-SEED-003', 'USR-HADMIN-01', 'HARBOUR_ADMIN', '2026-11-25T05:05:19.000Z', 'Munambam Harbour Office, Kochi, KL', 'Munambam Harbour Office, Kochi, KL', '103.42.88.14', 'OTP_SMS', 'Chrome · macOS'],
@@ -497,53 +520,63 @@ async function seedSessionHistoryIfEmpty(
     ['AUD-SESS-SEED-007', 'USR-HADMIN-01', 'HARBOUR_ADMIN', '2026-11-22T05:22:51.000Z', 'Munambam Harbour Office, Kochi, KL', 'Munambam Harbour Office, Kochi, KL', '103.42.88.14', 'OTP_SMS', 'Chrome · macOS'],
     ['AUD-SESS-SEED-008', 'USR-HADMIN-01', 'HARBOUR_ADMIN', '2026-11-21T05:14:37.000Z', 'Munambam Harbour Office, Kochi, KL', 'Munambam Harbour Office, Kochi, KL', '103.42.88.14', 'OTP_SMS', 'Edge · Windows'],
     ['AUD-SESS-SEED-009', 'USR-HADMIN-01', 'HARBOUR_ADMIN', '2026-11-20T05:09:15.000Z', 'North Paravur HMS Annex, Kochi, KL', 'Munambam Harbour Office, Kochi, KL', '103.42.90.28', 'OTP_SMS', 'Chrome · macOS'],
-    // Deepa Krishnan (Accountant)
     ['AUD-SESS-SEED-010', 'USR-ACCT-01', 'ACCOUNTANT', '2026-11-26T06:02:11.000Z', 'Munambam HMS Accounts Wing, Kochi, KL', 'Munambam HMS Accounts Wing, Kochi, KL', '103.42.88.19', 'OTP_SMS', 'Edge · Windows'],
     ['AUD-SESS-SEED-011', 'USR-ACCT-01', 'ACCOUNTANT', '2026-11-25T17:15:40.000Z', 'Federal Bank Nodal Desk, Aluva, KL', 'Munambam HMS Accounts Wing, Kochi, KL', '103.42.94.62', 'OTP_SMS', 'Chrome · Windows'],
     ['AUD-SESS-SEED-012', 'USR-ACCT-01', 'ACCOUNTANT', '2026-11-25T05:54:02.000Z', 'Munambam HMS Accounts Wing, Kochi, KL', 'Munambam HMS Accounts Wing, Kochi, KL', '103.42.88.19', 'OTP_SMS', 'Edge · Windows'],
-    // Sajeev K. (Weighing Operator)
     ['AUD-SESS-SEED-013', 'USR-WEIGH-01', 'WEIGHING_OPERATOR', '2026-11-26T04:41:09.000Z', 'Quay Terminal #2, Munambam, KL', 'Quay Terminal #2, Munambam, KL', '10.14.2.104', 'OTP_SMS', 'Chrome · Android'],
     ['AUD-SESS-SEED-014', 'USR-WEIGH-01', 'WEIGHING_OPERATOR', '2026-11-25T04:36:55.000Z', 'Quay Terminal #2, Munambam, KL', 'Quay Terminal #2, Munambam, KL', '10.14.2.104', 'OTP_SMS', 'Chrome · Android'],
-    // K. Balakrishnan Nair (Auctioneer)
     ['AUD-SESS-SEED-015', 'USR-AUCT-01', 'LICENSED_AUCTIONEER', '2026-11-26T05:24:31.000Z', 'Main Auction Hall Pit A, Munambam, KL', 'Main Auction Hall Pit A, Munambam, KL', '10.14.3.22', 'OTP_SMS', 'Safari · iOS'],
     ['AUD-SESS-SEED-016', 'USR-AUCT-01', 'LICENSED_AUCTIONEER', '2026-11-25T05:19:48.000Z', 'Main Auction Hall Pit A, Munambam, KL', 'Main Auction Hall Pit A, Munambam, KL', '10.14.3.22', 'OTP_SMS', 'Safari · iOS'],
-    // Dr. Lekshmi R. (Inspector)
     ['AUD-SESS-SEED-017', 'USR-INSP-01', 'AUTHORIZED_INSPECTOR', '2026-11-26T05:08:17.000Z', 'Cold-Chain QC Lab, Munambam, KL', 'Cold-Chain QC Lab, Munambam, KL', '10.14.4.18', 'OTP_SMS', 'Chrome · Android'],
     ['AUD-SESS-SEED-018', 'USR-INSP-01', 'AUTHORIZED_INSPECTOR', '2026-11-25T05:11:29.000Z', 'Cold-Chain QC Lab, Munambam, KL', 'Cold-Chain QC Lab, Munambam, KL', '10.14.4.18', 'OTP_SMS', 'Chrome · Android'],
-    // Thejas R. (Platform Super Admin) — usual region: Ernakulam, KL
     ['AUD-SESS-SEED-019', 'USR-SUPER-01', 'SUPER_ADMIN', '2026-11-26T08:10:04.000Z', 'Kochi Governance NOC, Ernakulam, KL', 'Kochi Governance NOC, Ernakulam, KL', '103.42.88.5', 'OTP_SMS', 'Chrome · macOS'],
     ['AUD-SESS-SEED-020', 'USR-SUPER-01', 'SUPER_ADMIN', '2026-11-25T09:42:18.000Z', 'Beypore Harbour Inspection, Kozhikode, KL', 'Kochi Governance NOC, Ernakulam, KL', '103.42.96.41', 'TENANT_SWITCH', 'Chrome · macOS'],
     ['AUD-SESS-SEED-021', 'USR-SUPER-01', 'SUPER_ADMIN', '2026-11-24T07:55:12.000Z', 'Kochi Governance NOC, Ernakulam, KL', 'Kochi Governance NOC, Ernakulam, KL', '103.42.88.5', 'OTP_SMS', 'Chrome · macOS'],
   ];
-
-  // Realistic out-of-region login events checked against each operator's lastKnownLocation
-  const anomalySessions: ReadonlyArray<
-    readonly [string, string, string, string, string, string, string, string, string]
-  > = [
+  const anomalySessions: ReadonlyArray<SessTuple> = [
     ['AUD-SESS-ANOM-001', 'USR-HADMIN-01', 'HARBOUR_ADMIN', '2026-11-26T22:18:04.000Z', 'Mumbai Port Proxy, Mumbai, MH', 'Munambam Harbour Office, Kochi, KL', '49.36.118.42', 'OTP_SMS', 'Chrome · Windows'],
     ['AUD-SESS-ANOM-002', 'USR-HADMIN-01', 'HARBOUR_ADMIN', '2026-11-26T14:05:33.000Z', 'Singapore Maritime Relay, Singapore, SG', 'Munambam Harbour Office, Kochi, KL', '18.141.92.74', 'OTP_SMS', 'Firefox · Linux'],
     ['AUD-SESS-ANOM-003', 'USR-SUPER-01', 'SUPER_ADMIN', '2026-11-26T21:44:12.000Z', 'Bengaluru Cloud VPN, Bengaluru, KA', 'Kochi Governance NOC, Ernakulam, KL', '106.51.78.210', 'OTP_SMS', 'Chrome · macOS'],
     ['AUD-SESS-ANOM-004', 'USR-SUPER-01', 'SUPER_ADMIN', '2026-11-26T11:29:50.000Z', 'Dubai Maritime Exchange, Dubai, UAE', 'Kochi Governance NOC, Ernakulam, KL', '94.200.144.18', 'OTP_SMS', 'Safari · iOS'],
     ['AUD-SESS-ANOM-005', 'USR-ACCT-01', 'ACCOUNTANT', '2026-11-26T19:12:45.000Z', 'Chennai Clearing Gateway, Chennai, TN', 'Munambam HMS Accounts Wing, Kochi, KL', '117.193.204.66', 'OTP_SMS', 'Edge · Windows'],
   ];
-
-  const rowsToInsert =
-    (existing.rows[0]?.cnt ?? 0) > 0 ? anomalySessions : [...seedSessions, ...anomalySessions];
-
+  const rowsToInsert = (existing.rows[0]?.cnt ?? 0) > 0 ? anomalySessions : [...seedSessions, ...anomalySessions];
   for (const [auditId, userId, role, loginAt, location, lastKnownLocation, ipAddress, authMethod, deviceLabel] of rowsToInsert) {
     await db.query(
       `INSERT INTO core.audit_logs (audit_id, tenant_id, actor_user_id, actor_role, action_code, target_type, target_id, details_json, created_at)
-       VALUES ($1, $2, $3, $4, 'USER_SESSION_LOGIN', 'SESSION', $5, $6, $7)
-       ON CONFLICT (audit_id) DO NOTHING`,
-      [
-        auditId,
-        tenantId,
-        userId,
-        role,
-        userId,
-        JSON.stringify({ loginAt, location, lastKnownLocation, ipAddress, authMethod, deviceLabel }),
-        loginAt,
-      ]
+       VALUES ($1, $2, $3, $4, 'USER_SESSION_LOGIN', 'SESSION', $5, $6, $7) ON CONFLICT (audit_id) DO NOTHING`,
+      [auditId, tenantId, userId, role, userId, JSON.stringify({ loginAt, location, lastKnownLocation, ipAddress, authMethod, deviceLabel }), loginAt]
     );
   }
 }
+
+async function seedPhase4DefaultsIfMissing(db: DbPort, tenantId: string): Promise<void> {
+  const nowIso = '2026-11-06T05:00:00.000Z';
+  await db.query(
+    `UPDATE core.tenants SET gstin = COALESCE(gstin, '32AAATM1204F1Z2'), state_code = COALESCE(state_code, '32'),
+     legal_name = COALESCE(legal_name, 'Munambam Harbour Management Society (HMS)'),
+     registered_address = COALESCE(registered_address, 'Munambam Fishing Harbour, Vypin, Ernakulam, Kerala 683515') WHERE tenant_id = $1`,
+    [tenantId]
+  );
+  const dltTemplates: ReadonlyArray<readonly [string, string, 'SMS' | 'WHATSAPP', 'en' | 'ml', string, string, boolean, string, string]> = [
+    ['NTPL-SEED-OTP-EN', 'OTP_LOGIN', 'SMS', 'en', config.MSG91_OTP_TEMPLATE_ID, config.MSG91_SENDER_ID, false, 'HarbourOS Login OTP: {{otpCode}}. Valid for 5 minutes. Do not share.', '["otpCode"]'],
+    ['NTPL-SEED-OTP-ML', 'OTP_LOGIN', 'SMS', 'ml', config.MSG91_OTP_TEMPLATE_ID, config.MSG91_SENDER_ID, true, 'HarbourOS ലോഗിൻ OTP: {{otpCode}}. 5 മിനിറ്റിനുള്ളിൽ ഉപയോഗിക്കുക.', '["otpCode"]'],
+    ['NTPL-SEED-LOT-EN', 'LOT_SOLD', 'SMS', 'en', config.MSG91_LOT_SOLD_TEMPLATE_ID, config.MSG91_SENDER_ID, false, 'HarbourOS: Lot {{lotCode}} ({{boxes}} boxes) sold. Fisherman net (95%): INR {{netRupees}}.', '["lotCode","boxes","netRupees"]'],
+    ['NTPL-SEED-LOT-ML', 'LOT_SOLD', 'SMS', 'ml', config.MSG91_LOT_SOLD_TEMPLATE_ID, config.MSG91_SENDER_ID, true, 'HarbourOS: ലോട്ട് {{lotCode}} ({{boxes}} ബോക്സ്) ലേലം ചെയ്തു. തുക: ₹{{netRupees}} (95% വിഹിതം).', '["lotCode","boxes","netRupees"]'],
+    ['NTPL-SEED-PAY-EN', 'PAYOUT_READY', 'SMS', 'en', config.MSG91_PAYOUT_READY_TEMPLATE_ID, config.MSG91_SENDER_ID, false, 'HarbourOS: Payout {{batchCode}} settled. INR {{amountRupees}} credited via UTR {{bankUtr}}.', '["batchCode","amountRupees","bankUtr"]'],
+    ['NTPL-SEED-PAY-ML', 'PAYOUT_READY', 'SMS', 'ml', config.MSG91_PAYOUT_READY_TEMPLATE_ID, config.MSG91_SENDER_ID, true, 'HarbourOS: ബാച്ച് {{batchCode}} തീർപ്പാക്കി. തുക ₹{{amountRupees}} ബാങ്ക് UTR: {{bankUtr}}.', '["batchCode","amountRupees","bankUtr"]'],
+  ];
+  for (const [tplId, code, channel, locale, dltId, senderId, isUnicode, body, varsJson] of dltTemplates) {
+    await db.query(
+      `INSERT INTO core.notification_templates (template_id, tenant_id, template_code, channel, locale, dlt_template_id, sender_id, is_unicode, body_template, variables_json, is_active, created_at, updated_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,true,$11,$11) ON CONFLICT (tenant_id, template_code, channel, locale) DO NOTHING`,
+      [tplId, tenantId, code, channel, locale, dltId, senderId, isUnicode, body, varsJson, nowIso]
+    );
+  }
+  await db.query(
+    `INSERT INTO core.saas_subscriptions (subscription_id, tenant_id, plan_code, plan_name, commercial_mode, monthly_fee_paise, grace_period_days, status, legal_signoff_ref, created_at, updated_at)
+     VALUES ('SUB-SEED-MUN-01', $1, 'MODE_A_STANDARD', 'HarbourOS Mode A Fixed Monthly Plan', 'FIXED_SAAS_ONLY', 2500000, 15, 'ACTIVE', NULL, $2, $2) ON CONFLICT (tenant_id) DO NOTHING`,
+    [tenantId, nowIso]
+  );
+}
+

@@ -7,6 +7,7 @@ export const ReportParamsSchema = z.object({
     'statutory-apportionment',
     'buyer-ledger',
     'payout-reconciliation',
+    'bonus-escrow-release',
   ]),
 });
 

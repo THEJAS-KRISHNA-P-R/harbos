@@ -432,6 +432,9 @@ export function getObservabilitySnapshot(cacheStats?: {
 }
 
 let outboxDeadLetterTotal = 0;
+let httpResponsesTotal = 0;
+let http5xxTotal = 0;
+const ledgerVerifyStatusByTenant = new Map<string, boolean>();
 
 export function incrementOutboxDeadLetterMetric(delta = 1): void {
   outboxDeadLetterTotal += delta;
@@ -441,15 +444,78 @@ export function getOutboxDeadLetterMetric(): number {
   return outboxDeadLetterTotal;
 }
 
-export function formatPrometheusMetrics(): string {
+export function recordHttpResponseStatus(statusCode: number): void {
+  httpResponsesTotal += 1;
+  if (statusCode >= 500) {
+    http5xxTotal += 1;
+  }
+}
+
+export function recordLedgerVerifyOutcome(tenantId: string, verified: boolean): void {
+  ledgerVerifyStatusByTenant.set(tenantId, verified);
+}
+
+export function getLedgerVerifySummary(): {
+  ok: number;
+  checkedTenants: number;
+  failedTenants: number;
+} {
+  let failedTenants = 0;
+  for (const verified of ledgerVerifyStatusByTenant.values()) {
+    if (!verified) failedTenants += 1;
+  }
+  return {
+    ok: failedTenants === 0 ? 1 : 0,
+    checkedTenants: ledgerVerifyStatusByTenant.size,
+    failedTenants,
+  };
+}
+
+export interface LivePrometheusMetricsInput {
+  readonly outboxPendingCount?: number | undefined;
+  readonly outboxPendingMaxAgeSeconds?: number | undefined;
+  readonly outboxDeadLetterCount?: number | undefined;
+  readonly sseClientsByTenant?: ReadonlyArray<{ tenantId: string; count: number }> | undefined;
+  readonly dbPool?: {
+    readonly totalCount: number;
+    readonly idleCount: number;
+    readonly waitingCount: number;
+    readonly maxCount: number;
+  } | undefined;
+}
+
+function escapePromLabel(val: string): string {
+  return val.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n');
+}
+
+export function formatPrometheusMetrics(live?: LivePrometheusMetricsInput): string {
   const snap = getObservabilitySnapshot();
-  return [
+  const totalHttp = Math.max(snap.totalRequests, httpResponsesTotal);
+  const ledgerSummary = getLedgerVerifySummary();
+  const pendingCount = live?.outboxPendingCount ?? 0;
+  const pendingMaxAgeSeconds = live?.outboxPendingMaxAgeSeconds ?? 0;
+  const deadLetterCount = live?.outboxDeadLetterCount ?? outboxDeadLetterTotal;
+  const sseRows = live?.sseClientsByTenant ?? [];
+
+  const poolMax = Math.max(1, live?.dbPool?.maxCount ?? snap.dbProtection.poolMaxConnections);
+  const poolTotal = live?.dbPool?.totalCount ?? snap.dbProtection.activePoolConnections;
+  const poolIdle = live?.dbPool?.idleCount ?? Math.max(0, poolMax - poolTotal);
+  const poolWaiting = live?.dbPool?.waitingCount ?? 0;
+  const poolActive = Math.max(0, poolTotal - poolIdle);
+  const poolSaturationRatio = Number(
+    Math.min(1, (poolActive + poolWaiting) / poolMax).toFixed(4)
+  );
+
+  const lines: string[] = [
     '# HELP harbouros_uptime_seconds Process uptime in seconds',
     '# TYPE harbouros_uptime_seconds gauge',
     `harbouros_uptime_seconds ${snap.uptimeSeconds}`,
     '# HELP harbouros_http_requests_total Total HTTP API requests processed',
     '# TYPE harbouros_http_requests_total counter',
-    `harbouros_http_requests_total ${snap.totalRequests}`,
+    `harbouros_http_requests_total ${totalHttp}`,
+    '# HELP harbouros_http_5xx_total Total HTTP 5xx server error responses',
+    '# TYPE harbouros_http_5xx_total counter',
+    `harbouros_http_5xx_total ${http5xxTotal}`,
     '# HELP harbouros_rate_limited_rejected_total Total rate-limited requests rejected',
     '# TYPE harbouros_rate_limited_rejected_total counter',
     `harbouros_rate_limited_rejected_total ${snap.rateLimitedRejected}`,
@@ -462,9 +528,57 @@ export function formatPrometheusMetrics(): string {
     '# HELP harbouros_sql_latency_p95_ms 95th percentile SQL query latency in ms',
     '# TYPE harbouros_sql_latency_p95_ms gauge',
     `harbouros_sql_latency_p95_ms ${snap.p95LatencyMs}`,
-    '# HELP harbouros_outbox_dead_letter_total Total outbox events moved to DEAD_LETTER',
+    '# HELP harbouros_outbox_pending_count Current outbox events in PENDING or RETRY_SCHEDULED state',
+    '# TYPE harbouros_outbox_pending_count gauge',
+    `harbouros_outbox_pending_count ${pendingCount}`,
+    '# HELP harbouros_outbox_pending_max_age_seconds Age in seconds of the oldest pending outbox event',
+    '# TYPE harbouros_outbox_pending_max_age_seconds gauge',
+    `harbouros_outbox_pending_max_age_seconds ${pendingMaxAgeSeconds}`,
+    '# HELP harbouros_outbox_dead_letter_count Current outbox events in DEAD_LETTER state',
+    '# TYPE harbouros_outbox_dead_letter_count gauge',
+    `harbouros_outbox_dead_letter_count ${deadLetterCount}`,
+    '# HELP harbouros_outbox_dead_letter_total Total outbox events moved to DEAD_LETTER since process start',
     '# TYPE harbouros_outbox_dead_letter_total counter',
     `harbouros_outbox_dead_letter_total ${outboxDeadLetterTotal}`,
-  ].join('\n');
+    '# HELP harbouros_ledger_verify_ok Ledger hash-chain verification status (1 = all verified, 0 = integrity failure)',
+    '# TYPE harbouros_ledger_verify_ok gauge',
+    `harbouros_ledger_verify_ok ${ledgerSummary.ok}`,
+    '# HELP harbouros_ledger_verify_checked_tenants Number of tenants with recorded ledger verification status',
+    '# TYPE harbouros_ledger_verify_checked_tenants gauge',
+    `harbouros_ledger_verify_checked_tenants ${ledgerSummary.checkedTenants}`,
+    '# HELP harbouros_sse_clients_connected Active SSE realtime clients connected per tenant',
+    '# TYPE harbouros_sse_clients_connected gauge',
+  ];
+
+  if (sseRows.length === 0) {
+    lines.push('harbouros_sse_clients_connected{tenant_id="none"} 0');
+  } else {
+    for (const row of sseRows) {
+      lines.push(
+        `harbouros_sse_clients_connected{tenant_id="${escapePromLabel(row.tenantId)}"} ${row.count}`
+      );
+    }
+  }
+
+  lines.push(
+    '# HELP harbouros_db_pool_total_connections Total connections currently open in DB pool',
+    '# TYPE harbouros_db_pool_total_connections gauge',
+    `harbouros_db_pool_total_connections ${poolTotal}`,
+    '# HELP harbouros_db_pool_idle_connections Idle connections currently in DB pool',
+    '# TYPE harbouros_db_pool_idle_connections gauge',
+    `harbouros_db_pool_idle_connections ${poolIdle}`,
+    '# HELP harbouros_db_pool_waiting_clients Clients currently queued waiting for a DB pool connection',
+    '# TYPE harbouros_db_pool_waiting_clients gauge',
+    `harbouros_db_pool_waiting_clients ${poolWaiting}`,
+    '# HELP harbouros_db_pool_max_connections Configured max DB pool connections',
+    '# TYPE harbouros_db_pool_max_connections gauge',
+    `harbouros_db_pool_max_connections ${poolMax}`,
+    '# HELP harbouros_db_pool_saturation_ratio DB pool saturation ratio ((active + waiting) / max, 0..1)',
+    '# TYPE harbouros_db_pool_saturation_ratio gauge',
+    `harbouros_db_pool_saturation_ratio ${poolSaturationRatio}`
+  );
+
+  return `${lines.join('\n')}\n`;
 }
+
 

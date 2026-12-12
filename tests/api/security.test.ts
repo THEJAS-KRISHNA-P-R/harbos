@@ -576,6 +576,8 @@ describe('§3 Exploit Regression Suite (T1–T20 & P0 Auth / Exposure / Tenant /
       MSG91_AUTH_KEY: validSecretA.slice(0, 24),
       MSG91_SENDER_ID: 'HRBROS',
       MSG91_OTP_TEMPLATE_ID: '1207160000000000001',
+      MSG91_LOT_SOLD_TEMPLATE_ID: '1207160000000000002',
+      MSG91_PAYOUT_READY_TEMPLATE_ID: '1207160000000000003',
     });
     assert.equal(cleanProdConfig.NODE_ENV, 'production');
     assert.equal(cleanProdConfig.OTP_DEV_ECHO, false);

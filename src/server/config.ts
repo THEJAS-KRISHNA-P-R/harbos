@@ -56,6 +56,8 @@ const RawEnvSchema = z.object({
   MSG91_AUTH_KEY: z.string().optional().default(''),
   MSG91_SENDER_ID: z.string().optional().default(''),
   MSG91_OTP_TEMPLATE_ID: z.string().optional().default(''),
+  MSG91_LOT_SOLD_TEMPLATE_ID: z.string().optional().default(''),
+  MSG91_PAYOUT_READY_TEMPLATE_ID: z.string().optional().default(''),
   MSG91_BASE_URL: z.string().optional().default('https://control.msg91.com'),
   SMS_DAILY_CAP: z.coerce.number().int().positive().default(2000),
   WHATSAPP_PROVIDER: lowerPreprocess(z.enum(['console', 'noop', 'meta']).default('console')),
@@ -64,6 +66,9 @@ const RawEnvSchema = z.object({
   WHATSAPP_API_BASE_URL: z.string().optional().default('https://graph.facebook.com'),
   ANCHOR_SINK_DIR: z.string().optional().default(''),
   ANCHOR_WEBHOOK_URL: z.string().optional().default(''),
+  SENTRY_DSN: z.string().optional().default(''),
+  SENTRY_ENVIRONMENT: z.string().optional().default(''),
+  SENTRY_RELEASE: z.string().optional().default(''),
   DISABLE_HMR: boolEnvSchema,
   RUN_MIGRATIONS_ON_BOOT: boolEnvSchema,
 });
@@ -104,6 +109,8 @@ export interface AppConfig {
   readonly MSG91_AUTH_KEY: string;
   readonly MSG91_SENDER_ID: string;
   readonly MSG91_OTP_TEMPLATE_ID: string;
+  readonly MSG91_LOT_SOLD_TEMPLATE_ID: string;
+  readonly MSG91_PAYOUT_READY_TEMPLATE_ID: string;
   readonly MSG91_BASE_URL: string;
   readonly SMS_DAILY_CAP: number;
   readonly WHATSAPP_PROVIDER: 'console' | 'noop' | 'meta';
@@ -112,6 +119,9 @@ export interface AppConfig {
   readonly WHATSAPP_API_BASE_URL: string;
   readonly ANCHOR_SINK_DIR: string;
   readonly ANCHOR_WEBHOOK_URL: string;
+  readonly SENTRY_DSN: string;
+  readonly SENTRY_ENVIRONMENT: string;
+  readonly SENTRY_RELEASE: string;
   readonly DISABLE_HMR: boolean;
   readonly RUN_MIGRATIONS_ON_BOOT: boolean;
 }
@@ -151,6 +161,8 @@ export function parseEnvConfig(rawEnv: Record<string, string | undefined>): AppC
   const msg91AuthKey = parsed.MSG91_AUTH_KEY.trim();
   const msg91SenderId = parsed.MSG91_SENDER_ID.trim();
   const msg91TemplateId = parsed.MSG91_OTP_TEMPLATE_ID.trim();
+  const msg91LotSoldTemplateId = parsed.MSG91_LOT_SOLD_TEMPLATE_ID.trim();
+  const msg91PayoutReadyTemplateId = parsed.MSG91_PAYOUT_READY_TEMPLATE_ID.trim();
   const razorpayKeyId = parsed.RAZORPAY_KEY_ID.trim();
   const razorpayKeySecret = parsed.RAZORPAY_KEY_SECRET.trim();
   const razorpayxKeyId = parsed.RAZORPAYX_KEY_ID.trim();
@@ -208,6 +220,14 @@ export function parseEnvConfig(rawEnv: Record<string, string | undefined>): AppC
     ) {
       throw new Error(
         'FATAL [config]: MSG91_AUTH_KEY, MSG91_SENDER_ID, and MSG91_OTP_TEMPLATE_ID are required when NODE_ENV=production and SMS_PROVIDER=msg91.'
+      );
+    }
+    if (
+      parsed.SMS_PROVIDER === 'msg91' &&
+      (!msg91LotSoldTemplateId || !msg91PayoutReadyTemplateId)
+    ) {
+      throw new Error(
+        'FATAL [config]: MSG91_LOT_SOLD_TEMPLATE_ID and MSG91_PAYOUT_READY_TEMPLATE_ID are required when NODE_ENV=production and SMS_PROVIDER=msg91.'
       );
     }
     if (
@@ -328,6 +348,8 @@ export function parseEnvConfig(rawEnv: Record<string, string | undefined>): AppC
     MSG91_AUTH_KEY: msg91AuthKey,
     MSG91_SENDER_ID: msg91SenderId || 'HRBROS',
     MSG91_OTP_TEMPLATE_ID: msg91TemplateId || '1207168000000000001',
+    MSG91_LOT_SOLD_TEMPLATE_ID: msg91LotSoldTemplateId || '1207168000000000002',
+    MSG91_PAYOUT_READY_TEMPLATE_ID: msg91PayoutReadyTemplateId || '1207168000000000003',
     MSG91_BASE_URL: parsed.MSG91_BASE_URL.trim() || 'https://control.msg91.com',
     SMS_DAILY_CAP: parsed.SMS_DAILY_CAP,
     WHATSAPP_PROVIDER: parsed.WHATSAPP_PROVIDER,
@@ -337,6 +359,9 @@ export function parseEnvConfig(rawEnv: Record<string, string | undefined>): AppC
       parsed.WHATSAPP_API_BASE_URL.trim() || 'https://graph.facebook.com',
     ANCHOR_SINK_DIR: parsed.ANCHOR_SINK_DIR.trim(),
     ANCHOR_WEBHOOK_URL: parsed.ANCHOR_WEBHOOK_URL.trim(),
+    SENTRY_DSN: parsed.SENTRY_DSN.trim(),
+    SENTRY_ENVIRONMENT: parsed.SENTRY_ENVIRONMENT.trim(),
+    SENTRY_RELEASE: parsed.SENTRY_RELEASE.trim(),
     DISABLE_HMR: parsed.DISABLE_HMR,
     RUN_MIGRATIONS_ON_BOOT: parsed.RUN_MIGRATIONS_ON_BOOT,
   };

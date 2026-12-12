@@ -54,6 +54,7 @@ import type { Role, WorkspaceId } from '@shared/contracts/rbac.ts';
 import type { CentreType, CommercialMode } from '@shared/ids.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 import type { SystemObservabilityMetrics } from './PerformanceDashboard.tsx';
+import { TenantLifecycleAndSaasPanel } from './TenantLifecycleAndSaasPanel.tsx';
 
 const getTenantRowId = (r: TenantRow): string => r.tenant_id;
 const getBenchmarkRowId = (r: CrossHarbourBenchmarkRow): string => r.tenantId;
@@ -1034,6 +1035,8 @@ export const PlatformWorkspace: React.FC<{
               />
             </div>
           </Card>
+
+          <TenantLifecycleAndSaasPanel token={token} onRefresh={onRefresh} />
         </div>
       )}
 

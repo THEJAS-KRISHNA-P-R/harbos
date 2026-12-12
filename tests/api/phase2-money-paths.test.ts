@@ -85,6 +85,8 @@ test('Phase 2 Money Paths — Split Secrets, Encrypted Bank KYC, Server Payout F
       MSG91_AUTH_KEY: 'msg91_live_key_123456',
       MSG91_SENDER_ID: 'HRBROS',
       MSG91_OTP_TEMPLATE_ID: '1207168000000000001',
+      MSG91_LOT_SOLD_TEMPLATE_ID: '1207168000000000002',
+      MSG91_PAYOUT_READY_TEMPLATE_ID: '1207168000000000003',
       CORS_ALLOWED_ORIGINS: 'https://harbouros.kerala.gov.in',
     };
     const okCfg = parseEnvConfig(baseProdEnv);

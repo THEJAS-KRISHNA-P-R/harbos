@@ -10,7 +10,8 @@ type ReportType =
   | 'fisherman-statement'
   | 'statutory-apportionment'
   | 'buyer-ledger'
-  | 'payout-reconciliation';
+  | 'payout-reconciliation'
+  | 'bonus-escrow-release';
 
 interface StatutoryReportPayload {
   reportType: string;
@@ -143,7 +144,7 @@ export const ReportsShadowPanel: React.FC<{
       )}
 
       <Card
-        title="5 Statutory Harbour Reports (JSON Preview + RFC 4180 CSV)"
+        title="6 Statutory Harbour Reports (JSON Preview + RFC 4180 CSV)"
         subtitle="Direct ledger-reconciled queries against live PostgreSQL tables under Kerala Act 16 of 2021"
       >
         <div className="flex flex-col gap-4">
@@ -159,6 +160,7 @@ export const ReportsShadowPanel: React.FC<{
                   { value: 'statutory-apportionment', label: '3. Statutory 95/5 Apportionment (statutory-apportionment)' },
                   { value: 'buyer-ledger', label: '4. Buyer Clearing Ledger (buyer-ledger)' },
                   { value: 'payout-reconciliation', label: '5. Payout UTR Reconciliation (payout-reconciliation)' },
+                  { value: 'bonus-escrow-release', label: '6. Fisher Bonus Escrow Release (bonus-escrow-release)' },
                 ]}
               />
             </div>

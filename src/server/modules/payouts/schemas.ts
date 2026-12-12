@@ -83,3 +83,28 @@ export const CreateTripSettlementBodySchema = z.object({
   crewCount: z.number().int().min(1).max(60),
   notes: z.string().max(400).optional(),
 });
+
+export const ProposeBonusReleaseBodySchema = z
+  .object({
+    releaseLabel: z.string().trim().min(3).max(160).optional(),
+    releaseYear: z.number().int().min(2020).max(2100).optional(),
+    releaseMonth: z.number().int().min(1).max(12).optional(),
+  })
+  .optional()
+  .default({});
+
+export const BonusReleaseParamsSchema = z.object({
+  releaseId: z.string().min(3).max(80),
+});
+
+export const ApproveBonusReleaseBodySchema = z
+  .object({
+    approvalNote: z.string().trim().max(400).optional(),
+  })
+  .optional()
+  .default({});
+
+export const UpdateBonusScheduleBodySchema = z.object({
+  releaseMonth: z.number().int().min(1).max(12),
+});
+

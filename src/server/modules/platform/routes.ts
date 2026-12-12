@@ -6,6 +6,8 @@ import {
   getObservabilitySnapshot,
 } from '@server/platform/observability.ts';
 import { ledgerAuditSqlLruCache } from '@server/modules/ledger/index.ts';
+import { getOutboxPrometheusMetrics } from '@server/modules/notifications/index.ts';
+import { getRealtimeTenantClientCounts } from '@server/modules/realtime/index.ts';
 import {
   EngineeringProofParamsSchema,
   ListAuditLogsQuerySchema,
@@ -55,10 +57,25 @@ export const platformRoutes = [
     handler: async (ctx) => {
       const accept = String(ctx.req.headers.accept ?? '');
       if (accept.includes('text/plain')) {
+        const tenantScope =
+          ctx.auth?.role === 'SUPER_ADMIN' ? undefined : ctx.auth?.tenantId;
+        const outbox = await getOutboxPrometheusMetrics(ctx.platformDb, tenantScope);
+        const sseClientsByTenant = tenantScope
+          ? getRealtimeTenantClientCounts().filter((c) => c.tenantId === tenantScope)
+          : getRealtimeTenantClientCounts();
+        const dbPool = ctx.rawDb.getPoolStats?.();
         ctx.res
           .status(200)
           .type('text/plain; version=0.0.4; charset=utf-8')
-          .send(formatPrometheusMetrics());
+          .send(
+            formatPrometheusMetrics({
+              outboxPendingCount: outbox.pendingCount,
+              outboxPendingMaxAgeSeconds: outbox.pendingMaxAgeSeconds,
+              outboxDeadLetterCount: outbox.deadLetterCount,
+              sseClientsByTenant,
+              dbPool,
+            })
+          );
         return { status: 200, body: {} };
       }
       return getObservabilitySnapshot(ledgerAuditSqlLruCache.stats());

@@ -6,6 +6,7 @@ import {
   resolveReportBusinessDateRange,
 } from '@shared/domain/business-date.ts';
 import {
+  fetchBonusEscrowReleaseReportData,
   fetchBuyerLedgerReportData,
   fetchDailyAuctionReportData,
   fetchFishermanStatementData,
@@ -66,7 +67,8 @@ export async function generateHarbourReport(
       | 'fisherman-statement'
       | 'statutory-apportionment'
       | 'buyer-ledger'
-      | 'payout-reconciliation';
+      | 'payout-reconciliation'
+      | 'bonus-escrow-release';
     from?: string | undefined;
     to?: string | undefined;
     fishermanId?: string | undefined;
@@ -426,6 +428,74 @@ export async function generateHarbourReport(
     });
   }
 
+  if (params.reportType === 'bonus-escrow-release') {
+    const rawRows = await fetchBonusEscrowReleaseReportData(
+      readDb,
+      params.tenantId,
+      range.fromIso,
+      range.toIso
+    );
+    const runIds = new Set<string>();
+    const approvedRunIds = new Set<string>();
+    let totalReleasedPaise = 0n;
+    let totalApprovedPaise = 0n;
+
+    const rows = rawRows.map((r) => {
+      runIds.add(r.release_id);
+      const amt = BigInt(r.amount_paise);
+      totalReleasedPaise += amt;
+      if (r.status === 'APPROVED_PAID') {
+        approvedRunIds.add(r.release_id);
+        totalApprovedPaise += amt;
+      }
+      return {
+        releaseCode: r.release_code,
+        releaseLabel: r.release_label,
+        businessDate: r.business_date,
+        status: r.status,
+        fishermanId: r.fisherman_id,
+        fishermanName: r.fisherman_name,
+        welfareBoardNo: r.welfare_board_no,
+        amountPaise: r.amount_paise,
+        requestedByName: r.requested_by_name,
+        approvedByName: r.approved_by_name ?? '',
+        journalId: r.journal_id ?? '',
+        payoutBatchCode: r.payout_batch_code ?? '',
+        payoutBatchStatus: r.payout_batch_status ?? '',
+        bankUtr: r.bank_utr ?? '',
+      };
+    });
+
+    return finalize({
+      reportType: 'bonus-escrow-release',
+      statutoryCitation: ACT_16_2021_CITATIONS.HARBOUR_COMMISSION_SPLIT,
+      summary: {
+        releaseRunsCount: runIds.size,
+        approvedRunsCount: approvedRunIds.size,
+        fishermanLineItemsCount: rows.length,
+        totalProposedOrReleasedPaise: totalReleasedPaise.toString(),
+        totalApprovedPaidPaise: totalApprovedPaise.toString(),
+      },
+      headers: [
+        'releaseCode',
+        'releaseLabel',
+        'businessDate',
+        'status',
+        'fishermanId',
+        'fishermanName',
+        'welfareBoardNo',
+        'amountPaise',
+        'requestedByName',
+        'approvedByName',
+        'journalId',
+        'payoutBatchCode',
+        'payoutBatchStatus',
+        'bankUtr',
+      ],
+      allRows: rows,
+    });
+  }
+
   const batches = await fetchPayoutReconciliationReportData(
     readDb,
     params.tenantId,
@@ -483,107 +553,5 @@ export async function generateHarbourReport(
   });
 }
 
-export async function computeShadowPilotDiff(
-  readDb: DbPort,
-  tenantId: string,
-  csvText: string
-) {
-  const lines = csvText
-    .replace(/\r\n/g, '\n')
-    .split('\n')
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0);
+export { computeShadowPilotDiff } from './shadow-diff.ts';
 
-  if (lines.length < 2) {
-    throw new AppError(
-      'VALIDATION_ERROR',
-      'Shadow-diff CSV requires a header row (lotCode,hammerPaise,fishermanNetPaise,commissionPaise) and at least one row',
-      400
-    );
-  }
-
-  const dbRows = await fetchShadowDiffAllocationsByLot(readDb, tenantId);
-  const dbMap = new Map<
-    string,
-    { hammerPaise: bigint; fishermanNetPaise: bigint; commissionPaise: bigint }
-  >();
-  for (const r of dbRows) {
-    const h = BigInt(r.hammer_paise);
-    const fn = BigInt(r.fisherman_net_paise);
-    dbMap.set(r.lot_code.toUpperCase(), {
-      hammerPaise: h,
-      fishermanNetPaise: fn,
-      commissionPaise: h - fn,
-    });
-  }
-
-  const diffs: Array<{
-    lotCode: string;
-    matched: boolean;
-    paperHammerPaise: string;
-    systemHammerPaise: string;
-    hammerDeltaPaise: string;
-    paperFishermanNetPaise: string;
-    systemFishermanNetPaise: string;
-    fishermanNetDeltaPaise: string;
-    paperCommissionPaise: string;
-    systemCommissionPaise: string;
-    commissionDeltaPaise: string;
-  }> = [];
-
-  let totalDivergentRows = 0;
-
-  for (let i = 1; i < lines.length; i += 1) {
-    const cols = lines[i]!.split(',').map((c) => c.trim());
-    const lotCode = (cols[0] ?? '').toUpperCase();
-    if (!lotCode) continue;
-
-    let paperHammer = 0n;
-    let paperNet = 0n;
-    let paperComm = 0n;
-    try {
-      paperHammer = BigInt(cols[1] ?? '0');
-      paperNet = BigInt(cols[2] ?? '0');
-      paperComm = BigInt(cols[3] ?? '0');
-    } catch {
-      throw new AppError(
-        'VALIDATION_ERROR',
-        `Invalid integer paise values on CSV row ${i + 1} (${lotCode})`,
-        400
-      );
-    }
-
-    const sys = dbMap.get(lotCode) ?? {
-      hammerPaise: 0n,
-      fishermanNetPaise: 0n,
-      commissionPaise: 0n,
-    };
-
-    const hammerDelta = sys.hammerPaise - paperHammer;
-    const netDelta = sys.fishermanNetPaise - paperNet;
-    const commDelta = sys.commissionPaise - paperComm;
-    const matched = hammerDelta === 0n && netDelta === 0n && commDelta === 0n;
-    if (!matched) totalDivergentRows += 1;
-
-    diffs.push({
-      lotCode,
-      matched,
-      paperHammerPaise: paperHammer.toString(),
-      systemHammerPaise: sys.hammerPaise.toString(),
-      hammerDeltaPaise: hammerDelta.toString(),
-      paperFishermanNetPaise: paperNet.toString(),
-      systemFishermanNetPaise: sys.fishermanNetPaise.toString(),
-      fishermanNetDeltaPaise: netDelta.toString(),
-      paperCommissionPaise: paperComm.toString(),
-      systemCommissionPaise: sys.commissionPaise.toString(),
-      commissionDeltaPaise: commDelta.toString(),
-    });
-  }
-
-  return {
-    zeroPaiseDivergence: totalDivergentRows === 0,
-    totalCompared: diffs.length,
-    totalDivergentRows,
-    diffs,
-  };
-}

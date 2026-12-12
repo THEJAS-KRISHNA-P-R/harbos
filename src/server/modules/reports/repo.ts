@@ -283,6 +283,55 @@ export async function fetchPayoutReconciliationReportData(
   return res.rows;
 }
 
+export async function fetchBonusEscrowReleaseReportData(
+  db: DbPort,
+  tenantId: string,
+  fromIso?: string,
+  toIso?: string
+) {
+  const dateCond =
+    fromIso && toIso ? `AND r.created_at >= $2 AND r.created_at <= $3` : '';
+  const params = fromIso && toIso ? [tenantId, fromIso, toIso] : [tenantId];
+  const res = await db.query<{
+    release_id: string;
+    release_code: string;
+    release_label: string;
+    release_year: number;
+    release_month: number;
+    business_date: string;
+    status: string;
+    requested_by_name: string;
+    approved_by_name: string | null;
+    approved_at: string | null;
+    journal_id: string | null;
+    payout_batch_code: string | null;
+    payout_batch_status: string | null;
+    bank_utr: string | null;
+    fisherman_id: string;
+    fisherman_name: string;
+    welfare_board_no: string;
+    amount_paise: string;
+  }>(
+    `SELECT r.release_id, r.release_code, r.release_label, r.release_year, r.release_month,
+            r.business_date, r.status, r.requested_by_name, r.approved_by_name, r.approved_at,
+            r.journal_id, pb.batch_code AS payout_batch_code, pb.status AS payout_batch_status,
+            pb.bank_utr,
+            i.fisherman_id, f.full_name AS fisherman_name, f.welfare_board_no,
+            i.amount_paise::text AS amount_paise
+     FROM harbour.bonus_release_runs r
+     JOIN harbour.bonus_release_items i
+       ON i.tenant_id = r.tenant_id AND i.release_id = r.release_id
+     JOIN harbour.fishermen f
+       ON f.tenant_id = i.tenant_id AND f.fisherman_id = i.fisherman_id
+     LEFT JOIN ledger.payout_batches pb
+       ON pb.tenant_id = r.tenant_id AND pb.batch_id = r.payout_batch_id
+     WHERE r.tenant_id = $1 ${dateCond}
+     ORDER BY r.created_at DESC, i.fisherman_id ASC`,
+    params
+  );
+  return res.rows;
+}
+
 export async function fetchShadowDiffAllocationsByLot(
   db: DbPort,
   tenantId: string

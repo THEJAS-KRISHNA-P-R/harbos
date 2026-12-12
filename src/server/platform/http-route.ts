@@ -49,6 +49,7 @@ export interface RouteResult<T = unknown> {
   readonly status?: number;
   readonly body: T;
   readonly rawText?: string;
+  readonly rawBuffer?: Buffer;
   readonly headers?: Record<string, string>;
   readonly enableEtag?: boolean;
 }
@@ -170,7 +171,8 @@ function isRouteResult(val: unknown): val is RouteResult<unknown> {
     ('status' in (val as Record<string, unknown>) ||
       'headers' in (val as Record<string, unknown>) ||
       'enableEtag' in (val as Record<string, unknown>) ||
-      'rawText' in (val as Record<string, unknown>))
+      'rawText' in (val as Record<string, unknown>) ||
+      'rawBuffer' in (val as Record<string, unknown>))
   );
 }
 
@@ -248,11 +250,42 @@ export function mountDeclarativeRoutes(
                   401
                 );
               }
+              if (
+                userStatus.sessionsRevokedAtMs !== null &&
+                (claims.iatMs ?? 0) <= userStatus.sessionsRevokedAtMs
+              ) {
+                throw new AppError(
+                  'SESSION_REVOKED',
+                  'Session has been revoked by an administrator. Please sign in again.',
+                  401
+                );
+              }
               if (userStatus.tenantId === claims.tenantId) {
                 claims = {
                   ...claims,
                   role: userStatus.role,
                 };
+              }
+              if (
+                decl.method !== 'GET' &&
+                userStatus.tenantStatus !== 'ACTIVE' &&
+                decl.path !== '/api/v1/auth/logout' &&
+                !(
+                  claims.role === 'SUPER_ADMIN' &&
+                  (decl.path.startsWith('/api/v1/tenants') ||
+                    decl.path.startsWith('/api/v1/saas/') ||
+                    decl.path.startsWith('/api/v1/admin/'))
+                )
+              ) {
+                throw new AppError(
+                  userStatus.tenantStatus === 'OFFBOARDED'
+                    ? 'TENANT_OFFBOARDED'
+                    : 'TENANT_SUSPENDED',
+                  userStatus.tenantStatus === 'OFFBOARDED'
+                    ? 'This harbour tenant has been offboarded and is locked in read-only archive mode.'
+                    : 'This harbour tenant is currently suspended in read-only mode. Contact platform operations to reactivate.',
+                  403
+                );
               }
             }
 
@@ -382,6 +415,10 @@ export function mountDeclarativeRoutes(
                 res.status(304).end();
                 return;
               }
+            }
+            if (Buffer.isBuffer(rawResult.rawBuffer)) {
+              res.status(rawResult.status ?? 200).send(rawResult.rawBuffer);
+              return;
             }
             if (typeof rawResult.rawText === 'string') {
               res.status(rawResult.status ?? 200).send(rawResult.rawText);

@@ -1,15 +1,20 @@
 import { route } from '@server/platform/http-route.ts';
 import {
+  NotificationTemplateIdParamsSchema,
   OutboxEventParamsSchema,
   OutboxQuerySchema,
   ProcessOutboxBodySchema,
+  UpsertNotificationTemplateBodySchema,
 } from './schemas.ts';
 import {
   countTenantOutboxStatuses,
+  deleteNotificationTemplate,
   getOutboxDeadLetterTotal,
+  listNotificationTemplates,
   listTenantOutboxEvents,
   processTenantOutboxNow,
   requeueTenantOutboxEvent,
+  upsertNotificationTemplate,
 } from './service.ts';
 
 export const notificationsRoutes = [
@@ -59,5 +64,39 @@ export const notificationsRoutes = [
         ctx.auth!.tenantId,
         ctx.body.batchLimit
       ),
+  }),
+
+  route({
+    method: 'GET',
+    path: '/api/v1/notifications/templates',
+    roles: ['HARBOUR_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'],
+    summary: 'List registered DLT SMS and WhatsApp templates for the harbour',
+    tags: ['notifications'],
+    handler: async (ctx) =>
+      listNotificationTemplates(ctx.db, ctx.auth!.tenantId),
+  }),
+
+  route({
+    method: 'PUT',
+    path: '/api/v1/notifications/templates',
+    roles: ['SUPER_ADMIN', 'HARBOUR_ADMIN'],
+    summary: 'Create or update a DLT notification template (EN or ML Unicode)',
+    tags: ['notifications'],
+    body: UpsertNotificationTemplateBodySchema,
+    audit: 'NOTIFICATION_TEMPLATE_UPSERTED',
+    handler: async (ctx) =>
+      upsertNotificationTemplate(ctx.db, ctx.auth!, ctx.body),
+  }),
+
+  route({
+    method: 'DELETE',
+    path: '/api/v1/notifications/templates/:templateId',
+    roles: ['SUPER_ADMIN', 'HARBOUR_ADMIN'],
+    summary: 'Delete a DLT notification template from the harbour registry',
+    tags: ['notifications'],
+    params: NotificationTemplateIdParamsSchema,
+    audit: 'NOTIFICATION_TEMPLATE_DELETED',
+    handler: async (ctx) =>
+      deleteNotificationTemplate(ctx.db, ctx.auth!, ctx.params.templateId),
   }),
 ];

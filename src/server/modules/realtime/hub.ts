@@ -210,3 +210,16 @@ export function getRealtimeHubStats(): { tenants: number; subscribers: number } 
   }
   return { tenants: tenantSubscribers.size, subscribers };
 }
+
+export function getRealtimeTenantClientCounts(): ReadonlyArray<{
+  tenantId: string;
+  count: number;
+}> {
+  const counts: Array<{ tenantId: string; count: number }> = [];
+  for (const [tenantId, set] of tenantSubscribers.entries()) {
+    if (set.size > 0) {
+      counts.push({ tenantId, count: set.size });
+    }
+  }
+  return counts;
+}

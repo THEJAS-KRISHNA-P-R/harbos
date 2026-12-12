@@ -2,14 +2,18 @@ import { route } from '@server/platform/http-route.ts';
 import { invalidateLedgerAuditSqlLruCache } from '@server/modules/ledger/index.ts';
 import { publishHarbourRealtimeEvent } from '@server/modules/realtime/index.ts';
 import {
+  ApproveBonusReleaseBodySchema,
+  BonusReleaseParamsSchema,
   BuyerReceiptBodySchema,
   BuyerReceiptParamsSchema,
   CreatePayoutBatchBodySchema,
   CreateTripSettlementBodySchema,
   PayoutFileQuerySchema,
+  ProposeBonusReleaseBodySchema,
   ReconcileBatchBodySchema,
   ReconcileBatchItemsBodySchema,
   ReconcileBatchParamsSchema,
+  UpdateBonusScheduleBodySchema,
   UpiTopupWebhookBodySchema,
 } from './schemas.ts';
 import {
@@ -33,6 +37,12 @@ import {
   listTripSettlements,
   recordTripSettlement,
 } from './upi-topup.ts';
+import {
+  approveAndPayBonusEscrowRelease,
+  listBonusEscrowReleases,
+  proposeBonusEscrowRelease,
+  updateBonusReleaseSchedule,
+} from './bonus-release.ts';
 
 export const payoutsRoutes = [
   route({
@@ -395,6 +405,91 @@ export const payoutsRoutes = [
         status: 201,
         body: saved,
       };
+    },
+  }),
+
+  route({
+    method: 'GET',
+    path: '/api/v1/bonus-escrow-releases',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary: 'List Fisher Bonus Escrow balances, configurable annual schedule, and historical/pending release runs',
+    tags: ['payouts'],
+    useReadReplica: true,
+    handler: async (ctx) =>
+      listBonusEscrowReleases(ctx.db, ctx.auth!.tenantId),
+  }),
+
+  route({
+    method: 'PATCH',
+    path: '/api/v1/bonus-escrow-releases/schedule',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary: 'Configure annual Fisher Bonus Escrow release month (1..12) for the tenant harbour',
+    tags: ['payouts'],
+    body: UpdateBonusScheduleBodySchema,
+    audit: 'BONUS_RELEASE_SCHEDULE_UPDATED',
+    handler: async (ctx) =>
+      updateBonusReleaseSchedule(ctx.db, {
+        tenantId: ctx.auth!.tenantId,
+        actorUserId: ctx.auth!.sub,
+        actorRole: ctx.auth!.role,
+        releaseMonth: ctx.body.releaseMonth,
+      }),
+  }),
+
+  route({
+    method: 'POST',
+    path: '/api/v1/bonus-escrow-releases',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary: 'Propose a Fisher Bonus Escrow release run (Key 1 of two-person approval) computed from escrow ledger balances',
+    tags: ['payouts'],
+    body: ProposeBonusReleaseBodySchema,
+    audit: 'BONUS_ESCROW_RELEASE_PROPOSED',
+    handler: async (ctx) => {
+      const result = await proposeBonusEscrowRelease(ctx.db, {
+        tenantId: ctx.auth!.tenantId,
+        actorUserId: ctx.auth!.sub,
+        actorRole: ctx.auth!.role,
+        actorFullName: ctx.auth!.fullName,
+        releaseLabel: ctx.body?.releaseLabel,
+        releaseYear: ctx.body?.releaseYear,
+        releaseMonth: ctx.body?.releaseMonth,
+      });
+      return {
+        status: 201,
+        body: result,
+      };
+    },
+  }),
+
+  route({
+    method: 'POST',
+    path: '/api/v1/bonus-escrow-releases/:releaseId/approve',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary: 'Approve Fisher Bonus Escrow release (Key 2 distinct operator), post balanced journals, and create verified payout batch',
+    tags: ['payouts'],
+    params: BonusReleaseParamsSchema,
+    body: ApproveBonusReleaseBodySchema,
+    audit: 'BONUS_ESCROW_RELEASE_APPROVED',
+    handler: async (ctx) => {
+      const tenantId = ctx.auth!.tenantId;
+      const result = await approveAndPayBonusEscrowRelease(ctx.db, {
+        tenantId,
+        actorUserId: ctx.auth!.sub,
+        actorRole: ctx.auth!.role,
+        actorFullName: ctx.auth!.fullName,
+        releaseId: ctx.params.releaseId,
+        approvalNote: ctx.body?.approvalNote,
+      });
+      invalidateLedgerAuditSqlLruCache(tenantId);
+      publishHarbourRealtimeEvent({
+        db: ctx.rawDb,
+        tenantId,
+        type: 'PAYOUT_BATCH_CREATED',
+        targetId: result.payoutBatchId,
+        actorName: ctx.auth!.fullName,
+        summary: `Fisher Bonus Escrow release ${result.releaseCode} approved & payout batch ${result.payoutBatchCode} generated`,
+      });
+      return result;
     },
   }),
 ];

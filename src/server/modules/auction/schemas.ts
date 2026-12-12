@@ -60,6 +60,7 @@ export const AllocateSaleBodySchema = z
     ]),
     fencingToken: z.number().int().nonnegative(),
     governmentPermissionRef: z.string().optional(),
+    overrideReason: z.string().trim().min(5).max(400).optional(),
     idempotencyKey: z.string().optional(),
   })
   .refine(

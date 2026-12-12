@@ -11,6 +11,8 @@ export interface Msg91AdapterOptions {
   authKey?: string;
   senderId?: string;
   otpTemplateId?: string;
+  lotSoldTemplateId?: string;
+  payoutReadyTemplateId?: string;
   baseUrl?: string;
   timeoutMs?: number;
 }
@@ -19,40 +21,86 @@ export class Msg91SmsAdapter implements SmsPort {
   private readonly authKey: string;
   private readonly senderId: string;
   private readonly otpTemplateId: string;
+  private readonly lotSoldTemplateId: string;
+  private readonly payoutReadyTemplateId: string;
   private readonly baseUrl: string;
   private readonly timeoutMs: number;
 
   constructor(options?: Msg91AdapterOptions) {
     this.authKey = (options?.authKey ?? config.MSG91_AUTH_KEY).trim();
     this.senderId = (options?.senderId ?? config.MSG91_SENDER_ID).trim() || 'HRBROS';
-    this.otpTemplateId =
-      (options?.otpTemplateId ?? config.MSG91_OTP_TEMPLATE_ID).trim() ||
-      'DLT-TPL-HARBOUROS-01';
+    this.otpTemplateId = (options?.otpTemplateId ?? config.MSG91_OTP_TEMPLATE_ID).trim();
+    this.lotSoldTemplateId = (
+      options?.lotSoldTemplateId ?? config.MSG91_LOT_SOLD_TEMPLATE_ID
+    ).trim();
+    this.payoutReadyTemplateId = (
+      options?.payoutReadyTemplateId ?? config.MSG91_PAYOUT_READY_TEMPLATE_ID
+    ).trim();
     this.baseUrl = (options?.baseUrl ?? config.MSG91_BASE_URL)
       .trim()
       .replace(/\/+$/, '');
     this.timeoutMs = options?.timeoutMs ?? 5_000;
   }
 
+  private resolveFlowTemplateId(input: SmsDispatchInput): string {
+    if (input.dltTemplateId && input.dltTemplateId.trim()) {
+      return input.dltTemplateId.trim();
+    }
+    if (input.templateCode === 'LOT_SOLD' && this.lotSoldTemplateId) {
+      return this.lotSoldTemplateId;
+    }
+    if (input.templateCode === 'PAYOUT_READY' && this.payoutReadyTemplateId) {
+      return this.payoutReadyTemplateId;
+    }
+    // Never fall back to otpTemplateId for unknown or unregistered codes.
+    throw new Error(
+      `UNKNOWN_TEMPLATE_CODE: No DLT Flow template ID configured for template_code=${input.templateCode}`
+    );
+  }
+
   public async sendSms(input: SmsDispatchInput): Promise<SmsDispatchResult> {
     const cleanPhone = input.phoneE164.replace(/^\+/, '').replace(/\s+/g, '');
-    const endpoint = `${this.baseUrl}/api/v5/flow/`;
+    const sender = (input.senderId ?? this.senderId).trim() || 'HRBROS';
+    const isUnicode = Boolean(input.isUnicode || input.locale === 'ml');
 
-    const bodyPayload = {
-      template_id: this.otpTemplateId,
-      sender: this.senderId,
-      short_url: '0',
-      recipients: [
-        {
-          mobiles: cleanPhone,
-          ...input.variables,
-          message: input.messageText,
-          locale: input.locale,
-          templateCode: input.templateCode,
-          eventId: input.eventId,
-        },
-      ],
-    };
+    let endpoint: string;
+    let bodyPayload: Record<string, unknown>;
+
+    if (input.templateCode === 'OTP_LOGIN') {
+      const otpTemplateId = (input.dltTemplateId ?? this.otpTemplateId).trim();
+      if (!otpTemplateId) {
+        throw new Error(
+          'UNKNOWN_TEMPLATE_CODE: MSG91 OTP template ID is not configured for OTP_LOGIN'
+        );
+      }
+      endpoint = `${this.baseUrl}/api/v5/otp`;
+      bodyPayload = {
+        template_id: otpTemplateId,
+        mobile: cleanPhone,
+        otp: input.variables.VAR1 ?? input.variables.otp ?? '',
+        sender,
+        ...(isUnicode ? { unicode: 1 } : {}),
+      };
+    } else {
+      const flowTemplateId = this.resolveFlowTemplateId(input);
+      endpoint = `${this.baseUrl}/api/v5/flow/`;
+      bodyPayload = {
+        template_id: flowTemplateId,
+        sender,
+        short_url: '0',
+        unicode: isUnicode ? '1' : '0',
+        recipients: [
+          {
+            mobiles: cleanPhone,
+            ...input.variables,
+            message: input.messageText,
+            locale: input.locale,
+            templateCode: input.templateCode,
+            eventId: input.eventId,
+          },
+        ],
+      };
+    }
 
     const res = await fetch(endpoint, {
       method: 'POST',
@@ -97,7 +145,9 @@ export class ConsoleSmsAdapter implements SmsPort {
     logger.info('Console SMS dispatched', {
       eventId: input.eventId,
       templateCode: input.templateCode,
+      dltTemplateId: input.dltTemplateId ?? null,
       locale: input.locale,
+      isUnicode: Boolean(input.isUnicode || input.locale === 'ml'),
       phoneMasked: `${input.phoneE164.slice(0, 5)}****${input.phoneE164.slice(-2)}`,
       providerMessageId,
     });

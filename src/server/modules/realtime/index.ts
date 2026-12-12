@@ -3,6 +3,7 @@ export {
   ensurePgRealtimeBridge,
   formatSseFrame,
   getRealtimeHubStats,
+  getRealtimeTenantClientCounts,
   publishDurableHarbourRealtimeEvent,
   publishHarbourRealtimeEvent,
   replayTenantRealtimeEventsSince,

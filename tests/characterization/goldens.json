@@ -7268,5 +7268,2273 @@
     "keyTypes": {
       "error": "object"
     }
+  },
+  "GET /api/v1/bonus-escrow-releases :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/bonus-escrow-releases :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/bonus-escrow-releases :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/bonus-escrow-releases :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/bonus-escrow-releases :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/bonus-escrow-releases :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/bonus-escrow-releases :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/bonus-escrow-releases :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/bonus-escrow-releases :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/bonus-escrow-releases/schedule :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/bonus-escrow-releases/schedule :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/bonus-escrow-releases/schedule :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/bonus-escrow-releases/schedule :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/bonus-escrow-releases/schedule :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/bonus-escrow-releases/schedule :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/bonus-escrow-releases/schedule :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/bonus-escrow-releases/schedule :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/bonus-escrow-releases/schedule :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases/{releaseId}/approve :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases/{releaseId}/approve :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases/{releaseId}/approve :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases/{releaseId}/approve :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases/{releaseId}/approve :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases/{releaseId}/approve :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases/{releaseId}/approve :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases/{releaseId}/approve :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/bonus-escrow-releases/{releaseId}/approve :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/admin/users :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/admin/users :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/admin/users :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/admin/users :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/admin/users :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/admin/users :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/admin/users :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/admin/users :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/admin/users :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/admin/users/{userId} :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/admin/users/{userId} :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/admin/users/{userId} :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/admin/users/{userId} :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/admin/users/{userId} :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/admin/users/{userId} :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/admin/users/{userId} :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/admin/users/{userId} :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PATCH /api/v1/admin/users/{userId} :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/status :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/status :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/status :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/status :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/status :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/status :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/status :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/status :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/status :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/revoke-sessions :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/revoke-sessions :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/revoke-sessions :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/revoke-sessions :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/revoke-sessions :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/revoke-sessions :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/revoke-sessions :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/revoke-sessions :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/revoke-sessions :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/clear-otp-lockout :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/clear-otp-lockout :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/clear-otp-lockout :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/clear-otp-lockout :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/clear-otp-lockout :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/clear-otp-lockout :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/clear-otp-lockout :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/clear-otp-lockout :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/clear-otp-lockout :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/supervisor-pin :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/supervisor-pin :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/supervisor-pin :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/supervisor-pin :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/supervisor-pin :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/supervisor-pin :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/supervisor-pin :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/supervisor-pin :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/admin/users/{userId}/supervisor-pin :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/suspend :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/suspend :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/suspend :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/suspend :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/suspend :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/suspend :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/suspend :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/suspend :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/suspend :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/reactivate :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/reactivate :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/reactivate :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/reactivate :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/reactivate :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/reactivate :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/reactivate :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/reactivate :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/reactivate :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/offboard :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/offboard :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/offboard :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/offboard :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/offboard :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/offboard :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/offboard :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/offboard :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/tenants/{tenantId}/offboard :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants/{tenantId}/export :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants/{tenantId}/export :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants/{tenantId}/export :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants/{tenantId}/export :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants/{tenantId}/export :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants/{tenantId}/export :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants/{tenantId}/export :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants/{tenantId}/export :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/tenants/{tenantId}/export :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/notifications/templates :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/notifications/templates :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/notifications/templates :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/notifications/templates :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/notifications/templates :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/notifications/templates :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/notifications/templates :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/notifications/templates :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/notifications/templates :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/notifications/templates :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/notifications/templates :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/notifications/templates :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/notifications/templates :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/notifications/templates :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/notifications/templates :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/notifications/templates :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/notifications/templates :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/notifications/templates :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "DELETE /api/v1/notifications/templates/{templateId} :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "DELETE /api/v1/notifications/templates/{templateId} :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "DELETE /api/v1/notifications/templates/{templateId} :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "DELETE /api/v1/notifications/templates/{templateId} :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "DELETE /api/v1/notifications/templates/{templateId} :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "DELETE /api/v1/notifications/templates/{templateId} :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "DELETE /api/v1/notifications/templates/{templateId} :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "DELETE /api/v1/notifications/templates/{templateId} :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "DELETE /api/v1/notifications/templates/{templateId} :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/gst-documents/from-allocation/{allocationId} :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/gst-documents/from-allocation/{allocationId} :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/gst-documents/from-allocation/{allocationId} :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/gst-documents/from-allocation/{allocationId} :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/gst-documents/from-allocation/{allocationId} :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/gst-documents/from-allocation/{allocationId} :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/gst-documents/from-allocation/{allocationId} :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/gst-documents/from-allocation/{allocationId} :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/gst-documents/from-allocation/{allocationId} :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/gstr1 :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/gstr1 :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/gstr1 :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/gstr1 :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/gstr1 :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/gstr1 :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/gstr1 :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/gstr1 :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/gstr1 :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/{documentId}/pdf :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/{documentId}/pdf :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/{documentId}/pdf :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/{documentId}/pdf :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/{documentId}/pdf :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/{documentId}/pdf :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/{documentId}/pdf :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/{documentId}/pdf :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/gst-documents/{documentId}/pdf :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/subscriptions :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/subscriptions :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/subscriptions :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/subscriptions :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/subscriptions :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/subscriptions :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/subscriptions :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/subscriptions :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/subscriptions :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/saas/subscriptions/{tenantId} :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/saas/subscriptions/{tenantId} :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/saas/subscriptions/{tenantId} :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/saas/subscriptions/{tenantId} :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/saas/subscriptions/{tenantId} :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/saas/subscriptions/{tenantId} :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/saas/subscriptions/{tenantId} :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/saas/subscriptions/{tenantId} :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "PUT /api/v1/saas/subscriptions/{tenantId} :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/invoices :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/invoices :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/invoices :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/invoices :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/invoices :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/invoices :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/invoices :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/invoices :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "GET /api/v1/saas/invoices :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/generate :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/generate :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/generate :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/generate :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/generate :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/generate :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/generate :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/generate :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/generate :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/{saasInvoiceId}/mark-paid :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/{saasInvoiceId}/mark-paid :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/{saasInvoiceId}/mark-paid :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/{saasInvoiceId}/mark-paid :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/{saasInvoiceId}/mark-paid :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/{saasInvoiceId}/mark-paid :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/{saasInvoiceId}/mark-paid :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/{saasInvoiceId}/mark-paid :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/invoices/{saasInvoiceId}/mark-paid :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/billing/evaluate-grace :: UNAUTH": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/billing/evaluate-grace :: WEIGHING_OPERATOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/billing/evaluate-grace :: LICENSED_AUCTIONEER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/billing/evaluate-grace :: WHOLESALE_BUYER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/billing/evaluate-grace :: FISHERMAN_BOAT_OWNER": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/billing/evaluate-grace :: AUTHORIZED_INSPECTOR": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/billing/evaluate-grace :: HARBOUR_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/billing/evaluate-grace :: ACCOUNTANT": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
+  },
+  "POST /api/v1/saas/billing/evaluate-grace :: SUPER_ADMIN": {
+    "status": 401,
+    "topKeys": [
+      "error"
+    ],
+    "keyTypes": {
+      "error": "object"
+    }
   }
 }

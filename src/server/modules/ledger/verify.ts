@@ -1,4 +1,5 @@
 import type { DbPort } from '@server/ports/db.ts';
+import { recordLedgerVerifyOutcome } from '@server/platform/observability.ts';
 import {
   GENESIS_PREV_HASH,
   computeLedgerEntryHash,
@@ -49,6 +50,7 @@ export async function verifyTenantLedgerChain(
         totalEntriesCount = check.priorCount;
         resumedFromAnchorSeq = anchor.last_entry_seq;
       } else {
+        recordLedgerVerifyOutcome(tenantId, false);
         return {
           verified: false,
           entryCount: check.priorCount,
@@ -70,6 +72,7 @@ export async function verifyTenantLedgerChain(
     for (const row of page) {
       totalEntriesCount += 1;
       if (row.prev_row_hash !== expectedPrev) {
+        recordLedgerVerifyOutcome(tenantId, false);
         return {
           verified: false,
           entryCount: totalEntriesCount,
@@ -92,6 +95,7 @@ export async function verifyTenantLedgerChain(
       });
 
       if (recomputed !== row.row_hash) {
+        recordLedgerVerifyOutcome(tenantId, false);
         return {
           verified: false,
           entryCount: totalEntriesCount,
@@ -112,6 +116,7 @@ export async function verifyTenantLedgerChain(
     }
   }
 
+  recordLedgerVerifyOutcome(tenantId, true);
   return {
     verified: true,
     entryCount: totalEntriesCount,

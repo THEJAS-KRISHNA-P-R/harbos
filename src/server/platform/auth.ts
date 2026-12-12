@@ -34,6 +34,7 @@ export interface AuthSessionClaims {
   readonly fullName: string;
   readonly phoneE164: string;
   readonly entityRefId?: string | null;
+  readonly iatMs?: number | undefined;
 }
 
 const JWT_ISSUER = 'harbouros';
@@ -52,6 +53,8 @@ export interface CachedUserStatus {
   isActive: boolean;
   role: Role;
   tenantId: string;
+  sessionsRevokedAtMs: number | null;
+  tenantStatus: 'ACTIVE' | 'SUSPENDED' | 'OFFBOARDED';
   expiresAtMs: number;
 }
 
@@ -66,6 +69,15 @@ export function clearAuthUserCache(userId?: string): void {
     }
   } else {
     authUserCache.clear();
+  }
+}
+
+export function clearAuthTenantCache(tenantId: string): void {
+  const prefix = `${tenantId}:`;
+  for (const k of authUserCache.keys()) {
+    if (k.startsWith(prefix)) {
+      authUserCache.delete(k);
+    }
   }
 }
 
@@ -423,12 +435,14 @@ export function parseRefreshTokenCookie(req: Request): string | null {
 }
 
 export async function signAccessJwt(claims: AuthSessionClaims): Promise<string> {
+  const issuedAtMs = claims.iatMs ?? Date.now();
   return new SignJWT({
     tenantId: claims.tenantId,
     role: claims.role,
     fullName: claims.fullName,
     phoneE164: claims.phoneE164,
     entityRefId: claims.entityRefId ?? null,
+    iatMs: issuedAtMs,
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setIssuer(JWT_ISSUER)
@@ -454,6 +468,12 @@ export async function verifyAccessJwt(token: string): Promise<AuthSessionClaims>
     ) {
       throw new AppError('UNAUTHORIZED', 'Malformed JWT claims', 401);
     }
+    const iatMs =
+      typeof payload.iatMs === 'number'
+        ? payload.iatMs
+        : typeof payload.iat === 'number'
+          ? payload.iat * 1000
+          : undefined;
     return {
       sub: payload.sub,
       tenantId: payload.tenantId,
@@ -464,6 +484,7 @@ export async function verifyAccessJwt(token: string): Promise<AuthSessionClaims>
         typeof payload.phoneE164 === 'string' ? payload.phoneE164 : '',
       entityRefId:
         typeof payload.entityRefId === 'string' ? payload.entityRefId : null,
+      iatMs,
     };
   } catch {
     throw new AppError('UNAUTHORIZED', 'Invalid or expired access token', 401);
@@ -515,18 +536,23 @@ export async function resolveUserActiveStatusForAuth(
     const cached = authUserCache.get(cacheKey);
     if (cached && cached.expiresAtMs > nowMs) return cached;
   }
-
   const row = await withTenant(
     baseDb,
     tenantId,
     (tx) => fetchUserActiveStatusInTenantTx(tx, tenantId, userId),
     { readOnly: true }
   );
-
+  const parsedRevokedMs = row?.sessions_revoked_at ? Date.parse(row.sessions_revoked_at) : Number.NaN;
   const status: CachedUserStatus = row
-    ? { exists: true, isActive: Boolean(row.is_active), role: row.role, tenantId: row.tenant_id, expiresAtMs: nowMs + ttlMs }
-    : { exists: false, isActive: true, role: 'WHOLESALE_BUYER', tenantId: '', expiresAtMs: nowMs + ttlMs };
-
+    ? {
+        exists: true, isActive: Boolean(row.is_active), role: row.role, tenantId: row.tenant_id,
+        sessionsRevokedAtMs: Number.isFinite(parsedRevokedMs) ? parsedRevokedMs : null,
+        tenantStatus: row.tenant_status ?? 'ACTIVE', expiresAtMs: nowMs + ttlMs,
+      }
+    : {
+        exists: false, isActive: true, role: 'WHOLESALE_BUYER', tenantId: '',
+        sessionsRevokedAtMs: null, tenantStatus: 'ACTIVE', expiresAtMs: nowMs + ttlMs,
+      };
   if (ttlMs > 0) authUserCache.set(cacheKey, status);
   return status;
 }
@@ -538,30 +564,21 @@ export function requireAuth(allowedRoles?: ReadonlyArray<Role>) {
       if (!header || !header.startsWith('Bearer ')) {
         throw new AppError('UNAUTHORIZED', 'Missing Bearer access token', 401);
       }
-      const token = header.slice('Bearer '.length).trim();
-      let claims = await verifyAccessJwt(token);
-
+      let claims = await verifyAccessJwt(header.slice('Bearer '.length).trim());
       const baseDb = req.app?.locals?.db as DbPort | undefined;
       if (baseDb) {
         const userStatus = await resolveUserActiveStatusForAuth(baseDb, claims.tenantId, claims.sub);
         if (userStatus.exists) {
-          if (!userStatus.isActive) {
-            throw new AppError('UNAUTHORIZED', 'Operator account is deactivated', 401);
+          if (!userStatus.isActive) throw new AppError('UNAUTHORIZED', 'Operator account is deactivated', 401);
+          if (userStatus.sessionsRevokedAtMs !== null && (claims.iatMs ?? 0) <= userStatus.sessionsRevokedAtMs) {
+            throw new AppError('SESSION_REVOKED', 'Session has been revoked by an administrator. Please sign in again.', 401);
           }
-          if (userStatus.tenantId === claims.tenantId) {
-            claims = { ...claims, role: userStatus.role };
-          }
+          if (userStatus.tenantId === claims.tenantId) claims = { ...claims, role: userStatus.role };
         }
       }
-
       if (allowedRoles && !allowedRoles.includes(claims.role)) {
-        throw new AppError(
-          'FORBIDDEN',
-          `Role ${claims.role} is not permitted for this endpoint. Required: ${allowedRoles.join(', ')}`,
-          403
-        );
+        throw new AppError('FORBIDDEN', `Role ${claims.role} is not permitted for this endpoint. Required: ${allowedRoles.join(', ')}`, 403);
       }
-
       req.auth = claims;
       next();
     } catch (err) {

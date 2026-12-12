@@ -45,7 +45,7 @@ export const WORKSPACES: ReadonlyArray<WorkspaceDefinition> = [
     id: 'weighing',
     path: '/w/weighing',
     titleEn: 'Weighing & Lots',
-    titleMl: 'തൂക്കവും ലേല ചീട്ടും', // TODO-REVIEW-ML
+    titleMl: 'തൂക്കവും ലോട്ടുകളും',
     subtitleEn: 'Dockside vessel QR scan, species grading, scale capture & signed lot stickers',
     allowedRoles: ['WEIGHING_OPERATOR', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
     docksideMobile: true,
@@ -54,7 +54,7 @@ export const WORKSPACES: ReadonlyArray<WorkspaceDefinition> = [
     id: 'pit',
     path: '/w/pit',
     titleEn: 'Auction Pit Pad',
-    titleMl: 'ലേല തട്ട് ടെർമിനൽ', // TODO-REVIEW-ML
+    titleMl: 'ലേലത്തട്ട് ടെർമിനൽ',
     subtitleEn: `Live lot keypad, leader lease fencing, Dutch clock & ${ACT_16_2021_CITATIONS.HARBOUR_COMMISSION_SPLIT} checks`,
     allowedRoles: ['LICENSED_AUCTIONEER', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
     docksideMobile: true,
@@ -63,7 +63,7 @@ export const WORKSPACES: ReadonlyArray<WorkspaceDefinition> = [
     id: 'buyer',
     path: '/w/buyer',
     titleEn: 'Buyer Clearing',
-    titleMl: 'മൊത്ത വ്യാപാരി പോർട്ടൽ', // TODO-REVIEW-ML
+    titleMl: 'മൊത്തവ്യാപാരി പോർട്ടൽ',
     subtitleEn: 'Real-time credit bar, live lot watchlist, remote bidding, invoices & export dossiers',
     allowedRoles: ['WHOLESALE_BUYER', 'SUPER_ADMIN'],
     docksideMobile: false,
@@ -72,7 +72,7 @@ export const WORKSPACES: ReadonlyArray<WorkspaceDefinition> = [
     id: 'fisher',
     path: '/w/fisher',
     titleEn: 'Fisher Passbook',
-    titleMl: 'മത്സ്യത്തൊഴിലാളി പാസ്ബുക്ക്', // TODO-REVIEW-ML
+    titleMl: 'മത്സ്യത്തൊഴിലാളി പാസ്‌ബുക്ക്',
     subtitleEn: 'Transparent 5% Act split card, 40% bonus escrow balance, voice readout & statements',
     allowedRoles: ['FISHERMAN_BOAT_OWNER', 'SUPER_ADMIN'],
     docksideMobile: true,
@@ -81,7 +81,7 @@ export const WORKSPACES: ReadonlyArray<WorkspaceDefinition> = [
     id: 'inspector',
     path: '/w/inspector',
     titleEn: 'Quality (s.21)',
-    titleMl: 'ഗുണനിലവാര പരിശോധന', // TODO-REVIEW-ML
+    titleMl: 'ഗുണനിലവാര പരിശോധന (വകുപ്പ് 21)',
     subtitleEn: 'Organoleptic grading, core temperature check, unfit lot block & advisory AI assist',
     allowedRoles: ['AUTHORIZED_INSPECTOR', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
     docksideMobile: true,
@@ -90,7 +90,7 @@ export const WORKSPACES: ReadonlyArray<WorkspaceDefinition> = [
     id: 'harbour',
     path: '/w/harbour',
     titleEn: 'Harbour & Ledger',
-    titleMl: 'ഹാർബർ അഡ്മിൻ & അക്കൗണ്ടിംഗ്', // TODO-REVIEW-ML
+    titleMl: 'ഹാർബർ അഡ്മിൻ & അക്കൗണ്ടിംഗ്',
     subtitleEn: 'Today board, s.19 floor prices, licences, payout batches, UTR reconcile, dual-key reversals & s.22 returns',
     allowedRoles: ['HARBOUR_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'],
     docksideMobile: false,
@@ -99,7 +99,7 @@ export const WORKSPACES: ReadonlyArray<WorkspaceDefinition> = [
     id: 'platform',
     path: '/w/platform',
     titleEn: 'Platform Admin',
-    titleMl: 'പ്ലാറ്റ്ഫോം നിയന്ത്രണം', // TODO-REVIEW-ML
+    titleMl: 'പ്ലാറ്റ്ഫോം നിയന്ത്രണം',
     subtitleEn: 'Tenant provisioning, policy legal sign-offs, SHA-256 ledger verifier, SDK keys & system health',
     allowedRoles: ['SUPER_ADMIN'],
     docksideMobile: false,
@@ -399,6 +399,26 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
     pattern: '/api/v1/ledger/verify',
     roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
   },
+  {
+    method: 'GET',
+    pattern: '/api/v1/bonus-escrow-releases',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'PATCH',
+    pattern: '/api/v1/bonus-escrow-releases/schedule',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/bonus-escrow-releases',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/bonus-escrow-releases/:releaseId/approve',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
 
   // Tenancy & Policies
   {
@@ -528,5 +548,133 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
     method: 'GET',
     pattern: '/api/v1/governance/audit-archive',
     roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+
+  // Phase 4: Operator & Tenant Lifecycle Management
+  {
+    method: 'GET',
+    pattern: '/api/v1/admin/users',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'PATCH',
+    pattern: '/api/v1/admin/users/:userId',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/admin/users/:userId/status',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/admin/users/:userId/revoke-sessions',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/admin/users/:userId/clear-otp-lockout',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/admin/users/:userId/supervisor-pin',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'GET',
+    pattern: '/api/v1/tenants',
+    roles: ['SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/tenants/:tenantId/suspend',
+    roles: ['SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/tenants/:tenantId/reactivate',
+    roles: ['SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/tenants/:tenantId/offboard',
+    roles: ['SUPER_ADMIN'],
+  },
+  {
+    method: 'GET',
+    pattern: '/api/v1/tenants/:tenantId/export',
+    roles: ['SUPER_ADMIN'],
+  },
+
+  // Phase 4: Notification DLT Template Registry
+  {
+    method: 'GET',
+    pattern: '/api/v1/notifications/templates',
+    roles: ['HARBOUR_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'PUT',
+    pattern: '/api/v1/notifications/templates',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'DELETE',
+    pattern: '/api/v1/notifications/templates/:templateId',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+
+  // Phase 4: GST Documents (Tax Invoices, Bills of Supply, PDF & GSTR-1)
+  {
+    method: 'GET',
+    pattern: '/api/v1/gst-documents',
+    roles: ['WHOLESALE_BUYER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/gst-documents/from-allocation/:allocationId',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'GET',
+    pattern: '/api/v1/gst-documents/gstr1',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'GET',
+    pattern: '/api/v1/gst-documents/:documentId/pdf',
+    roles: ['WHOLESALE_BUYER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+
+  // Phase 4: Mode A SaaS Billing & Grace Period Governance
+  {
+    method: 'GET',
+    pattern: '/api/v1/saas/subscriptions',
+    roles: ['HARBOUR_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'PUT',
+    pattern: '/api/v1/saas/subscriptions/:tenantId',
+    roles: ['SUPER_ADMIN'],
+  },
+  {
+    method: 'GET',
+    pattern: '/api/v1/saas/invoices',
+    roles: ['HARBOUR_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/saas/invoices/generate',
+    roles: ['SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/saas/invoices/:saasInvoiceId/mark-paid',
+    roles: ['SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/saas/billing/evaluate-grace',
+    roles: ['SUPER_ADMIN'],
   },
 ];

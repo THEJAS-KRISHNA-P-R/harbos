@@ -1,0 +1,83 @@
+# HarbourOS — Example Prometheus Alert Rules
+# Scrape target: GET /api/v1/metrics with `Accept: text/plain` (authenticated service account / HARBOUR_ADMIN or SUPER_ADMIN Bearer token).
+# Mount into Prometheus (`rule_files: ["prometheus-alerts.yaml"]`) or convert to a Kubernetes PrometheusRule CR.
+
+groups:
+  - name: harbouros.statutory_integrity
+    interval: 30s
+    rules:
+      - alert: HarbourOSLedgerVerifyFailed
+        expr: harbouros_ledger_verify_ok == 0
+        for: 0m
+        labels:
+          severity: critical
+          service: harbouros-api
+          statute: kerala-act-16-2021
+        annotations:
+          summary: "CRITICAL: SHA-256 ledger hash-chain verification failed"
+          description: "harbouros_ledger_verify_ok reported 0 ({{ $value }}). Halt payout file releases immediately and run `npx tsx scripts/verify-ledger.ts` per docs/RUNBOOK.md."
+
+  - name: harbouros.notifications_outbox
+    interval: 30s
+    rules:
+      - alert: HarbourOSOutboxPendingAgeHigh
+        expr: harbouros_outbox_pending_max_age_seconds > 120
+        for: 5m
+        labels:
+          severity: warning
+          service: harbouros-worker
+        annotations:
+          summary: "Outbox SMS/WhatsApp dispatch lag exceeds 120s"
+          description: "Oldest PENDING/RETRY_SCHEDULED outbox event age is {{ $value | printf \"%.0f\" }}s. Check harbouros-worker health and MSG91/Meta WhatsApp upstream latency."
+
+      - alert: HarbourOSOutboxDeadLetterDetected
+        expr: harbouros_outbox_dead_letter_count > 0 or increase(harbouros_outbox_dead_letter_total[15m]) > 0
+        for: 1m
+        labels:
+          severity: warning
+          service: harbouros-worker
+        annotations:
+          summary: "Outbox events moved to DEAD_LETTER"
+          description: "{{ $value }} notification events are in DEAD_LETTER. Inspect DLT template mappings (`notification_templates`) and requeue failed events from Harbour Admin."
+
+  - name: harbouros.api_and_realtime
+    interval: 30s
+    rules:
+      - alert: HarbourOSHttp5xxRateHigh
+        expr: |
+          (
+            rate(harbouros_http_5xx_total[5m])
+            /
+            clamp_min(rate(harbouros_http_requests_total[5m]), 0.001)
+          ) > 0.01
+          and increase(harbouros_http_5xx_total[5m]) >= 3
+        for: 2m
+        labels:
+          severity: critical
+          service: harbouros-api
+        annotations:
+          summary: "HarbourOS API 5xx error rate exceeds 1%"
+          description: "5xx ratio is {{ $value | humanizePercentage }} over the last 5m. Inspect Cloud Run logs and Sentry error reports."
+
+      - alert: HarbourOSSseClientsSurge
+        expr: sum by (tenant_id) (harbouros_sse_clients_connected) > 250
+        for: 5m
+        labels:
+          severity: warning
+          service: harbouros-api
+        annotations:
+          summary: "High concurrent SSE connections for tenant {{ $labels.tenant_id }}"
+          description: "Tenant {{ $labels.tenant_id }} has {{ $value }} active SSE auction streams. Verify Cloud Run max instances and timeoutSeconds=3600."
+
+  - name: harbouros.database_pool
+    interval: 30s
+    rules:
+      - alert: HarbourOSDbPoolSaturationHigh
+        expr: harbouros_db_pool_saturation_ratio > 0.85 or harbouros_db_pool_waiting_clients > 5
+        for: 3m
+        labels:
+          severity: critical
+          service: db-pg-pool
+        annotations:
+          summary: "PostgreSQL connection pool saturation exceeds 85%"
+          description: "Pool saturation ratio is {{ $value | humanizePercentage }}. Check PgBouncer transaction pool sizing and long-running transactions."

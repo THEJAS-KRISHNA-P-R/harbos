@@ -66,6 +66,8 @@ jobs:
           MSG91_SENDER_ID: HARBOS
           MSG91_AUTH_KEY: ci_mock_auth_key_1234567890
           MSG91_OTP_TEMPLATE_ID: ci_otp_template_id_1234
+          MSG91_LOT_SOLD_TEMPLATE_ID: ci_lot_sold_template_id_1234
+          MSG91_PAYOUT_READY_TEMPLATE_ID: ci_payout_ready_template_id_1234
         run: |
           export JWT_ACCESS_SECRET="$(openssl rand -hex 32)"
           export QR_HMAC_SECRET="$(openssl rand -hex 32)"

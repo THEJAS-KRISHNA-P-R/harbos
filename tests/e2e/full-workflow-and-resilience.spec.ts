@@ -406,6 +406,122 @@ test.describe('HarbourOS Full Multi-Role E2E, Print Media, Offline IndexedDB & A
 
     expect(filterFatalConsoleErrors(consoleErrors)).toHaveLength(0);
   });
+
+  test('Phase 5 Offline Resilience: go offline, reload page from IndexedDB masterdata cache, see staleness banner, and weigh a lot offline', async ({
+    page,
+    context,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 860 });
+    await page.goto('/w/weighing', { waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('weighing-net-kg-input')).toBeVisible({ timeout: 15_000 });
+
+    // Wait for service worker activation and IndexedDB masterdata snapshot write
+    await page.waitForFunction(
+      async () => {
+        if ('serviceWorker' in navigator) {
+          const reg = await navigator.serviceWorker.getRegistration();
+          if (!reg?.active) return false;
+        }
+        return await new Promise<boolean>((resolve) => {
+          const req = window.indexedDB.open('harbouros_masterdata_cache_db', 1);
+          req.onerror = () => resolve(false);
+          req.onsuccess = () => {
+            const db = req.result;
+            if (!db.objectStoreNames.contains('snapshots')) {
+              db.close();
+              resolve(false);
+              return;
+            }
+            const tx = db.transaction('snapshots', 'readonly');
+            const getReq = tx.objectStore('snapshots').get('__latest__');
+            getReq.onsuccess = () => {
+              const rec = getReq.result as { versionStamp?: string } | undefined;
+              db.close();
+              resolve(Boolean(rec && typeof rec.versionStamp === 'string'));
+            };
+            getReq.onerror = () => {
+              db.close();
+              resolve(false);
+            };
+          };
+        });
+      },
+      undefined,
+      { timeout: 15_000 }
+    );
+
+    // Reload once while online under the active Service Worker so shell & module assets populate CacheStorage
+    await page.reload({ waitUntil: 'domcontentloaded' });
+    await expect(page.getByTestId('weighing-net-kg-input')).toBeVisible({ timeout: 15_000 });
+    await page.waitForFunction(
+      async () => {
+        const shellCache = await caches.open('harbouros-shell-v2');
+        const assetCache = await caches.open('harbouros-assets-v2');
+        const [shellKeys, assetKeys] = await Promise.all([shellCache.keys(), assetCache.keys()]);
+        return shellKeys.length > 0 && assetKeys.length > 0;
+      },
+      undefined,
+      { timeout: 10_000 }
+    );
+
+    // Go completely offline and reload the page
+    await context.setOffline(true);
+    try {
+      await page.reload({ waitUntil: 'domcontentloaded' });
+
+      // App hydrates from IndexedDB masterdata snapshot and displays offline staleness banner
+      const banner = page.getByTestId('masterdata-staleness-banner');
+      await expect(banner).toBeVisible({ timeout: 15_000 });
+      await expect(banner).toHaveAttribute('data-staleness-severity', 'offline');
+      await expect(banner).toContainText(/Offline mode/i);
+      await expect(banner).toContainText(/mdv1-/);
+
+      // Weigh a lot while completely offline using cached vessels & species
+      const netInput = page.getByTestId('weighing-net-kg-input');
+      await expect(netInput).toBeVisible({ timeout: 10_000 });
+      await netInput.fill('42.5');
+      await page.locator('form button[type="submit"]').first().click();
+
+      await expect(page.getByText(/Saved offline in persistent queue/i)).toBeVisible({
+        timeout: 10_000,
+      });
+
+      // Verify the weighing command was durably persisted into IndexedDB action_queue
+      const queuedWeighCount = await page.evaluate(async () => {
+        const db = await new Promise<IDBDatabase>((resolve, reject) => {
+          const req = window.indexedDB.open('harbouros_offline_db', 1);
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+        const tx = db.transaction('action_queue', 'readonly');
+        const rows = await new Promise<Array<{ id: string; type?: string; payload?: { netGrams?: string } }>>(
+          (resolve, reject) => {
+            const req = tx.objectStore('action_queue').getAll();
+            req.onsuccess = () =>
+              resolve(req.result as Array<{ id: string; type?: string; payload?: { netGrams?: string } }>);
+            req.onerror = () => reject(req.error);
+          }
+        );
+        // Clean up test entry before restoring online so subsequent runs stay clean
+        const matches = rows.filter(
+          (r) => r.type === 'submit-weighing' && r.payload?.netGrams === '42500'
+        );
+        const cleanTx = db.transaction('action_queue', 'readwrite');
+        for (const m of matches) {
+          cleanTx.objectStore('action_queue').delete(m.id);
+        }
+        await new Promise<void>((resolve) => {
+          cleanTx.oncomplete = () => resolve();
+        });
+        db.close();
+        return matches.length;
+      });
+      expect(queuedWeighCount).toBeGreaterThanOrEqual(1);
+    } finally {
+      await context.setOffline(false);
+    }
+  });
 });
+
 
 

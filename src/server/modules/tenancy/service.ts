@@ -162,6 +162,13 @@ export async function provisionTenantUser(
       400
     );
   }
+  if (claims.role !== 'SUPER_ADMIN' && role === 'SUPER_ADMIN') {
+    throw new AppError(
+      'PRIVILEGE_ESCALATION_BLOCKED',
+      'Harbour administrators cannot create or assign SUPER_ADMIN accounts.',
+      403
+    );
+  }
 
   const userId = `USR-${crypto.randomUUID().slice(0, 12).toUpperCase()}`;
   const pinHash = hashSupervisorPin(pinCode);
@@ -420,10 +427,42 @@ export async function getWorkspaceBootstrap(
       ? cachedAuditAndBatches.payoutBatches
       : [];
 
+    const masterdataFingerprint = JSON.stringify({
+      tenantId,
+      role,
+      vessels: scopedVessels.map((v) => `${v.vessel_id}:${v.registration_no}:${v.qr_token}`),
+      species: collections.speciesRows.map(
+        (s) => `${s.species_id}:${s.code}:${s.floor_price_paise_per_kg}`
+      ),
+      buyers: scopedBuyers.map(
+        (b) => `${b.buyer_id}:${b.paddle_no}:${b.escrow_balance_paise}`
+      ),
+      openLots: collections.lotsRows
+        .filter((l) =>
+          [
+            'WEIGHED_PENDING_INSPECTION',
+            'OPEN_FOR_AUCTION',
+            'PARTIALLY_SOLD',
+            'WEIGHED_LOCKED',
+            'INSPECTED',
+            'IN_AUCTION',
+          ].includes(String(l.status))
+        )
+        .map((l) => `${l.lot_id}:${l.status}:${l.available_boxes}:${l.net_grams}`),
+    });
+    const masterdataVersion = `mdv1-${crypto
+      .createHash('sha256')
+      .update(masterdataFingerprint)
+      .digest('hex')
+      .slice(0, 12)}`;
+    const snapshotGeneratedAt = new Date().toISOString();
+
     return {
       cacheStatus: cachedAuditAndBatches.cacheStatus,
       body: {
         demoMode: effectiveDemoMode,
+        masterdataVersion,
+        snapshotGeneratedAt,
         tenant: collections.tenantRows[0] ?? null,
         allTenants: resolvedAllTenants,
         policies: collections.policiesRows,

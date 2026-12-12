@@ -67,7 +67,11 @@ import { DailyBriefingModal } from './DailyBriefingModal.tsx';
 import { HarbourClearingCharts } from './HarbourClearingCharts.tsx';
 import { EngineeringShowcaseModal } from './EngineeringShowcaseModal.tsx';
 import { BeneficiaryBankAccountsPanel } from './BeneficiaryBankAccountsPanel.tsx';
+import { BonusEscrowReleasePanel } from './BonusEscrowReleasePanel.tsx';
 import { PayoutBatchLifecycleModal } from './PayoutBatchLifecycleModal.tsx';
+import { OperatorManagementPanel } from './OperatorManagementPanel.tsx';
+import { NotificationTemplatesPanel } from './NotificationTemplatesPanel.tsx';
+import { GstDocumentsPanel } from './GstDocumentsPanel.tsx';
 
 const getBatchRowId = (r: PayoutBatchRow): string => r.batch_id;
 const getReversalRowId = (r: ReversalRow): string => r.reversal_id;
@@ -1501,12 +1505,19 @@ export const HarbourWorkspace: React.FC<{
       )}
 
       {activeTab === 'masterdata' && (
-        <MasterdataCsvPanel data={data} token={token} onRefresh={onRefresh} />
+        <div className="flex flex-col gap-5">
+          <MasterdataCsvPanel data={data} token={token} onRefresh={onRefresh} />
+          <NotificationTemplatesPanel token={token} />
+        </div>
       )}
 
       {activeTab === 'accounting' && (
         <div className="flex flex-col gap-5">
             <BeneficiaryBankAccountsPanel data={data} token={token} onRefresh={onRefresh} />
+
+            <BonusEscrowReleasePanel token={token} onRefresh={onRefresh} />
+
+            <GstDocumentsPanel token={token} allocations={data.allocations} />
 
             <HarbourCollectionsCard data={data} token={token} onRefresh={onRefresh} />
 
@@ -1810,6 +1821,7 @@ export const HarbourWorkspace: React.FC<{
 
       {activeTab === 'audit' && (
         <div className="flex flex-col gap-6">
+          <OperatorManagementPanel token={token} onRefresh={onRefresh} />
           <AdminSessionHistoryCard
             token={token}
             scopeLabel={data.tenant?.name_en ?? 'Active Harbour'}
