@@ -113,7 +113,7 @@ export async function handleUpiEscrowTopupWebhook(
     payload: params.payload,
     signatureHeader: params.signatureHeader,
     timestampHeader: params.timestampHeader,
-    secret: config.QR_HMAC_SECRET,
+    secret: config.PAYMENTS_WEBHOOK_SECRET,
   });
   if (!verification.valid) {
     throw new AppError('WEBHOOK_SIGNATURE_INVALID', verification.reason, 401);

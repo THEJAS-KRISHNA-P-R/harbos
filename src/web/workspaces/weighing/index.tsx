@@ -95,9 +95,10 @@ export const WeighingWorkspace: React.FC<{
   const [totalBoxes, setTotalBoxes] = useState('6');
   const [netKgInput, setNetKgInput] = useState('150');
   const [coreTempC, setCoreTempC] = useState('1.8');
-  const [supervisorPin, setSupervisorPin] = useState('1234');
+  const canSimulateOffline = !import.meta.env.PROD && Boolean(data.demoMode);
+  const [supervisorPin, setSupervisorPin] = useState(canSimulateOffline ? '1234' : '');
   const [simulateOffline, setSimulateOffline] = useState(false);
-  const isOfflineMode = !browserOnline || simulateOffline;
+  const isOfflineMode = !browserOnline || (canSimulateOffline && simulateOffline);
   const [offlineQueue, setOfflineQueue] = useState<QueuedLotCommand[]>([]);
   const effectiveQueuedCount = onQueueWeighingAction
     ? (queuedWeighingCount ?? 0)
@@ -529,7 +530,9 @@ export const WeighingWorkspace: React.FC<{
           <ConnectivityBadge
             online={!isOfflineMode}
             queuedCount={effectiveQueuedCount}
-            onToggleSimulateOffline={() => setSimulateOffline((prev) => !prev)}
+            onToggleSimulateOffline={
+              canSimulateOffline ? () => setSimulateOffline((prev) => !prev) : undefined
+            }
           />
           {effectiveQueuedCount > 0 && browserOnline && (
             <Button
@@ -762,7 +765,8 @@ export const WeighingWorkspace: React.FC<{
               <div className="flex items-center gap-2.5 text-[var(--warning)]">
                 <ShieldAlert className="w-5 h-5 shrink-0" />
                 <span className="text-sm font-semibold">
-                  Manual weight override requires Supervisor PIN (recorded in audit log). Demo PIN: 1234
+                  Manual weight override requires Supervisor PIN (recorded in audit log).
+                  {canSimulateOffline ? ' Demo PIN: 1234' : ''}
                 </span>
               </div>
               <Input
@@ -990,7 +994,7 @@ export const WeighingWorkspace: React.FC<{
               slipType="LOT_TAG"
               printFormat={printFormat}
               isReprint={isReprint}
-              harbourName={data.tenant?.name_en ?? 'Munambam Harbour (HMS)'}
+              harbourName={data.tenant?.name_en ?? 'Harbour Operations'}
               referenceNo={stickerModalLot.lotCode}
               timestampIso={stickerModalLot.createdAt}
               items={[

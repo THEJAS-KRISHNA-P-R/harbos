@@ -110,6 +110,7 @@ export interface RoutePolicy {
   method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
   pattern: string;
   roles: ReadonlyArray<Role> | 'PUBLIC';
+  demoOnly?: boolean;
 }
 
 export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
@@ -119,7 +120,7 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
   { method: 'GET', pattern: '/api/health', roles: 'PUBLIC' },
 
   // Identity & Auth
-  { method: 'GET', pattern: '/api/v1/demo/operators', roles: 'PUBLIC' },
+  { method: 'GET', pattern: '/api/v1/demo/operators', roles: 'PUBLIC', demoOnly: true },
   { method: 'POST', pattern: '/api/v1/auth/otp/request', roles: 'PUBLIC' },
   { method: 'POST', pattern: '/api/v1/auth/otp/verify', roles: 'PUBLIC' },
   { method: 'POST', pattern: '/api/v1/auth/refresh', roles: 'PUBLIC' },
@@ -141,11 +142,28 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
   { method: 'GET', pattern: '/api/v1/privacy/export', roles: ALL_ROLES },
   { method: 'POST', pattern: '/api/v1/privacy/erase', roles: ALL_ROLES },
 
-  // Workspace Bootstrap & Keyset Paged Read Endpoints (Phase 2.2)
+  // Workspace Bootstrap & Keyset Paged Read Endpoints (Phase 2.2 + Phase 3)
   { method: 'GET', pattern: '/api/v1/bootstrap', roles: ALL_ROLES },
+  {
+    method: 'GET',
+    pattern: '/api/v1/fishers/:fishermanId/passbook',
+    roles: ['FISHERMAN_BOAT_OWNER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'GET',
+    pattern: '/api/v1/buyers/:buyerId/summary',
+    roles: ['WHOLESALE_BUYER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
   { method: 'GET', pattern: '/api/v1/events/stream', roles: ALL_ROLES },
+  { method: 'GET', pattern: '/api/v1/lots/open', roles: ALL_ROLES },
   { method: 'GET', pattern: '/api/v1/lots', roles: ALL_ROLES },
   { method: 'GET', pattern: '/api/v1/allocations', roles: ALL_ROLES },
+  { method: 'GET', pattern: '/api/v1/auction/floors', roles: ALL_ROLES },
+  {
+    method: 'POST',
+    pattern: '/api/v1/auction/floors',
+    roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
   { method: 'GET', pattern: '/api/v1/auction/floor', roles: ALL_ROLES },
   {
     method: 'POST',
@@ -155,6 +173,16 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
   {
     method: 'POST',
     pattern: '/api/v1/auction/floor/bid',
+    roles: ['WHOLESALE_BUYER', 'LICENSED_AUCTIONEER', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/auction/floor/dutch/start',
+    roles: ['LICENSED_AUCTIONEER', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/auction/floor/dutch/stop',
     roles: ['WHOLESALE_BUYER', 'LICENSED_AUCTIONEER', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
   },
   {
@@ -203,6 +231,7 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
     method: 'POST',
     pattern: '/api/v1/engineering/proofs/:proofKind',
     roles: ['HARBOUR_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'],
+    demoOnly: true,
   },
 
   // Lots, Sync, Quality Inspection & Auction Allocation
@@ -233,6 +262,21 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
   },
   {
     method: 'POST',
+    pattern: '/api/v1/lots/:lotId/void',
+    roles: ['WEIGHING_OPERATOR', 'AUTHORIZED_INSPECTOR', 'LICENSED_AUCTIONEER', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/lots/:lotId/withdraw',
+    roles: ['FISHERMAN_BOAT_OWNER', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'PATCH',
+    pattern: '/api/v1/lots/:lotId/weight',
+    roles: ['WEIGHING_OPERATOR', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
     pattern: '/api/v1/lots/:lotId/ai-assist',
     roles: ['AUTHORIZED_INSPECTOR', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
   },
@@ -245,6 +289,48 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
     method: 'POST',
     pattern: '/api/v1/floor-prices',
     roles: ['HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+
+  // Beneficiary Bank Accounts, Payment Intents & Provider Webhooks (Phase 2)
+  {
+    method: 'GET',
+    pattern: '/api/v1/beneficiary-bank-accounts',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/beneficiary-bank-accounts',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/beneficiary-bank-accounts/:bankAccountId/verify-penny-drop',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/beneficiary-bank-accounts/:bankAccountId/verify-manual',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'DELETE',
+    pattern: '/api/v1/beneficiary-bank-accounts/:bankAccountId',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'GET',
+    pattern: '/api/v1/buyers/:buyerId/payment-intents',
+    roles: ['WHOLESALE_BUYER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/buyers/:buyerId/payment-intents',
+    roles: ['WHOLESALE_BUYER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/webhooks/payments/razorpay',
+    roles: 'PUBLIC',
   },
 
   // Payouts, Bank Webhook, Buyer Receipts & Ledger
@@ -261,6 +347,31 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
   {
     method: 'POST',
     pattern: '/api/v1/payout-batches',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'GET',
+    pattern: '/api/v1/payout-batches/:batchId/items',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'GET',
+    pattern: '/api/v1/payout-batches/:batchId/file',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/payout-batches/:batchId/submit',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/payout-batches/:batchId/reconcile-items',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/payout-batches/:batchId/retry-failed',
     roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
   },
   {

@@ -4,18 +4,30 @@ import { publishHarbourRealtimeEvent } from '@server/modules/realtime/index.ts';
 import {
   BuyerReceiptBodySchema,
   BuyerReceiptParamsSchema,
+  CreatePayoutBatchBodySchema,
   CreateTripSettlementBodySchema,
+  PayoutFileQuerySchema,
   ReconcileBatchBodySchema,
+  ReconcileBatchItemsBodySchema,
   ReconcileBatchParamsSchema,
   UpiTopupWebhookBodySchema,
 } from './schemas.ts';
 import {
   createPayoutBatch,
   executeRobustBulkUtrReconcile,
-  handleBankNodalWebhook,
   reconcileSinglePayoutBatch,
   recordBuyerReceipt,
 } from './service.ts';
+import { handleBankNodalWebhook } from './bank-nodal.ts';
+import {
+  getPayoutBatchItemsView,
+  reconcilePayoutBatchItems,
+  submitPayoutBatch,
+} from './lifecycle.ts';
+import {
+  generateServerPayoutBatchFile,
+  retryFailedPayoutBatchItems,
+} from './payout-files.ts';
 import {
   handleUpiEscrowTopupWebhook,
   listTripSettlements,
@@ -27,8 +39,9 @@ export const payoutsRoutes = [
     method: 'POST',
     path: '/api/v1/payout-batches',
     roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
-    summary: 'Generate atomic fisherman net settlement payout batch',
+    summary: 'Generate atomic settlement payout batch across verified beneficiary accounts (fishermen, auctioneers, HMS, co-op)',
     tags: ['payouts'],
+    body: CreatePayoutBatchBodySchema,
     audit: 'PAYOUT_BATCH_GENERATED',
     handler: async (ctx) => {
       const tenantId = ctx.auth!.tenantId;
@@ -37,6 +50,7 @@ export const payoutsRoutes = [
         actorUserId: ctx.auth!.sub,
         actorRole: ctx.auth!.role,
         actorFullName: ctx.auth!.fullName,
+        beneficiaryTypes: ctx.body?.beneficiaryTypes,
       });
       invalidateLedgerAuditSqlLruCache(tenantId);
       publishHarbourRealtimeEvent({
@@ -51,6 +65,124 @@ export const payoutsRoutes = [
         status: 201,
         body: result,
       };
+    },
+  }),
+
+  route({
+    method: 'GET',
+    path: '/api/v1/payout-batches/:batchId/items',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary: 'List persisted payout batch items with masked bank accounts and reconciliation status',
+    tags: ['payouts'],
+    params: ReconcileBatchParamsSchema,
+    useReadReplica: true,
+    handler: async (ctx) =>
+      getPayoutBatchItemsView(ctx.db, ctx.auth!.tenantId, ctx.params.batchId),
+  }),
+
+  route({
+    method: 'GET',
+    path: '/api/v1/payout-batches/:batchId/file',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary: 'Download verified server-side bank payout file (FEDERAL_BANK | SBI_CINB | RAZORPAYX)',
+    tags: ['payouts'],
+    params: ReconcileBatchParamsSchema,
+    query: PayoutFileQuerySchema,
+    readOnly: false,
+    handler: async (ctx) => {
+      const file = await generateServerPayoutBatchFile(ctx.db, {
+        tenantId: ctx.auth!.tenantId,
+        actorUserId: ctx.auth!.sub,
+        actorRole: ctx.auth!.role,
+        batchId: ctx.params.batchId,
+        format: ctx.query.format,
+      });
+      return {
+        status: 200,
+        body: null,
+        rawText: file.content,
+        headers: {
+          'Content-Type': 'text/csv; charset=utf-8',
+          'Content-Disposition': `attachment; filename="${file.filename}"`,
+          'X-Payout-Batch-Total-Paise': file.totalAmountPaise,
+          'X-Payout-Row-Count': String(file.rowCount),
+        },
+      };
+    },
+  }),
+
+  route({
+    method: 'POST',
+    path: '/api/v1/payout-batches/:batchId/submit',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary: 'Mark generated payout batch as SUBMITTED to nodal bank',
+    tags: ['payouts'],
+    params: ReconcileBatchParamsSchema,
+    audit: 'PAYOUT_BATCH_SUBMITTED',
+    handler: async (ctx) =>
+      submitPayoutBatch(ctx.db, {
+        tenantId: ctx.auth!.tenantId,
+        actorUserId: ctx.auth!.sub,
+        actorRole: ctx.auth!.role,
+        batchId: ctx.params.batchId,
+      }),
+  }),
+
+  route({
+    method: 'POST',
+    path: '/api/v1/payout-batches/:batchId/reconcile-items',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary: 'Reconcile individual payout items (PAID | FAILED | RETURNED) with compensating journals on failure',
+    tags: ['payouts'],
+    params: ReconcileBatchParamsSchema,
+    body: ReconcileBatchItemsBodySchema,
+    audit: 'PAYOUT_BATCH_ITEMS_RECONCILED',
+    handler: async (ctx) => {
+      const result = await reconcilePayoutBatchItems(ctx.db, {
+        tenantId: ctx.auth!.tenantId,
+        actorUserId: ctx.auth!.sub,
+        actorRole: ctx.auth!.role,
+        actorFullName: ctx.auth!.fullName,
+        batchId: ctx.params.batchId,
+        items: ctx.body.items,
+      });
+      publishHarbourRealtimeEvent({
+        db: ctx.rawDb,
+        tenantId: ctx.auth!.tenantId,
+        type: 'PAYOUT_RECONCILED',
+        targetId: result.batchId,
+        actorName: ctx.auth!.fullName,
+        summary: `Payout batch ${result.batchCode} item reconciliation (${result.lifecycleState})`,
+      });
+      return result;
+    },
+  }),
+
+  route({
+    method: 'POST',
+    path: '/api/v1/payout-batches/:batchId/retry-failed',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary: 'Generate a new payout batch retrying FAILED or RETURNED items whose payables were restored',
+    tags: ['payouts'],
+    params: ReconcileBatchParamsSchema,
+    audit: 'PAYOUT_BATCH_RETRY_GENERATED',
+    handler: async (ctx) => {
+      const result = await retryFailedPayoutBatchItems(ctx.db, {
+        tenantId: ctx.auth!.tenantId,
+        actorUserId: ctx.auth!.sub,
+        actorRole: ctx.auth!.role,
+        actorFullName: ctx.auth!.fullName,
+        sourceBatchId: ctx.params.batchId,
+      });
+      publishHarbourRealtimeEvent({
+        db: ctx.rawDb,
+        tenantId: ctx.auth!.tenantId,
+        type: 'PAYOUT_BATCH_CREATED',
+        targetId: result.batchId,
+        actorName: ctx.auth!.fullName,
+        summary: `Retry payout batch ${result.batchCode} generated`,
+      });
+      return { status: 201, body: result };
     },
   }),
 
@@ -158,23 +290,30 @@ export const payoutsRoutes = [
     method: 'POST',
     path: '/api/v1/webhooks/bank-nodal',
     roles: 'PUBLIC',
-    summary: 'Automated ISO 20022 / NEFT / RTGS nodal bank webhook callback',
+    summary: 'Automated ISO 20022 camt.054 / NEFT / RTGS nodal bank webhook callback',
     tags: ['payouts'],
     idempotent: 'optional',
     handler: async (ctx) => {
+      const rawBuf = (ctx.req as unknown as { rawBodyBuffer?: Buffer }).rawBodyBuffer;
+      const rawBodyText = rawBuf ? rawBuf.toString('utf8') : JSON.stringify(ctx.body ?? {});
       const signatureHeader = String(
-        ctx.req.headers['x-harbouros-webhook-signature'] ?? ''
+        ctx.req.headers['x-bank-nodal-signature'] ??
+          ctx.req.headers['x-harbouros-webhook-signature'] ??
+          ''
       );
       const timestampHeader = String(
-        ctx.req.headers['x-harbouros-webhook-timestamp'] ?? ''
+        ctx.req.headers['x-bank-nodal-timestamp'] ??
+          ctx.req.headers['x-harbouros-webhook-timestamp'] ??
+          ''
       );
-      const result = await handleBankNodalWebhook(ctx.db, {
+      return handleBankNodalWebhook(ctx.db, {
+        rawBodyText,
         rawBody: (ctx.body ?? {}) as Record<string, unknown>,
         signatureHeader,
         timestampHeader,
         idempotencyKeyHeader: ctx.idempotencyKey ?? undefined,
+        demoMode: ctx.demoMode,
       });
-      return result;
     },
   }),
 

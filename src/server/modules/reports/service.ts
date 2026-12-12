@@ -2,12 +2,17 @@ import type { DbPort } from '@server/ports/db.ts';
 import { AppError } from '@server/platform/errors.ts';
 import { ACT_16_2021_CITATIONS } from '@shared/contracts/statute.ts';
 import {
+  MAX_REPORT_RANGE_DAYS,
+  resolveReportBusinessDateRange,
+} from '@shared/domain/business-date.ts';
+import {
   fetchBuyerLedgerReportData,
   fetchDailyAuctionReportData,
   fetchFishermanStatementData,
   fetchPayoutReconciliationReportData,
   fetchShadowDiffAllocationsByLot,
   fetchStatutoryApportionmentData,
+  fetchTenantTimezone,
 } from './repo.ts';
 
 /**
@@ -36,14 +41,19 @@ export function escapeRfc4180CsvCell(raw: unknown): string {
   return neutralized;
 }
 
+export function formatCsvRowLine(
+  headers: ReadonlyArray<string>,
+  row: Record<string, unknown>
+): string {
+  return headers.map((h) => escapeRfc4180CsvCell(row[h])).join(',');
+}
+
 export function formatRowsAsCsv(
   headers: ReadonlyArray<string>,
   rows: ReadonlyArray<Record<string, unknown>>
 ): string {
   const headerLine = headers.map((h) => escapeRfc4180CsvCell(h)).join(',');
-  const dataLines = rows.map((row) =>
-    headers.map((h) => escapeRfc4180CsvCell(row[h])).join(',')
-  );
+  const dataLines = rows.map((row) => formatCsvRowLine(headers, row));
   return [headerLine, ...dataLines].join('\n');
 }
 
@@ -60,23 +70,89 @@ export async function generateHarbourReport(
     from?: string | undefined;
     to?: string | undefined;
     fishermanId?: string | undefined;
+    page?: number | undefined;
+    pageSize?: number | undefined;
+    unpagedForStream?: boolean | undefined;
   }
 ): Promise<{
   reportType: string;
   generatedAt: string;
   statutoryCitation: string;
+  dateRange: {
+    fromDate: string;
+    toDate: string;
+    spanDays: number;
+    timezone: string;
+  };
+  pagination: {
+    page: number;
+    pageSize: number;
+    totalRows: number;
+    totalPages: number;
+    hasMore: boolean;
+  };
   summary: Record<string, unknown>;
   headers: ReadonlyArray<string>;
   rows: ReadonlyArray<Record<string, unknown>>;
 }> {
   const generatedAt = new Date().toISOString();
+  const tenantTz = await fetchTenantTimezone(readDb, params.tenantId);
+  const rangeCheck = resolveReportBusinessDateRange({
+    from: params.from,
+    to: params.to,
+    tenantTz,
+    maxDays: MAX_REPORT_RANGE_DAYS,
+    nowIso: generatedAt,
+  });
+  if (!rangeCheck.ok) {
+    throw new AppError('INVALID_DATE_RANGE', rangeCheck.message, 400);
+  }
+  const range = rangeCheck.range;
+  const page = Math.max(1, params.page ?? 1);
+  const pageSize = Math.max(1, Math.min(500, params.pageSize ?? 100));
+
+  const finalize = (payload: {
+    reportType: string;
+    statutoryCitation: string;
+    summary: Record<string, unknown>;
+    headers: ReadonlyArray<string>;
+    allRows: ReadonlyArray<Record<string, unknown>>;
+  }) => {
+    const totalRows = payload.allRows.length;
+    const totalPages = Math.max(1, Math.ceil(totalRows / pageSize));
+    const offset = (page - 1) * pageSize;
+    const rows = params.unpagedForStream
+      ? payload.allRows
+      : payload.allRows.slice(offset, offset + pageSize);
+    return {
+      reportType: payload.reportType,
+      generatedAt,
+      statutoryCitation: payload.statutoryCitation,
+      dateRange: {
+        fromDate: range.fromDate,
+        toDate: range.toDate,
+        spanDays: range.spanDays,
+        timezone: range.timezone,
+      },
+      pagination: {
+        page,
+        pageSize,
+        totalRows,
+        totalPages,
+        hasMore: offset + rows.length < totalRows,
+      },
+      summary: payload.summary,
+      headers: payload.headers,
+      rows,
+    };
+  };
 
   if (params.reportType === 'daily-auction') {
     const data = await fetchDailyAuctionReportData(
       readDb,
       params.tenantId,
-      params.from,
-      params.to
+      range.fromIso,
+      range.toIso
     );
     let hammerTotal = 0n;
     let fishermanNetTotal = 0n;
@@ -127,9 +203,8 @@ export async function generateHarbourReport(
       createdAt: a.created_at,
     }));
 
-    return {
+    return finalize({
       reportType: 'daily-auction',
-      generatedAt,
       statutoryCitation: ACT_16_2021_CITATIONS.HARBOUR_POLICY_LEGAL_BASIS,
       summary: {
         lotsWeighed,
@@ -161,15 +236,17 @@ export async function generateHarbourReport(
         'floorWarningTriggered',
         'createdAt',
       ],
-      rows,
-    };
+      allRows: rows,
+    });
   }
 
   if (params.reportType === 'fisherman-statement') {
     const data = await fetchFishermanStatementData(
       readDb,
       params.tenantId,
-      params.fishermanId
+      params.fishermanId,
+      range.fromIso,
+      range.toIso
     );
     const rows = data.fishermen.map((f) => {
       let grossHammer = 0n;
@@ -203,9 +280,8 @@ export async function generateHarbourReport(
       };
     });
 
-    return {
+    return finalize({
       reportType: 'fisherman-statement',
-      generatedAt,
       statutoryCitation: ACT_16_2021_CITATIONS.HARBOUR_COMMISSION_SPLIT,
       summary: {
         fishermenCount: rows.length,
@@ -222,12 +298,17 @@ export async function generateHarbourReport(
         'closingPayableBalancePaise',
         'closingBonusEscrowBalancePaise',
       ],
-      rows,
-    };
+      allRows: rows,
+    });
   }
 
   if (params.reportType === 'statutory-apportionment') {
-    const data = await fetchStatutoryApportionmentData(readDb, params.tenantId);
+    const data = await fetchStatutoryApportionmentData(
+      readDb,
+      params.tenantId,
+      range.fromIso,
+      range.toIso
+    );
     let hammerSum = 0n;
     let auctSum = 0n;
     let hmsSum = 0n;
@@ -269,9 +350,8 @@ export async function generateHarbourReport(
       },
     ];
 
-    return {
+    return finalize({
       reportType: 'statutory-apportionment',
-      generatedAt,
       statutoryCitation: ACT_16_2021_CITATIONS.POLICY_SPLIT_BASIS,
       summary: {
         centreType: data.tenant?.centre_type ?? 'KERALA_HARBOUR',
@@ -284,12 +364,17 @@ export async function generateHarbourReport(
         ).toString(),
       },
       headers: ['recipientPool', 'allocatedTotalPaise', 'ledgerBalancePaise'],
-      rows,
-    };
+      allRows: rows,
+    });
   }
 
   if (params.reportType === 'buyer-ledger') {
-    const data = await fetchBuyerLedgerReportData(readDb, params.tenantId);
+    const data = await fetchBuyerLedgerReportData(
+      readDb,
+      params.tenantId,
+      range.fromIso,
+      range.toIso
+    );
     const rows = data.buyers.map((b) => {
       let purchases = 0n;
       for (const a of data.allocations) {
@@ -319,9 +404,8 @@ export async function generateHarbourReport(
       };
     });
 
-    return {
+    return finalize({
       reportType: 'buyer-ledger',
-      generatedAt,
       statutoryCitation: ACT_16_2021_CITATIONS.HARBOUR_POLICY_LEGAL_BASIS,
       summary: {
         buyersCount: rows.length,
@@ -338,13 +422,15 @@ export async function generateHarbourReport(
         'escrowBalancePaise',
         'closingUnsettledPaise',
       ],
-      rows,
-    };
+      allRows: rows,
+    });
   }
 
   const batches = await fetchPayoutReconciliationReportData(
     readDb,
-    params.tenantId
+    params.tenantId,
+    range.fromIso,
+    range.toIso
   );
   const nowMs = Date.now();
   let generatedCount = 0;
@@ -352,7 +438,7 @@ export async function generateHarbourReport(
   let agedOver24hUnsettledCount = 0;
 
   const rows = batches.map((b) => {
-    const isReconciled = b.status === 'RECONCILED_UTR';
+    const isReconciled = b.status === 'RECONCILED_UTR' || b.status === 'RECONCILED';
     const ageHours =
       (nowMs - new Date(b.created_at).getTime()) / (1000 * 3600);
     const isAgedUnsettled = !isReconciled && ageHours > 24;
@@ -373,9 +459,8 @@ export async function generateHarbourReport(
     };
   });
 
-  return {
+  return finalize({
     reportType: 'payout-reconciliation',
-    generatedAt,
     statutoryCitation: ACT_16_2021_CITATIONS.HARBOUR_POLICY_LEGAL_BASIS,
     summary: {
       totalBatches: rows.length,
@@ -394,8 +479,8 @@ export async function generateHarbourReport(
       'createdAt',
       'agedOver24hUnsettled',
     ],
-    rows,
-  };
+    allRows: rows,
+  });
 }
 
 export async function computeShadowPilotDiff(

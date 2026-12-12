@@ -171,7 +171,7 @@
     },
     "/api/v1/engineering/proofs/{proofKind}": {
       "post": {
-        "summary": "Execute real-time PostgreSQL invariant proofs (concurrency, tamper, RLS, fencing)",
+        "summary": "Execute real-time PostgreSQL invariant proofs (demo mode only; rolled back)",
         "tags": [
           "platform"
         ],
@@ -829,7 +829,7 @@
     },
     "/api/v1/bootstrap": {
       "get": {
-        "summary": "Fetch role-scoped workspace bootstrap state (bounded to 50 rows)",
+        "summary": "Fetch role-scoped workspace bootstrap state (server-side role filtered before limits)",
         "tags": [
           "tenancy"
         ],
@@ -862,9 +862,71 @@
         }
       }
     },
+    "/api/v1/fishers/{fishermanId}/passbook": {
+      "get": {
+        "summary": "Fetch server-side role-scoped fisherman passbook (lots, paginated allocations, 5% split totals, bonus escrow & payouts)",
+        "tags": [
+          "tenancy"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "FISHERMAN_BOAT_OWNER",
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/buyers/{buyerId}/summary": {
+      "get": {
+        "summary": "Fetch server-side role-scoped buyer summary (paginated purchases, dues/escrow/holds, receipts & payment intents)",
+        "tags": [
+          "tenancy"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "WHOLESALE_BUYER",
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/tenants": {
       "post": {
-        "summary": "Provision new harbour tenant with policy v1, ledger head, and 5 institutional accounts",
+        "summary": "Provision new harbour tenant with policy v1, ledger head, default auction floor, and 5 institutional accounts",
         "tags": [
           "tenancy"
         ],
@@ -1675,21 +1737,17 @@
                   "sessionId": {
                     "type": "string"
                   },
+                  "floorId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "sessionCode": {
                     "type": "string",
                     "minLength": 2,
                     "maxLength": 80
                   },
                   "auctionMode": {
-                    "default": "PHYSICAL_SHOUT",
-                    "type": "string",
-                    "enum": [
-                      "PHYSICAL_SHOUT",
-                      "DUTCH_IDEAL",
-                      "HYBRID_REMOTE",
-                      "COOP_PROCUREMENT",
-                      "HMS_DIRECT_TAKEOVER"
-                    ]
+                    "default": "PHYSICAL_SHOUT"
                   },
                   "leaderDeviceId": {
                     "default": "PIT-PAD-01",
@@ -1905,9 +1963,44 @@
         }
       }
     },
+    "/api/v1/lots/open": {
+      "get": {
+        "summary": "List open lots for the current harbour business day (role-filtered server-side, keyset paginated up to 500/page)",
+        "tags": [
+          "lots"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN",
+          "LICENSED_AUCTIONEER",
+          "FISHERMAN_BOAT_OWNER",
+          "WHOLESALE_BUYER",
+          "WEIGHING_OPERATOR",
+          "ACCOUNTANT",
+          "AUTHORIZED_INSPECTOR"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/lots": {
       "get": {
-        "summary": "List weighed and auction lots (keyset paginated)",
+        "summary": "List weighed and auction lots (role-filtered server-side, keyset paginated)",
         "tags": [
           "lots"
         ],
@@ -1997,6 +2090,10 @@
                   },
                   "supervisorPin": {
                     "type": "string"
+                  },
+                  "floorId": {
+                    "type": "string",
+                    "minLength": 1
                   }
                 },
                 "additionalProperties": false
@@ -2151,6 +2248,183 @@
         }
       }
     },
+    "/api/v1/lots/{lotId}/void": {
+      "post": {
+        "summary": "Two-person lot VOID flow for weighing errors prior to any sale allocation (Key 1 request -> Key 2 approve)",
+        "tags": [
+          "lots"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "WEIGHING_OPERATOR",
+          "AUTHORIZED_INSPECTOR",
+          "LICENSED_AUCTIONEER",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "LOT_VOIDED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 400
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lots/{lotId}/withdraw": {
+      "post": {
+        "summary": "Withdraw an unallocated lot from auction (fisher or harbour admin)",
+        "tags": [
+          "lots"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "FISHERMAN_BOAT_OWNER",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "LOT_WITHDRAWN",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "reason": {
+                    "type": "string",
+                    "minLength": 3,
+                    "maxLength": 400
+                  }
+                },
+                "required": [
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/lots/{lotId}/weight": {
+      "patch": {
+        "summary": "Audited lot weight / box correction (blocked after any sale allocation; re-signs dockside QR)",
+        "tags": [
+          "lots"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "WEIGHING_OPERATOR",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "LOT_WEIGHT_CORRECTED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "netGrams": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[1-9]\\d*$"
+                      }
+                    ]
+                  },
+                  "totalBoxes": {
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 5,
+                    "maxLength": 400
+                  }
+                },
+                "required": [
+                  "netGrams",
+                  "reason"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/lots/{lotId}/ai-assist": {
       "post": {
         "summary": "Optional advisory catch quality AI assist (ADR-009: never auto-grades)",
@@ -2205,7 +2479,7 @@
     },
     "/api/v1/lots/{lotId}/reprint": {
       "post": {
-        "summary": "Audit and authorize dockside slip reprint with REPRINT watermark",
+        "summary": "Audit and authorize dockside slip reprint with REPRINT (or VOID — REPRINT) watermark",
         "tags": [
           "lots"
         ],
@@ -2279,7 +2553,7 @@
     },
     "/api/v1/allocations": {
       "get": {
-        "summary": "List statutory sale allocations (keyset paginated & filterable)",
+        "summary": "List statutory sale allocations (keyset paginated & role-scoped before limit)",
         "tags": [
           "auction"
         ],
@@ -2312,9 +2586,122 @@
         }
       }
     },
+    "/api/v1/auction/floors": {
+      "get": {
+        "summary": "List all active auction floors/pits for this harbour with live lot and server Dutch clock state",
+        "tags": [
+          "auction"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "SUPER_ADMIN",
+          "HARBOUR_ADMIN",
+          "LICENSED_AUCTIONEER",
+          "FISHERMAN_BOAT_OWNER",
+          "WHOLESALE_BUYER",
+          "WEIGHING_OPERATOR",
+          "ACCOUNTANT",
+          "AUTHORIZED_INSPECTOR"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create an additional auction point (pit/hall) with independent floor state, sessions, and SSE channel",
+        "tags": [
+          "auction"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "AUCTION_FLOOR_CREATED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "floorCode": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 24
+                  },
+                  "nameEn": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 120
+                  },
+                  "nameMl": {
+                    "type": "string",
+                    "maxLength": 120
+                  },
+                  "auctionMode": {
+                    "default": "PHYSICAL_SHOUT"
+                  },
+                  "minBidIncrementPaise": {
+                    "default": 1000,
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[1-9]\\d*$"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "floorCode",
+                  "nameEn",
+                  "auctionMode",
+                  "minBidIncrementPaise"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/auction/floor": {
       "get": {
-        "summary": "Fetch PostgreSQL-persisted live auction block state, Dutch clock parameters, and active escrow-backed bids",
+        "summary": "Fetch PostgreSQL-persisted live auction block state for a floor (defaults to primary pit), Dutch clock parameters, and active escrow-backed bids",
         "tags": [
           "auction"
         ],
@@ -2349,7 +2736,7 @@
     },
     "/api/v1/auction/floor/active-lot": {
       "post": {
-        "summary": "Persist and broadcast active lot on the auction block to all Pit Pads, Buyer terminals, and Harbour TV displays",
+        "summary": "Persist and broadcast active lot on a specific auction floor to Pit Pads, Buyer terminals, and Harbour TV displays",
         "tags": [
           "auction"
         ],
@@ -2382,6 +2769,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "floorId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "lotId": {
                     "anyOf": [
                       {
@@ -2396,7 +2787,31 @@
                   "auctionMode": {
                     "default": "PHYSICAL_SHOUT"
                   },
+                  "minBidIncrementPaise": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[1-9]\\d*$"
+                      }
+                    ]
+                  },
                   "dutchStartPricePaise": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "pattern": "^[1-9]\\d*$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  },
+                  "dutchFloorPricePaise": {
                     "anyOf": [
                       {
                         "type": "string",
@@ -2421,7 +2836,7 @@
                   "dutchIntervalSec": {
                     "type": "integer",
                     "minimum": 1,
-                    "maximum": 30
+                    "maximum": 60
                   }
                 },
                 "required": [
@@ -2437,7 +2852,7 @@
     },
     "/api/v1/auction/floor/bid": {
       "post": {
-        "summary": "Submit credit-verified live floor bid with atomic buyer escrow hold reservation in PostgreSQL",
+        "summary": "Submit credit-verified live floor bid enforcing active-lot, inspection clearance, open session, s.19 floor, and English minimum increment",
         "tags": [
           "auction"
         ],
@@ -2471,6 +2886,10 @@
               "schema": {
                 "type": "object",
                 "properties": {
+                  "floorId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
                   "lotId": {
                     "type": "string",
                     "minLength": 1
@@ -2503,6 +2922,184 @@
                   "buyerId",
                   "boxesRequested",
                   "pricePerKgPaise"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auction/floor/dutch/start": {
+      "post": {
+        "summary": "Start a server-authoritative descending Dutch clock on an auction floor for an inspected active lot",
+        "tags": [
+          "auction"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "LICENSED_AUCTIONEER",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "DUTCH_CLOCK_STARTED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "floorId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "lotId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "startPricePaise": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[1-9]\\d*$"
+                      }
+                    ]
+                  },
+                  "stepPaise": {
+                    "default": 1000,
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[1-9]\\d*$"
+                      }
+                    ]
+                  },
+                  "intervalSec": {
+                    "default": 3,
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 60
+                  },
+                  "floorPricePaise": {
+                    "anyOf": [
+                      {
+                        "anyOf": [
+                          {
+                            "type": "integer",
+                            "exclusiveMinimum": 0,
+                            "maximum": 9007199254740991
+                          },
+                          {
+                            "type": "string",
+                            "pattern": "^[1-9]\\d*$"
+                          }
+                        ]
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "lotId",
+                  "startPricePaise",
+                  "stepPaise",
+                  "intervalSec"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auction/floor/dutch/stop": {
+      "post": {
+        "summary": "Atomically stop a running Dutch clock using server-computed price at receipt time (first valid stop wins; client price ignored)",
+        "tags": [
+          "auction"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "WHOLESALE_BUYER",
+          "LICENSED_AUCTIONEER",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "DUTCH_CLOCK_STOPPED_ATOMIC",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "floorId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "lotId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "buyerId": {
+                    "type": "string",
+                    "minLength": 1
+                  },
+                  "boxesRequested": {
+                    "default": 1,
+                    "type": "integer",
+                    "exclusiveMinimum": 0,
+                    "maximum": 9007199254740991
+                  }
+                },
+                "required": [
+                  "buyerId",
+                  "boxesRequested"
                 ],
                 "additionalProperties": false
               }
@@ -2608,7 +3205,7 @@
     },
     "/api/v1/auction/sessions/{sessionId}/close": {
       "post": {
-        "summary": "Close an open auction session, release remaining floor holds, and compute clearing summary",
+        "summary": "Close an open auction session, release remaining floor holds, mark unsold boxes per tenant policy, and compute clearing summary",
         "tags": [
           "auction"
         ],
@@ -2649,6 +3246,13 @@
                   "releaseOpenFloorHolds": {
                     "default": true,
                     "type": "boolean"
+                  },
+                  "unsoldPolicy": {
+                    "type": "string",
+                    "enum": [
+                      "CARRY_OVER",
+                      "RETURN_TO_FISHER"
+                    ]
                   }
                 },
                 "required": [
@@ -2760,9 +3364,365 @@
         }
       }
     },
+    "/api/v1/beneficiary-bank-accounts": {
+      "get": {
+        "summary": "List beneficiary bank accounts with masked account numbers and verification status",
+        "tags": [
+          "payments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Register encrypted beneficiary bank account (fisherman, auctioneer, HMS, or co-op)",
+        "tags": [
+          "payments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "BENEFICIARY_BANK_ACCOUNT_CREATED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "beneficiaryType": {
+                    "type": "string",
+                    "enum": [
+                      "FISHERMAN",
+                      "AUCTIONEER",
+                      "HMS",
+                      "COOP"
+                    ]
+                  },
+                  "beneficiaryEntityId": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 80
+                  },
+                  "holderName": {
+                    "type": "string",
+                    "minLength": 2,
+                    "maxLength": 120
+                  },
+                  "ifscCode": {
+                    "type": "string",
+                    "minLength": 11,
+                    "maxLength": 15
+                  },
+                  "accountNumber": {
+                    "type": "string",
+                    "minLength": 9,
+                    "maxLength": 24
+                  },
+                  "bankName": {
+                    "type": "string",
+                    "maxLength": 100
+                  },
+                  "branchName": {
+                    "type": "string",
+                    "maxLength": 100
+                  }
+                },
+                "required": [
+                  "beneficiaryType",
+                  "beneficiaryEntityId",
+                  "holderName",
+                  "ifscCode",
+                  "accountNumber"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/beneficiary-bank-accounts/{bankAccountId}/verify-penny-drop": {
+      "post": {
+        "summary": "Verify beneficiary bank account via configured penny-drop provider (RazorpayX)",
+        "tags": [
+          "payments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "BENEFICIARY_BANK_PENNY_DROP_VERIFIED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/beneficiary-bank-accounts/{bankAccountId}/verify-manual": {
+      "post": {
+        "summary": "Audited two-operator manual bank account verification (Key 1 -> Key 2)",
+        "tags": [
+          "payments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "BENEFICIARY_BANK_MANUAL_VERIFY",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "verificationNote": {
+                    "type": "string",
+                    "minLength": 4,
+                    "maxLength": 300
+                  }
+                },
+                "required": [
+                  "verificationNote"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/beneficiary-bank-accounts/{bankAccountId}": {
+      "delete": {
+        "summary": "Deactivate beneficiary bank account",
+        "tags": [
+          "payments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "BENEFICIARY_BANK_ACCOUNT_DEACTIVATED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/buyers/{buyerId}/payment-intents": {
+      "get": {
+        "summary": "List buyer escrow top-up payment intents",
+        "tags": [
+          "payments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "WHOLESALE_BUYER",
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Create provider-backed buyer escrow top-up payment intent (UPI QR / Payment Link / Virtual Account)",
+        "tags": [
+          "payments"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "WHOLESALE_BUYER",
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "BUYER_PAYMENT_INTENT_CREATED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "amountPaise": {
+                    "anyOf": [
+                      {
+                        "type": "integer",
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991
+                      },
+                      {
+                        "type": "string",
+                        "pattern": "^[1-9]\\d*$"
+                      }
+                    ]
+                  },
+                  "channel": {
+                    "default": "UPI_QR",
+                    "type": "string",
+                    "enum": [
+                      "UPI_QR",
+                      "PAYMENT_LINK",
+                      "VIRTUAL_ACCOUNT"
+                    ]
+                  },
+                  "description": {
+                    "type": "string",
+                    "maxLength": 200
+                  }
+                },
+                "required": [
+                  "amountPaise",
+                  "channel"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/webhooks/payments/razorpay": {
+      "post": {
+        "summary": "Razorpay payment webhook (X-Razorpay-Signature signed with PAYMENTS_WEBHOOK_SECRET)",
+        "tags": [
+          "payments"
+        ],
+        "security": [],
+        "x-rbac-roles": "PUBLIC",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/payout-batches": {
       "post": {
-        "summary": "Generate atomic fisherman net settlement payout batch",
+        "summary": "Generate atomic settlement payout batch across verified beneficiary accounts (fishermen, auctioneers, HMS, co-op)",
         "tags": [
           "payouts"
         ],
@@ -2777,6 +3737,239 @@
           "SUPER_ADMIN"
         ],
         "x-audit-code": "PAYOUT_BATCH_GENERATED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "default": {},
+                "type": "object",
+                "properties": {
+                  "beneficiaryTypes": {
+                    "minItems": 1,
+                    "maxItems": 4,
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "enum": [
+                        "FISHERMAN",
+                        "AUCTIONEER",
+                        "HMS",
+                        "COOP"
+                      ]
+                    }
+                  }
+                },
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payout-batches/{batchId}/items": {
+      "get": {
+        "summary": "List persisted payout batch items with masked bank accounts and reconciliation status",
+        "tags": [
+          "payouts"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payout-batches/{batchId}/file": {
+      "get": {
+        "summary": "Download verified server-side bank payout file (FEDERAL_BANK | SBI_CINB | RAZORPAYX)",
+        "tags": [
+          "payouts"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payout-batches/{batchId}/submit": {
+      "post": {
+        "summary": "Mark generated payout batch as SUBMITTED to nodal bank",
+        "tags": [
+          "payouts"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "PAYOUT_BATCH_SUBMITTED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payout-batches/{batchId}/reconcile-items": {
+      "post": {
+        "summary": "Reconcile individual payout items (PAID | FAILED | RETURNED) with compensating journals on failure",
+        "tags": [
+          "payouts"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "PAYOUT_BATCH_ITEMS_RECONCILED",
+        "responses": {
+          "200": {
+            "description": "Successful response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "items": {
+                    "minItems": 1,
+                    "maxItems": 500,
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "itemId": {
+                          "type": "string",
+                          "minLength": 2,
+                          "maxLength": 80
+                        },
+                        "status": {
+                          "type": "string",
+                          "enum": [
+                            "PAID",
+                            "FAILED",
+                            "RETURNED"
+                          ]
+                        },
+                        "bankUtr": {
+                          "type": "string",
+                          "maxLength": 64
+                        },
+                        "reason": {
+                          "type": "string",
+                          "maxLength": 300
+                        }
+                      },
+                      "required": [
+                        "itemId",
+                        "status"
+                      ],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": [
+                  "items"
+                ],
+                "additionalProperties": false
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/payout-batches/{batchId}/retry-failed": {
+      "post": {
+        "summary": "Generate a new payout batch retrying FAILED or RETURNED items whose payables were restored",
+        "tags": [
+          "payouts"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "x-rbac-roles": [
+          "ACCOUNTANT",
+          "HARBOUR_ADMIN",
+          "SUPER_ADMIN"
+        ],
+        "x-audit-code": "PAYOUT_BATCH_RETRY_GENERATED",
         "responses": {
           "200": {
             "description": "Successful response",
@@ -2954,7 +4147,7 @@
     },
     "/api/v1/webhooks/bank-nodal": {
       "post": {
-        "summary": "Automated ISO 20022 / NEFT / RTGS nodal bank webhook callback",
+        "summary": "Automated ISO 20022 camt.054 / NEFT / RTGS nodal bank webhook callback",
         "tags": [
           "payouts"
         ],
@@ -3563,7 +4756,7 @@
     },
     "/api/v1/reports/{reportType}": {
       "get": {
-        "summary": "Generate statutory Section 22 & financial reports (JSON or RFC 4180 formula-safe CSV)",
+        "summary": "Generate statutory Section 22 & financial reports (business-date bounded <=92d, paginated JSON or streamed RFC 4180 CSV)",
         "tags": [
           "reports"
         ],

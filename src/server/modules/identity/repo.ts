@@ -118,79 +118,37 @@ export async function consumeOtpChallengeRow(
 
 export async function insertRefreshTokenRowInTx(
   tx: DbPort,
-  params: {
-    tokenHash: string;
-    userId: string;
-    tenantId: string;
-    familyId: string;
-    expiresAtIso: string;
-    nowIso: string;
-  }
+  params: { tokenHash: string; userId: string; tenantId: string; familyId: string; expiresAtIso: string; nowIso: string }
 ): Promise<void> {
   await tx.query(
-    `INSERT INTO core.refresh_tokens (
-      token_hash, user_id, tenant_id, family_id, expires_at, rotated_at, revoked_at, created_at
-    ) VALUES ($1, $2, $3, $4, $5, NULL, NULL, $6)`,
-    [
-      params.tokenHash,
-      params.userId,
-      params.tenantId,
-      params.familyId,
-      params.expiresAtIso,
-      params.nowIso,
-    ]
+    `INSERT INTO core.refresh_tokens (token_hash, user_id, tenant_id, family_id, expires_at, rotated_at, revoked_at, created_at)
+     VALUES ($1, $2, $3, $4, $5, NULL, NULL, $6)`,
+    [params.tokenHash, params.userId, params.tenantId, params.familyId, params.expiresAtIso, params.nowIso]
   );
 }
 
 export async function lockRefreshTokenByHashInTx(tx: DbPort, tokenHash: string) {
   const res = await tx.query<{
-    token_hash: string;
-    user_id: string;
-    tenant_id: string;
-    family_id: string;
-    expires_at: string;
-    rotated_at: string | null;
-    revoked_at: string | null;
+    token_hash: string; user_id: string; tenant_id: string; family_id: string;
+    expires_at: string; rotated_at: string | null; revoked_at: string | null;
   }>(
-    `SELECT token_hash, user_id, tenant_id, family_id,
-            expires_at::text AS expires_at, rotated_at::text AS rotated_at, revoked_at::text AS revoked_at
+    `SELECT token_hash, user_id, tenant_id, family_id, expires_at::text AS expires_at, rotated_at::text AS rotated_at, revoked_at::text AS revoked_at
      FROM core.refresh_tokens WHERE token_hash = $1 FOR UPDATE`,
     [tokenHash]
   );
   return res.rows[0] ?? null;
 }
 
-export async function revokeRefreshTokenFamilyInTx(
-  tx: DbPort,
-  familyId: string,
-  nowIso: string
-): Promise<void> {
-  await tx.query(
-    `UPDATE core.refresh_tokens SET revoked_at = $1 WHERE family_id = $2 AND revoked_at IS NULL`,
-    [nowIso, familyId]
-  );
+export async function revokeRefreshTokenFamilyInTx(tx: DbPort, familyId: string, nowIso: string): Promise<void> {
+  await tx.query(`UPDATE core.refresh_tokens SET revoked_at = $1 WHERE family_id = $2 AND revoked_at IS NULL`, [nowIso, familyId]);
 }
 
-export async function markRefreshTokenRotatedInTx(
-  tx: DbPort,
-  tokenHash: string,
-  nowIso: string
-): Promise<void> {
-  await tx.query(
-    `UPDATE core.refresh_tokens SET rotated_at = $1 WHERE token_hash = $2`,
-    [nowIso, tokenHash]
-  );
+export async function markRefreshTokenRotatedInTx(tx: DbPort, tokenHash: string, nowIso: string): Promise<void> {
+  await tx.query(`UPDATE core.refresh_tokens SET rotated_at = $1 WHERE token_hash = $2`, [nowIso, tokenHash]);
 }
 
-export async function revokeRefreshTokenByHashInTx(
-  tx: DbPort,
-  tokenHash: string,
-  nowIso: string
-): Promise<void> {
-  await tx.query(
-    `UPDATE core.refresh_tokens SET revoked_at = $1 WHERE token_hash = $2 AND revoked_at IS NULL`,
-    [nowIso, tokenHash]
-  );
+export async function revokeRefreshTokenByHashInTx(tx: DbPort, tokenHash: string, nowIso: string): Promise<void> {
+  await tx.query(`UPDATE core.refresh_tokens SET revoked_at = $1 WHERE token_hash = $2 AND revoked_at IS NULL`, [nowIso, tokenHash]);
 }
 
 export async function revokeAllUserRefreshTokensInTx(
@@ -490,7 +448,7 @@ export async function exportCallerPrivacyData(
     entityRefId: string | null;
   }
 ) {
-  const [userRes, fshRes, buyRes, auditRes] = await Promise.all([
+  const [userRes, fshRes, buyRes, bankRes, auditRes] = await Promise.all([
     db.query<Record<string, unknown>>(
       `SELECT user_id, tenant_id, phone_e164, full_name, role, entity_ref_id, is_active,
               preferred_locale, consent_version, consent_at, erased_at
@@ -509,6 +467,15 @@ export async function exportCallerPrivacyData(
           [params.entityRefId, params.tenantId]
         )
       : Promise.resolve({ rows: [] }),
+    params.entityRefId
+      ? db.query<Record<string, unknown>>(
+          `SELECT bank_account_id, beneficiary_type, beneficiary_entity_id, holder_name,
+                  ifsc_code, account_number_masked, verification_status, verified_at, erased_at
+           FROM harbour.beneficiary_bank_accounts
+           WHERE beneficiary_entity_id = $1 AND tenant_id = $2`,
+          [params.entityRefId, params.tenantId]
+        )
+      : Promise.resolve({ rows: [] }),
     db.query<Record<string, unknown>>(
       `SELECT audit_id, action_code, target_type, target_id, details_json, created_at
        FROM core.audit_logs WHERE actor_user_id = $1 AND tenant_id = $2 ORDER BY created_at DESC LIMIT 100`,
@@ -519,6 +486,7 @@ export async function exportCallerPrivacyData(
     user: userRes.rows[0] ?? null,
     fishermanProfile: fshRes.rows[0] ?? null,
     buyerProfile: buyRes.rows[0] ?? null,
+    beneficiaryBankAccounts: bankRes.rows,
     personalAuditLogs: auditRes.rows,
   };
 }
@@ -581,6 +549,27 @@ export async function executePersonalDataErasureInTx(
       `UPDATE harbour.buyers
        SET buyer_name = $1, gstin = NULL, bank_guarantee_ref = NULL, erased_at = $2
        WHERE buyer_id = $3 AND tenant_id = $4`,
+      [
+        `ERASED-${params.entityRefId}`,
+        params.nowIso,
+        params.entityRefId,
+        params.tenantId,
+      ]
+    );
+    await tx.query(
+      `UPDATE harbour.beneficiary_bank_accounts
+       SET holder_name = $1,
+           ifsc_code = 'ERASED00000',
+           account_number_ciphertext = 'ERASED',
+           account_number_masked = 'ERASED',
+           account_number_hash = 'ERASED',
+           bank_name = NULL,
+           branch_name = NULL,
+           verification_status = 'ERASED',
+           is_active = false,
+           erased_at = $2,
+           updated_at = $2
+       WHERE beneficiary_entity_id = $3 AND tenant_id = $4`,
       [
         `ERASED-${params.entityRefId}`,
         params.nowIso,

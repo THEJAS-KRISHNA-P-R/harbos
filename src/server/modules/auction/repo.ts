@@ -8,37 +8,46 @@ export async function fetchAllocationsKeysetPage(
     limitPlusOne: number;
     cursor?: { ts: string; id: string } | null;
     buyerId?: string | undefined;
+    fishermanId?: string | undefined;
     lotId?: string | undefined;
     sessionId?: string | undefined;
   }
 ) {
-  const conditions: string[] = ['tenant_id = $1'];
+  const conditions: string[] = ['a.tenant_id = $1'];
   const values: unknown[] = [params.tenantId];
 
   if (params.buyerId) {
     values.push(params.buyerId);
-    conditions.push(`buyer_id = $${values.length}`);
+    conditions.push(`a.buyer_id = $${values.length}`);
+  }
+  if (params.fishermanId) {
+    values.push(params.fishermanId);
+    conditions.push(`l.fisherman_id = $${values.length}`);
   }
   if (params.lotId) {
     values.push(params.lotId);
-    conditions.push(`lot_id = $${values.length}`);
+    conditions.push(`a.lot_id = $${values.length}`);
   }
   if (params.sessionId) {
     values.push(params.sessionId);
-    conditions.push(`session_id = $${values.length}`);
+    conditions.push(`a.session_id = $${values.length}`);
   }
   if (params.cursor) {
     values.push(params.cursor.ts, params.cursor.id);
     conditions.push(
-      `(created_at, allocation_id) < ($${values.length - 1}, $${values.length})`
+      `(a.created_at, a.allocation_id) < ($${values.length - 1}, $${values.length})`
     );
   }
 
   values.push(params.limitPlusOne);
+  const joinSql = params.fishermanId
+    ? `JOIN auction.lots l ON l.tenant_id = a.tenant_id AND l.lot_id = a.lot_id`
+    : '';
   const res = await db.query<Record<string, unknown>>(
-    `SELECT * FROM auction.sale_allocations
+    `SELECT a.* FROM auction.sale_allocations a
+     ${joinSql}
      WHERE ${conditions.join(' AND ')}
-     ORDER BY created_at DESC, allocation_id DESC
+     ORDER BY a.created_at DESC, a.allocation_id DESC
      LIMIT $${values.length}`,
     values
   );
@@ -96,6 +105,7 @@ export interface LiveFloorBidRow {
 export interface AuctionSessionRow {
   readonly session_id: string;
   readonly tenant_id: string;
+  readonly floor_id: string | null;
   readonly session_code: string;
   readonly auction_mode: AuctionMode;
   readonly status: string;
@@ -395,7 +405,7 @@ export async function lockAuctionSessionForLeaseInTx(
   sessionId: string
 ): Promise<AuctionSessionRow | null> {
   const res = await tx.query<AuctionSessionRow>(
-    `SELECT session_id, tenant_id, session_code, auction_mode, status,
+    `SELECT session_id, tenant_id, floor_id, session_code, auction_mode, status,
             leader_device_id, fencing_token, lease_expires_at
      FROM auction.sessions
      WHERE tenant_id = $1 AND session_id = $2
@@ -421,7 +431,7 @@ export async function updateAuctionSessionLeaseInTx(
          fencing_token = $2,
          lease_expires_at = $3
      WHERE tenant_id = $4 AND session_id = $5
-     RETURNING session_id, tenant_id, session_code, auction_mode, status,
+     RETURNING session_id, tenant_id, floor_id, session_code, auction_mode, status,
                leader_device_id, fencing_token, lease_expires_at`,
     [
       params.leaderDeviceId,
@@ -445,7 +455,7 @@ export async function closeAuctionSessionInTx(
      SET status = 'CLOSED',
          lease_expires_at = $1
      WHERE tenant_id = $2 AND session_id = $3
-     RETURNING session_id, tenant_id, session_code, auction_mode, status,
+     RETURNING session_id, tenant_id, floor_id, session_code, auction_mode, status,
                leader_device_id, fencing_token, lease_expires_at`,
     [closedAtIso, tenantId, sessionId]
   );

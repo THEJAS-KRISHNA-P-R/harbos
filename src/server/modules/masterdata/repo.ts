@@ -371,6 +371,7 @@ export async function upsertAuctionSessionInTx(
   params: {
     sessionId: string;
     tenantId: string;
+    floorId: string;
     sessionCode: string;
     auctionMode: AuctionMode;
     leaderDeviceId: string;
@@ -380,16 +381,33 @@ export async function upsertAuctionSessionInTx(
     dutchFloorPricePaise: string;
     status: 'OPEN' | 'PAUSED' | 'CLOSED';
   }
-): Promise<void> {
+): Promise<{ carriedOverLotsCount: number }> {
+  const primaryFloorId = `FLR-${params.tenantId}-01`;
+  if (params.floorId === primaryFloorId) {
+    const nowIso = new Date().toISOString();
+    await tx.query(
+      `INSERT INTO auction.floors (
+         floor_id, tenant_id, floor_code, name_en, name_ml,
+         auction_mode, min_bid_increment_paise, dutch_interval_sec,
+         is_active, created_at, updated_at
+       ) VALUES ($1, $2, 'PIT-01', 'Main Auction Pit 1', 'പ്രധാന ലേല തട്ട് 1', 'PHYSICAL_SHOUT', 1000, 3, true, $3, $3)
+       ON CONFLICT (floor_id) DO NOTHING`,
+      [primaryFloorId, params.tenantId, nowIso]
+    );
+  }
+
   await tx.query(
     `INSERT INTO auction.sessions (
-       session_id, tenant_id, session_code, auction_mode, active_lot_id,
+       session_id, tenant_id, floor_id, session_code, auction_mode, active_lot_id,
        leader_device_id, fencing_token, lease_expires_at,
        dutch_start_price_paise, dutch_floor_price_paise, status
-     ) VALUES ($1, $2, $3, $4, NULL, $5, $6, $7, $8, $9, $10)
+     ) VALUES ($1, $2, $3, $4, $5, NULL, $6, $7, $8, $9, $10, $11)
      ON CONFLICT (session_id) DO UPDATE
-       SET session_code = EXCLUDED.session_code, auction_mode = EXCLUDED.auction_mode,
-           leader_device_id = EXCLUDED.leader_device_id, fencing_token = EXCLUDED.fencing_token,
+       SET floor_id = EXCLUDED.floor_id,
+           session_code = EXCLUDED.session_code,
+           auction_mode = EXCLUDED.auction_mode,
+           leader_device_id = EXCLUDED.leader_device_id,
+           fencing_token = EXCLUDED.fencing_token,
            lease_expires_at = EXCLUDED.lease_expires_at,
            dutch_start_price_paise = EXCLUDED.dutch_start_price_paise,
            dutch_floor_price_paise = EXCLUDED.dutch_floor_price_paise,
@@ -398,6 +416,7 @@ export async function upsertAuctionSessionInTx(
     [
       params.sessionId,
       params.tenantId,
+      params.floorId,
       params.sessionCode,
       params.auctionMode,
       params.leaderDeviceId,
@@ -408,6 +427,27 @@ export async function upsertAuctionSessionInTx(
       params.status,
     ]
   );
+
+  let carriedOverLotsCount = 0;
+  if (params.status === 'OPEN') {
+    const isPrimary = params.floorId === primaryFloorId;
+    const carryRes = await tx.query<{ lot_id: string }>(
+      `UPDATE auction.lots
+       SET status = 'OPEN_FOR_AUCTION',
+           unsold_resolution = NULL,
+           unsold_at = NULL
+       WHERE tenant_id = $1
+         AND status = 'UNSOLD'
+         AND unsold_resolution = 'CARRY_OVER'
+         AND available_boxes > 0
+         AND (floor_id = $2 OR ($3::boolean AND floor_id IS NULL))
+       RETURNING lot_id`,
+      [params.tenantId, params.floorId, isPrimary]
+    );
+    carriedOverLotsCount = carryRes.rows.length;
+  }
+
+  return { carriedOverLotsCount };
 }
 
 export async function softDeactivateMasterdataEntityInTx(

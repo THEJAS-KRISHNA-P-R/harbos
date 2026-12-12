@@ -46,6 +46,7 @@ export async function postJournalInTx(
       | 'SALE_ALLOCATION'
       | 'REVERSAL'
       | 'PAYOUT_BATCH'
+      | 'PAYOUT_REVERSAL'
       | 'BONUS_RELEASE'
       | 'BUYER_RECEIPT';
     referenceId: string;

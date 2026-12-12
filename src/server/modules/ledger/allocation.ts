@@ -11,6 +11,7 @@ import {
   buildSaleJournalEntries,
 } from '@shared/domain/ledger-hash.ts';
 import { ACT_16_2021_CITATIONS } from '@shared/contracts/statute.ts';
+import { businessDate } from '@shared/domain/business-date.ts';
 import type { AuctionMode } from '@shared/ids.ts';
 import { postJournalInTx } from './posting.ts';
 import {
@@ -148,6 +149,14 @@ export async function allocateLotSale(
       );
     }
 
+    if (lot.status === 'VOIDED' || lot.status === 'WITHDRAWN' || lot.status === 'UNSOLD') {
+      throw new AppError(
+        'CONFLICT',
+        `Lot ${lot.lot_code} is ${lot.status} and cannot be allocated.`,
+        409
+      );
+    }
+
     if (
       !lot.inspection_grade ||
       lot.status === 'WEIGHED_PENDING_INSPECTION' ||
@@ -188,15 +197,17 @@ export async function allocateLotSale(
       );
     }
 
-    const todayDate = input.nowIso.slice(0, 10);
+    const todayDate = businessDate(input.nowIso, tenant.timezone);
+    const validFrom = businessDate(licence.valid_from, tenant.timezone);
+    const validUntil = businessDate(licence.valid_until, tenant.timezone);
     if (
       licence.status !== 'ACTIVE' ||
-      todayDate < licence.valid_from.slice(0, 10) ||
-      todayDate > licence.valid_until.slice(0, 10)
+      todayDate < validFrom ||
+      todayDate > validUntil
     ) {
       throw new AppError(
         'FORBIDDEN',
-        `Auctioneer licence ${licence.licence_no} is ${licence.status} (valid ${licence.valid_from.slice(0, 10)} to ${licence.valid_until.slice(0, 10)}) — blocked under ${ACT_16_2021_CITATIONS.AUCTIONEER_LICENCE_VALIDITY}.`,
+        `Auctioneer licence ${licence.licence_no} is ${licence.status} (valid ${validFrom} to ${validUntil}, harbour business date ${todayDate} ${tenant.timezone}) — blocked under ${ACT_16_2021_CITATIONS.AUCTIONEER_LICENCE_VALIDITY}.`,
         422
       );
     }

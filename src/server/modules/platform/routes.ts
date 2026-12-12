@@ -1,3 +1,5 @@
+import { config } from '@server/config.ts';
+import { AppError } from '@server/platform/errors.ts';
 import { route } from '@server/platform/http-route.ts';
 import {
   formatPrometheusMetrics,
@@ -96,15 +98,20 @@ export const platformRoutes = [
     method: 'POST',
     path: '/api/v1/engineering/proofs/:proofKind',
     roles: ['HARBOUR_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'],
-    summary: 'Execute real-time PostgreSQL invariant proofs (concurrency, tamper, RLS, fencing)',
+    demoOnly: true,
+    summary: 'Execute real-time PostgreSQL invariant proofs (demo mode only; rolled back)',
     tags: ['platform'],
     params: EngineeringProofParamsSchema,
-    handler: async (ctx) =>
-      runLiveEngineeringProof(ctx.rawDb, {
+    handler: async (ctx) => {
+      if (config.NODE_ENV === 'production' || !ctx.demoMode) {
+        throw new AppError('NOT_FOUND', 'API route not found', 404);
+      }
+      return runLiveEngineeringProof(ctx.rawDb, {
         tenantId: ctx.auth!.tenantId,
         actorUserId: ctx.auth!.sub,
         proofKind: ctx.params.proofKind,
-      }),
+      });
+    },
   }),
 
   route({

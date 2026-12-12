@@ -51,6 +51,11 @@ describe('M0 & M3 Foundation — Config Safety, WCAG Contrast, Boundaries & RBAC
     envMap.DATABASE_PLATFORM_URL = 'postgresql://harbour_platform:testpass@127.0.0.1:5432/harbouros';
     envMap.JWT_ACCESS_SECRET = crypto.randomBytes(32).toString('hex');
     envMap.QR_HMAC_SECRET = crypto.randomBytes(32).toString('hex');
+    envMap.PAYMENTS_WEBHOOK_SECRET = crypto.randomBytes(32).toString('hex');
+    envMap.BANK_NODAL_WEBHOOK_SECRET = crypto.randomBytes(32).toString('hex');
+    envMap.APP_ENCRYPTION_KEY = crypto.randomBytes(32).toString('hex');
+    envMap.RAZORPAY_KEY_ID = 'rzp_live_test_id';
+    envMap.RAZORPAY_KEY_SECRET = crypto.randomBytes(24).toString('hex');
     envMap.MSG91_AUTH_KEY = crypto.randomBytes(16).toString('hex');
     envMap.MSG91_OTP_TEMPLATE_ID = '1207160000000000001';
 
@@ -60,6 +65,7 @@ describe('M0 & M3 Foundation — Config Safety, WCAG Contrast, Boundaries & RBAC
     assert.equal(parsed.OTP_DEV_ECHO, false);
     assert.equal(parsed.SMS_PROVIDER, 'msg91');
     assert.equal(parsed.WHATSAPP_PROVIDER, 'noop');
+    assert.equal(parsed.PAYMENTS_PROVIDER, 'razorpay');
   });
 
   it('verifies all 17 §11.1 Navy-on-Off-White token pairs pass WCAG 2.1 AA contrast thresholds', () => {

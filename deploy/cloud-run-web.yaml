@@ -24,10 +24,10 @@ spec:
         run.googleapis.com/startup-cpu-boost: "true"
     spec:
       containerConcurrency: 80
-      timeoutSeconds: 30
+      timeoutSeconds: 3600
       containers:
         - image: IMAGE_PLACEHOLDER
-          command: ["node", "--import", "tsx", "src/server/entry/web.ts"]
+          command: ["node", "dist/server/web.js"]
           resources:
             limits:
               cpu: "2000m"
@@ -50,6 +50,10 @@ spec:
               value: "msg91"
             - name: MSG91_SENDER_ID
               value: "HARBOS"
+            - name: PAYMENTS_PROVIDER
+              value: "razorpay"
+            - name: BANK_VERIFICATION_PROVIDER
+              value: "manual_only"
             - name: DATABASE_URL
               valueFrom:
                 secretKeyRef:
@@ -69,6 +73,31 @@ spec:
               valueFrom:
                 secretKeyRef:
                   name: harbouros-qr-hmac-secret
+                  key: latest
+            - name: PAYMENTS_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: harbouros-payments-webhook-secret
+                  key: latest
+            - name: BANK_NODAL_WEBHOOK_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: harbouros-bank-nodal-webhook-secret
+                  key: latest
+            - name: APP_ENCRYPTION_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: harbouros-app-encryption-key
+                  key: latest
+            - name: RAZORPAY_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: harbouros-razorpay-key-id
+                  key: latest
+            - name: RAZORPAY_KEY_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: harbouros-razorpay-key-secret
                   key: latest
             - name: MSG91_AUTH_KEY
               valueFrom:

@@ -1,4 +1,7 @@
 export {
+  runSqlMigrations,
+  verifySqlMigrations,
+  type MigrationRecord,
   claimIdempotencyKeyInTx,
   lockExistingIdempotencyKeyInTx,
   completeIdempotencyKeyInTx,

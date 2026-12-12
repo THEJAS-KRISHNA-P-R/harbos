@@ -9,5 +9,6 @@ export const EngineeringProofParamsSchema = z.object({
     'tamper-attempt',
     'rls-isolation',
     'fencing-guard',
+    'auction-rush',
   ]),
 });

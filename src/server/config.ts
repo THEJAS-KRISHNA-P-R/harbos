@@ -28,6 +28,20 @@ const RawEnvSchema = z.object({
   JWT_REFRESH_SECRET: z.string().optional().default(''),
   JWT_HS256_SECRET: z.string().optional().default(''),
   QR_HMAC_SECRET: z.string().optional().default(''),
+  PAYMENTS_WEBHOOK_SECRET: z.string().optional().default(''),
+  BANK_NODAL_WEBHOOK_SECRET: z.string().optional().default(''),
+  APP_ENCRYPTION_KEY: z.string().optional().default(''),
+  PAYMENTS_PROVIDER: lowerPreprocess(z.enum(['razorpay', 'local_test']).default('local_test')),
+  RAZORPAY_KEY_ID: z.string().optional().default(''),
+  RAZORPAY_KEY_SECRET: z.string().optional().default(''),
+  RAZORPAY_API_BASE_URL: z.string().optional().default('https://api.razorpay.com'),
+  BANK_VERIFICATION_PROVIDER: lowerPreprocess(
+    z.enum(['razorpayx', 'manual_only']).default('manual_only')
+  ),
+  RAZORPAYX_KEY_ID: z.string().optional().default(''),
+  RAZORPAYX_KEY_SECRET: z.string().optional().default(''),
+  RAZORPAYX_ACCOUNT_NUMBER: z.string().optional().default(''),
+  RAZORPAYX_API_BASE_URL: z.string().optional().default('https://api.razorpay.com'),
   TRUST_PROXY: z.string().optional().default('false'),
   OTP_DEV_ECHO: boolEnvSchema,
   DEMO_MODE: boolEnvSchema,
@@ -66,6 +80,18 @@ export interface AppConfig {
   readonly JWT_ACCESS_SECRET: string;
   readonly JWT_REFRESH_SECRET: string;
   readonly QR_HMAC_SECRET: string;
+  readonly PAYMENTS_WEBHOOK_SECRET: string;
+  readonly BANK_NODAL_WEBHOOK_SECRET: string;
+  readonly APP_ENCRYPTION_KEY: string;
+  readonly PAYMENTS_PROVIDER: 'razorpay' | 'local_test';
+  readonly RAZORPAY_KEY_ID: string;
+  readonly RAZORPAY_KEY_SECRET: string;
+  readonly RAZORPAY_API_BASE_URL: string;
+  readonly BANK_VERIFICATION_PROVIDER: 'razorpayx' | 'manual_only';
+  readonly RAZORPAYX_KEY_ID: string;
+  readonly RAZORPAYX_KEY_SECRET: string;
+  readonly RAZORPAYX_ACCOUNT_NUMBER: string;
+  readonly RAZORPAYX_API_BASE_URL: string;
   readonly TRUST_PROXY: string;
   readonly OTP_DEV_ECHO: boolean;
   readonly DEMO_MODE: boolean;
@@ -92,6 +118,24 @@ export interface AppConfig {
 
 const WEAK_SECRET_RE = /replace|dev-|secret-0|placeholder|changeme/i;
 
+function assertDistinctNonEmptySecrets(
+  entries: ReadonlyArray<{ name: string; value: string }>
+): void {
+  for (let i = 0; i < entries.length; i += 1) {
+    const a = entries[i]!;
+    if (!a.value) continue;
+    for (let j = i + 1; j < entries.length; j += 1) {
+      const b = entries[j]!;
+      if (!b.value) continue;
+      if (a.value === b.value) {
+        throw new Error(
+          `FATAL [config]: ${a.name} and ${b.name} must be distinct secrets (secret reuse across purposes is forbidden).`
+        );
+      }
+    }
+  }
+}
+
 export function parseEnvConfig(rawEnv: Record<string, string | undefined>): AppConfig {
   const parsed = RawEnvSchema.parse(rawEnv);
   const dbUrl = (parsed.DATABASE_URL || parsed.PG_CONNECTION_STRING).trim();
@@ -101,9 +145,26 @@ export function parseEnvConfig(rawEnv: Record<string, string | undefined>): AppC
   const rawAccess = (parsed.JWT_ACCESS_SECRET || parsed.JWT_HS256_SECRET).trim();
   const rawRefresh = parsed.JWT_REFRESH_SECRET.trim();
   const rawQr = parsed.QR_HMAC_SECRET.trim();
+  const rawPaymentsWebhook = parsed.PAYMENTS_WEBHOOK_SECRET.trim();
+  const rawBankNodalWebhook = parsed.BANK_NODAL_WEBHOOK_SECRET.trim();
+  const rawEncryptionKey = parsed.APP_ENCRYPTION_KEY.trim();
   const msg91AuthKey = parsed.MSG91_AUTH_KEY.trim();
   const msg91SenderId = parsed.MSG91_SENDER_ID.trim();
   const msg91TemplateId = parsed.MSG91_OTP_TEMPLATE_ID.trim();
+  const razorpayKeyId = parsed.RAZORPAY_KEY_ID.trim();
+  const razorpayKeySecret = parsed.RAZORPAY_KEY_SECRET.trim();
+  const razorpayxKeyId = parsed.RAZORPAYX_KEY_ID.trim();
+  const razorpayxKeySecret = parsed.RAZORPAYX_KEY_SECRET.trim();
+  const razorpayxAccountNumber = parsed.RAZORPAYX_ACCOUNT_NUMBER.trim();
+
+  // Fail closed in any environment if explicitly configured purpose secrets collide.
+  assertDistinctNonEmptySecrets([
+    { name: 'JWT_ACCESS_SECRET', value: rawAccess },
+    { name: 'QR_HMAC_SECRET', value: rawQr },
+    { name: 'PAYMENTS_WEBHOOK_SECRET', value: rawPaymentsWebhook },
+    { name: 'BANK_NODAL_WEBHOOK_SECRET', value: rawBankNodalWebhook },
+    { name: 'APP_ENCRYPTION_KEY', value: rawEncryptionKey },
+  ]);
 
   if (parsed.NODE_ENV === 'production') {
     if (parsed.AISTUDIO_PREVIEW) {
@@ -162,14 +223,45 @@ export function parseEnvConfig(rawEnv: Record<string, string | undefined>): AppC
         'FATAL [config]: QR_HMAC_SECRET must be at least 32 bytes when NODE_ENV=production.'
       );
     }
-    if (rawAccess === rawQr) {
+    if (Buffer.byteLength(rawPaymentsWebhook, 'utf8') < 32) {
       throw new Error(
-        'FATAL [config]: JWT_ACCESS_SECRET and QR_HMAC_SECRET must be distinct secrets when NODE_ENV=production.'
+        'FATAL [config]: PAYMENTS_WEBHOOK_SECRET must be at least 32 bytes when NODE_ENV=production.'
+      );
+    }
+    if (Buffer.byteLength(rawBankNodalWebhook, 'utf8') < 32) {
+      throw new Error(
+        'FATAL [config]: BANK_NODAL_WEBHOOK_SECRET must be at least 32 bytes when NODE_ENV=production.'
+      );
+    }
+    if (Buffer.byteLength(rawEncryptionKey, 'utf8') < 32) {
+      throw new Error(
+        'FATAL [config]: APP_ENCRYPTION_KEY must be at least 32 bytes when NODE_ENV=production.'
+      );
+    }
+    if (parsed.PAYMENTS_PROVIDER === 'local_test') {
+      throw new Error(
+        'FATAL [config]: PAYMENTS_PROVIDER=local_test is strictly forbidden when NODE_ENV=production (configure razorpay).'
+      );
+    }
+    if (parsed.PAYMENTS_PROVIDER === 'razorpay' && (!razorpayKeyId || !razorpayKeySecret)) {
+      throw new Error(
+        'FATAL [config]: RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are required when NODE_ENV=production and PAYMENTS_PROVIDER=razorpay.'
+      );
+    }
+    if (
+      parsed.BANK_VERIFICATION_PROVIDER === 'razorpayx' &&
+      (!razorpayxKeyId || !razorpayxKeySecret || !razorpayxAccountNumber)
+    ) {
+      throw new Error(
+        'FATAL [config]: RAZORPAYX_KEY_ID, RAZORPAYX_KEY_SECRET, and RAZORPAYX_ACCOUNT_NUMBER are required when NODE_ENV=production and BANK_VERIFICATION_PROVIDER=razorpayx.'
       );
     }
     if (
       WEAK_SECRET_RE.test(rawAccess) ||
       WEAK_SECRET_RE.test(rawQr) ||
+      WEAK_SECRET_RE.test(rawPaymentsWebhook) ||
+      WEAK_SECRET_RE.test(rawBankNodalWebhook) ||
+      WEAK_SECRET_RE.test(rawEncryptionKey) ||
       (rawRefresh && WEAK_SECRET_RE.test(rawRefresh))
     ) {
       throw new Error(
@@ -203,6 +295,27 @@ export function parseEnvConfig(rawEnv: Record<string, string | undefined>): AppC
         ? rawRefresh || rawAccess
         : ensureSecret(rawRefresh),
     QR_HMAC_SECRET: parsed.NODE_ENV === 'production' ? rawQr : ensureSecret(rawQr),
+    PAYMENTS_WEBHOOK_SECRET:
+      parsed.NODE_ENV === 'production'
+        ? rawPaymentsWebhook
+        : ensureSecret(rawPaymentsWebhook),
+    BANK_NODAL_WEBHOOK_SECRET:
+      parsed.NODE_ENV === 'production'
+        ? rawBankNodalWebhook
+        : ensureSecret(rawBankNodalWebhook),
+    APP_ENCRYPTION_KEY:
+      parsed.NODE_ENV === 'production'
+        ? rawEncryptionKey
+        : ensureSecret(rawEncryptionKey),
+    PAYMENTS_PROVIDER: parsed.PAYMENTS_PROVIDER,
+    RAZORPAY_KEY_ID: razorpayKeyId,
+    RAZORPAY_KEY_SECRET: razorpayKeySecret,
+    RAZORPAY_API_BASE_URL: parsed.RAZORPAY_API_BASE_URL.trim() || 'https://api.razorpay.com',
+    BANK_VERIFICATION_PROVIDER: parsed.BANK_VERIFICATION_PROVIDER,
+    RAZORPAYX_KEY_ID: razorpayxKeyId,
+    RAZORPAYX_KEY_SECRET: razorpayxKeySecret,
+    RAZORPAYX_ACCOUNT_NUMBER: razorpayxAccountNumber,
+    RAZORPAYX_API_BASE_URL: parsed.RAZORPAYX_API_BASE_URL.trim() || 'https://api.razorpay.com',
     TRUST_PROXY: parsed.TRUST_PROXY,
     OTP_DEV_ECHO: parsed.NODE_ENV === 'production' ? false : parsed.OTP_DEV_ECHO,
     DEMO_MODE: parsed.NODE_ENV === 'production' ? false : parsed.DEMO_MODE,

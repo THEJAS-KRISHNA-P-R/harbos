@@ -6,6 +6,31 @@ export const ListLotsQuerySchema = KeysetQuerySchema.extend({
   status: z.string().optional(),
   vesselId: z.string().min(1).optional(),
   speciesId: z.string().min(1).optional(),
+  fishermanId: z.string().min(1).optional(),
+  businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  floorId: z.string().min(1).optional(),
+});
+
+export const ListOpenLotsQuerySchema = z.object({
+  cursor: z.string().min(1).optional(),
+  limit: z.coerce.number().int().min(1).max(500).optional(),
+  status: z
+    .enum([
+      'ALL_OPEN',
+      'WEIGHED_PENDING_INSPECTION',
+      'OPEN_FOR_AUCTION',
+      'PARTIALLY_SOLD',
+      'UNSOLD',
+    ])
+    .optional()
+    .default('ALL_OPEN'),
+  businessDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  floorId: z.string().min(1).optional(),
+  speciesId: z.string().min(1).optional(),
+  includeAllDates: z
+    .enum(['true', 'false', '1', '0'])
+    .optional()
+    .transform((v) => v === 'true' || v === '1'),
 });
 
 export const CreateLotBodySchema = z.object({
@@ -16,6 +41,7 @@ export const CreateLotBodySchema = z.object({
   coreTempC: z.number().optional(),
   weightSource: z.string().optional(),
   supervisorPin: z.string().optional(),
+  floorId: z.string().min(1).optional(),
 });
 
 export const LotIdParamsSchema = z.object({
@@ -42,6 +68,20 @@ export const InspectLotBodySchema = z
     message: 'grade (or inspectionGrade) is required',
     path: ['grade'],
   });
+
+export const VoidLotBodySchema = z.object({
+  reason: z.string().trim().min(5, 'Void reason must be at least 5 characters').max(400),
+});
+
+export const WithdrawLotBodySchema = z.object({
+  reason: z.string().trim().min(3, 'Withdrawal reason is required').max(400),
+});
+
+export const CorrectLotWeightBodySchema = z.object({
+  netGrams: z.union([z.number().int().positive(), z.string().regex(/^[1-9]\d*$/)]),
+  totalBoxes: z.number().int().positive().optional(),
+  reason: z.string().trim().min(5, 'Weight correction reason must be at least 5 characters').max(400),
+});
 
 export const AiAssistBodySchema = z.object({
   speciesNameEn: z.string().optional(),

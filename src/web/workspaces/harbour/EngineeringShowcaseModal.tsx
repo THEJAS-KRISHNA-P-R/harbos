@@ -122,7 +122,7 @@ export const EngineeringShowcaseModal: React.FC<{
   readonly data: BootstrapData;
   readonly onClose: () => void;
   readonly onRefresh: () => Promise<void>;
-}> = ({ open, initialTab, token, data, onClose, onRefresh }) => {
+}> = ({ open, initialTab, token, onClose, onRefresh }) => {
   const [activeTab, setActiveTab] = useState<'rush' | 'proofs'>(initialTab);
   const [rushSteps, setRushSteps] = useState<ReadonlyArray<RushStepState>>(INITIAL_RUSH_STEPS);
   const [rushRunning, setRushRunning] = useState(false);
@@ -163,199 +163,73 @@ export const EngineeringShowcaseModal: React.FC<{
 
   if (!open) return null;
 
-  const updateStep = (
-    id: string,
-    patch: Partial<Pick<RushStepState, 'status' | 'elapsedMs' | 'detail'>>
-  ) => {
-    setRushSteps((prev) =>
-      prev.map((step) => (step.id === id ? { ...step, ...patch } : step))
-    );
-  };
-
   const handleRunHarbourRush = async () => {
     setRushRunning(true);
     setRushError(null);
     setRushSummary(null);
-    setRushSteps(INITIAL_RUSH_STEPS);
+    setRushSteps(
+      INITIAL_RUSH_STEPS.map((step) => ({
+        id: step.id,
+        label: step.label,
+        endpoint: step.endpoint,
+        status: 'running' as const,
+      }))
+    );
 
     const startedTotal = performance.now();
     try {
-      const vessel =
-        data.vessels.find((v) => !v.has_active_society_loan) ?? data.vessels[0];
-      const species =
-        data.species.find((s) => s.code === 'NEYMEEN') ??
-        data.species.find((s) => s.code === 'AVOLI') ??
-        data.species[0];
-      const licence =
-        data.licences.find((l) => l.status === 'ACTIVE') ?? data.licences[0];
-      const buyer1 = data.buyers[0];
-      const buyer2 = data.buyers[1] ?? data.buyers[0];
+      const res = await apiRequest<
+        EngineeringProofResult & {
+          readonly rolledBack?: boolean;
+          readonly rushSummary?: {
+            readonly lotCode: string;
+            readonly speciesName: string;
+            readonly buyerName: string;
+            readonly grossPaise: string;
+            readonly fishermanNetPaise: string;
+            readonly headHash: string;
+            readonly entryCount: number;
+            readonly totalMs: number;
+            readonly rolledBack: boolean;
+            readonly steps: ReadonlyArray<{
+              readonly id: string;
+              readonly elapsedMs: number;
+              readonly detail: string;
+            }>;
+          };
+        }
+      >('/api/v1/engineering/proofs/auction-rush', {
+        method: 'POST',
+        token,
+      });
 
-      const sessionsResp = await apiRequest<{
-        rows?: ReadonlyArray<{
-          session_id: string;
-          fencing_token: number;
-          status: string;
-        }>;
-      }>('/api/v1/masterdata/sessions', { token });
-      const activeSession =
-        sessionsResp.rows?.find((s) => s.status === 'OPEN') ??
-        sessionsResp.rows?.[0] ??
-        (data.allocations[0]
-          ? {
-              session_id: data.allocations[0].session_id,
-              fencing_token: data.allocations[0].fencing_token,
-              status: 'OPEN',
-            }
-          : null);
-
-      if (!vessel || !species || !activeSession || !licence || !buyer1 || !buyer2) {
-        throw new Error('Active harbour fixtures (vessel, species, session, licence, buyer) are required.');
+      const summary = res.rushSummary;
+      if (!summary) {
+        throw new Error('Auction rush dry-run did not return a step summary.');
       }
 
-      const session = activeSession;
-
-      const floorPaise = BigInt(species.floor_price_paise_per_kg);
-      const openingBid = floorPaise + 40_00n;
-      const winningBid = floorPaise + 85_00n;
-      const runTag = crypto.randomUUID().slice(0, 8).toUpperCase();
-
-      // Step 1: Weigh lot
-      updateStep('weigh', { status: 'running' });
-      const t1 = performance.now();
-      const createdLot = await apiRequest<{ lotId: string; lotCode: string; qrSignature: string }>(
-        '/api/v1/lots',
-        {
-          method: 'POST',
-          token,
-          idempotencyKey: `RUSH-LOT-${runTag}`,
-          body: {
-            vesselId: vessel.vessel_id,
-            speciesId: species.species_id,
-            totalBoxes: 6,
-            netGrams: 150000,
-            coreTempC: 1.6,
-            weightSource: 'BLE_SCALE',
-          },
-        }
+      const stepMap = new Map(summary.steps.map((s) => [s.id, s]));
+      setRushSteps(
+        INITIAL_RUSH_STEPS.map((step) => {
+          const report = stepMap.get(step.id);
+          return {
+            ...step,
+            status: 'done' as const,
+            elapsedMs: report?.elapsedMs ?? 1,
+            detail: report?.detail ?? 'Completed inside rolled-back transaction',
+          };
+        })
       );
-      updateStep('weigh', {
-        status: 'done',
-        elapsedMs: Math.max(1, Math.round(performance.now() - t1)),
-        detail: `${createdLot.lotCode} · 6 boxes (150.0 kg ${species.name_en}) · QR sig ${createdLot.qrSignature.slice(0, 12)}…`,
-      });
-
-      // Step 2: Quality inspection (§21)
-      updateStep('inspect', { status: 'running' });
-      const t2 = performance.now();
-      await apiRequest(`/api/v1/lots/${createdLot.lotId}/inspect`, {
-        method: 'POST',
-        token,
-        body: {
-          grade: 'A_EXPORT',
-          coreTempC: 1.6,
-          notes: 'Live 5:00 AM Harbour Rush organoleptic & temperature pass (§21)',
-          overrideReason: 'Harbour Secretary audited §21 release for live clearing cycle',
-        },
-      });
-      updateStep('inspect', {
-        status: 'done',
-        elapsedMs: Math.max(1, Math.round(performance.now() - t2)),
-        detail: 'Grade A_EXPORT · Core 1.6°C · Cleared for Auction Pit',
-      });
-
-      // Step 3: Put active lot on SSE floor & place 2 competing live bids
-      updateStep('floor', { status: 'running' });
-      const t3 = performance.now();
-      await apiRequest('/api/v1/auction/floor/active-lot', {
-        method: 'POST',
-        token,
-        body: {
-          lotId: createdLot.lotId,
-          auctionMode: 'HYBRID_REMOTE',
-        },
-      });
-      await apiRequest('/api/v1/auction/floor/bid', {
-        method: 'POST',
-        token,
-        body: {
-          lotId: createdLot.lotId,
-          buyerId: buyer2.buyer_id,
-          pricePerKgPaise: openingBid.toString(),
-          boxesRequested: 6,
-        },
-      });
-      await apiRequest('/api/v1/auction/floor/bid', {
-        method: 'POST',
-        token,
-        body: {
-          lotId: createdLot.lotId,
-          buyerId: buyer1.buyer_id,
-          pricePerKgPaise: winningBid.toString(),
-          boxesRequested: 6,
-        },
-      });
-      updateStep('floor', {
-        status: 'done',
-        elapsedMs: Math.max(1, Math.round(performance.now() - t3)),
-        detail: `Paddle #${buyer2.paddle_no} (${formatInrFromPaise(openingBid)}/kg) outbid by Paddle #${buyer1.paddle_no} (${formatInrFromPaise(winningBid)}/kg)`,
-      });
-
-      // Step 4: Drop hammer & post double-entry ledger journal
-      updateStep('allocate', { status: 'running' });
-      const t4 = performance.now();
-      const alloc = await apiRequest<{
-        allocationId: string;
-        journalId: string;
-        hammerPaise: string;
-        buyerPayablePaise: string;
-        fishermanNetPaise: string;
-        bonusEscrowPaise: string;
-      }>(`/api/v1/lots/${createdLot.lotId}/allocate`, {
-        method: 'POST',
-        token,
-        idempotencyKey: `RUSH-ALLOC-${runTag}`,
-        body: {
-          sessionId: session.session_id,
-          auctionMode: 'HYBRID_REMOTE',
-          auctioneerLicenceId: licence.licence_id,
-          buyerId: buyer1.buyer_id,
-          boxesRequested: 6,
-          pricePerKgPaise: winningBid.toString(),
-          fencingToken: session.fencing_token,
-        },
-      });
-      const grossPaise = alloc.hammerPaise ?? '0';
-      const fisherNetPaise = alloc.fishermanNetPaise ?? '0';
-      updateStep('allocate', {
-        status: 'done',
-        elapsedMs: Math.max(1, Math.round(performance.now() - t4)),
-        detail: `Gross ${formatInrFromPaise(grossPaise)} -> Fisher 95% ${formatInrFromPaise(fisherNetPaise)} · Journal ${alloc.journalId.slice(0, 14)}…`,
-      });
-
-      // Step 5: Re-verify cryptographic SHA-256 ledger hash chain
-      updateStep('verify', { status: 'running' });
-      const t5 = performance.now();
-      const verifyRes = await apiRequest<{
-        verified: boolean;
-        entryCount: number;
-        headHash: string;
-      }>('/api/v1/ledger/verify', { token });
-      updateStep('verify', {
-        status: 'done',
-        elapsedMs: Math.max(1, Math.round(performance.now() - t5)),
-        detail: `${verifyRes.verified ? 'VERIFIED' : 'FAILED'} · ${verifyRes.entryCount} append-only rows · Head ${verifyRes.headHash.slice(0, 18)}…`,
-      });
 
       setRushSummary({
-        lotCode: createdLot.lotCode,
-        speciesName: species.name_en,
-        buyerName: buyer1.buyer_name,
-        grossPaise,
-        fishermanNetPaise: fisherNetPaise,
-        headHash: verifyRes.headHash,
-        entryCount: verifyRes.entryCount,
-        totalMs: Math.max(1, Math.round(performance.now() - startedTotal)),
+        lotCode: summary.lotCode,
+        speciesName: summary.speciesName,
+        buyerName: summary.buyerName,
+        grossPaise: summary.grossPaise,
+        fishermanNetPaise: summary.fishermanNetPaise,
+        headHash: summary.headHash,
+        entryCount: summary.entryCount,
+        totalMs: summary.totalMs || Math.max(1, Math.round(performance.now() - startedTotal)),
       });
 
       await onRefresh();
@@ -492,7 +366,7 @@ export const EngineeringShowcaseModal: React.FC<{
                   End-to-End Dock-to-Ledger Clearing Cycle
                 </h3>
                 <p className="text-xs text-[var(--text-secondary)] mt-0.5 leading-relaxed">
-                  Executes 5 real API calls sequentially against PostgreSQL: HMAC lot tagging, §21 inspection, live SSE pit bidding, atomic 95/5 double-entry hammer settlement, and SHA-256 hash-chain verification.
+                  Executes a 5-stage PostgreSQL dry run inside a rolled-back transaction: HMAC lot tagging, §21 inspection, live pit bidding, atomic 95/5 double-entry hammer settlement, and SHA-256 hash-chain verification (0 rows persisted).
                 </p>
               </div>
               <Button
@@ -579,7 +453,7 @@ export const EngineeringShowcaseModal: React.FC<{
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span className="text-xs font-bold uppercase tracking-[0.06em] text-[var(--hero-accent)]">
-                    Live Settlement Committed in {rushSummary.totalMs} ms
+                    Live Settlement Verified &amp; Rolled Back in {rushSummary.totalMs} ms
                   </span>
                   <span className="text-xs font-mono-code text-[var(--hero-fg-muted)]">
                     Lot {rushSummary.lotCode} · {rushSummary.speciesName}

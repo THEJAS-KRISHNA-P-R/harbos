@@ -2,8 +2,10 @@ import crypto from 'node:crypto';
 import { auditInTx, type DbPort } from '@server/ports/db.ts';
 import { config } from '@server/config.ts';
 import { AppError } from '@server/platform/errors.ts';
+import { businessDate } from '@shared/domain/business-date.ts';
 import {
   fetchAuditArchiveDigestData,
+  fetchTenantTimezone,
   listTrawlBanWindowsForTenant,
   upsertTrawlBanWindowInTx,
   type TrawlBanWindowRow,
@@ -14,13 +16,17 @@ export async function getTenantTrawlBanStatus(
   tenantId: string,
   referenceDateIso?: string
 ) {
-  const windows = await listTrawlBanWindowsForTenant(db, tenantId);
-  const today = (referenceDateIso ?? new Date().toISOString()).slice(0, 10);
+  const [windows, tenantTz] = await Promise.all([
+    listTrawlBanWindowsForTenant(db, tenantId),
+    fetchTenantTimezone(db, tenantId),
+  ]);
+  const today = businessDate(referenceDateIso ?? new Date().toISOString(), tenantTz);
   const currentActiveWindow =
     windows.find((w) => w.is_active && w.starts_on <= today && today <= w.ends_on) ?? null;
 
   return {
     tenantId,
+    timezone: tenantTz,
     asOfDate: today,
     banActiveToday: currentActiveWindow !== null,
     activeWindow: currentActiveWindow,

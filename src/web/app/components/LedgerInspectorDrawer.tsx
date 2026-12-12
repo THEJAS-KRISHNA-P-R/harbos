@@ -74,6 +74,7 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
   onRefresh,
   autoOpenUtrMapperSignal = 0,
 }) => {
+  const isDemoMode = Boolean(bootstrap?.demoMode) && !import.meta.env.PROD;
   const [activeDrawerTab, setActiveDrawerTab] = useState<'utr' | 'journals' | 'history'>('utr');
   const [utrImportPanelOpen, setUtrImportPanelOpen] = useState(true);
   const [utrCsvText, setUtrCsvText] = useState('');
@@ -478,10 +479,10 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
   };
 
   const handleExportSettlementVoucher = (): void => {
-    if (!bootstrap) return;
+    if (!bootstrap?.tenant) return;
     const voucher = buildStatutorySettlementVoucher({
-      tenantId: bootstrap.tenant?.tenant_id ?? 'munambam-demo',
-      tenantNameEn: bootstrap.tenant?.name_en ?? 'Munambam Fishing Harbour (HMS)',
+      tenantId: bootstrap.tenant.tenant_id,
+      tenantNameEn: bootstrap.tenant.name_en,
       chainHeadHash: bootstrap.ledgerVerification.headHash,
       chainVerified: bootstrap.ledgerVerification.verified,
       entryCount: bootstrap.ledgerVerification.entryCount,
@@ -500,7 +501,7 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
   };
 
   const handleSimulateSignedBankWebhook = async (): Promise<void> => {
-    if (!bootstrap || !token) return;
+    if (!isDemoMode || !bootstrap?.tenant?.tenant_id || !token) return;
     setUtrReconciling(true);
     setUtrFeedback(null);
     try {
@@ -521,7 +522,7 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
         body: {
           simulateSigned: true,
           bankCode: 'FDRL-NODAL-ISO20022',
-          tenantId: bootstrap.tenant?.tenant_id ?? 'munambam-demo',
+          tenantId: bootstrap.tenant.tenant_id,
         },
       });
       await onRefresh();
@@ -588,15 +589,17 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
             >
               Voucher
             </Button>
-            <Button
-              variant="outline"
-              size="sm"
-              data-testid="simulate-bank-webhook-btn"
-              disabled={!bootstrap || utrReconciling}
-              onClick={() => void handleSimulateSignedBankWebhook()}
-            >
-              Webhook Sync
-            </Button>
+            {isDemoMode && (
+              <Button
+                variant="outline"
+                size="sm"
+                data-testid="simulate-bank-webhook-btn"
+                disabled={!bootstrap || utrReconciling}
+                onClick={() => void handleSimulateSignedBankWebhook()}
+              >
+                Webhook Sync
+              </Button>
+            )}
           </div>
           <Button variant="primary" size="sm" onClick={onClose}>
             Done

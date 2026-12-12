@@ -1400,7 +1400,7 @@ export const SpeciesTile: React.FC<SpeciesTileProps> = ({
 export interface ConnectivityBadgeProps {
   online: boolean;
   queuedCount: number;
-  onToggleSimulateOffline?: () => void;
+  onToggleSimulateOffline?: (() => void) | undefined;
 }
 
 export const ConnectivityBadge: React.FC<ConnectivityBadgeProps> = ({
@@ -1408,26 +1408,40 @@ export const ConnectivityBadge: React.FC<ConnectivityBadgeProps> = ({
   queuedCount,
   onToggleSimulateOffline,
 }) => {
+  const pillClasses = `inline-flex items-center gap-1.5 h-7.5 px-2.5 rounded-[var(--radius-control)] border text-[11.5px] font-semibold transition-colors ${
+    online
+      ? 'bg-[var(--decor-aqua-soft)] text-[var(--decor-aqua)] border-[var(--status-ok-border)]'
+      : 'bg-[var(--warning-bg)] text-[var(--warning)] border-[var(--warning)]/40'
+  }`;
+
+  const content = (
+    <>
+      {online ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
+      <span>{online ? 'Online' : 'Offline Queue'}</span>
+      {queuedCount > 0 && (
+        <span className="px-1.5 py-0.5 rounded-[var(--radius-chip)] bg-[var(--brand)] text-[var(--brand-fg)] tabular-nums text-[11px] leading-none">
+          {queuedCount}
+        </span>
+      )}
+    </>
+  );
+
   return (
     <div className="inline-flex items-center gap-2" aria-live="polite">
-      <button
-        type="button"
-        onClick={onToggleSimulateOffline}
-        title="Click to toggle offline queue simulation"
-        className={`inline-flex items-center gap-1.5 h-7.5 px-2.5 rounded-[var(--radius-control)] border text-[11.5px] font-semibold cursor-pointer transition-colors ${
-          online
-            ? 'bg-[var(--decor-aqua-soft)] text-[var(--decor-aqua)] border-[var(--status-ok-border)]'
-            : 'bg-[var(--warning-bg)] text-[var(--warning)] border-[var(--warning)]/40'
-        }`}
-      >
-        {online ? <Wifi className="w-3.5 h-3.5" /> : <WifiOff className="w-3.5 h-3.5" />}
-        <span>{online ? 'Online' : 'Offline Queue'}</span>
-        {queuedCount > 0 && (
-          <span className="px-1.5 py-0.5 rounded-[var(--radius-chip)] bg-[var(--brand)] text-[var(--brand-fg)] tabular-nums text-[11px] leading-none">
-            {queuedCount}
-          </span>
-        )}
-      </button>
+      {onToggleSimulateOffline ? (
+        <button
+          type="button"
+          onClick={onToggleSimulateOffline}
+          title="Click to toggle offline queue simulation"
+          className={`${pillClasses} cursor-pointer`}
+        >
+          {content}
+        </button>
+      ) : (
+        <span role="status" className={pillClasses}>
+          {content}
+        </span>
+      )}
     </div>
   );
 };

@@ -50,8 +50,18 @@ export function runBudgetAudit(): { passed: boolean; failures: string[] } {
     };
   }
 
-  const allFiles = walkFiles(DIST_DIR);
+  const allDistFiles = walkFiles(DIST_DIR);
   const failures: string[] = [];
+
+  const sourceMapFiles = allDistFiles.filter((f) => f.relPath.endsWith('.map'));
+  if (sourceMapFiles.length > 0) {
+    failures.push(
+      `Production dist/ must not contain source maps (${sourceMapFiles.map((f) => f.relPath).join(', ')})`
+    );
+  }
+
+  // Client browser assets only (exclude Node server bundles under dist/server/)
+  const allFiles = allDistFiles.filter((f) => !f.relPath.startsWith('server/'));
 
   const totalDistBytes = allFiles.reduce((acc, f) => acc + f.bytes, 0);
   const rasterFiles = allFiles.filter((f) => /\.(png|jpe?g|webp)$/i.test(f.relPath));

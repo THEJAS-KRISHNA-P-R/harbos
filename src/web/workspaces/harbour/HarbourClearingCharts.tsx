@@ -97,7 +97,7 @@ export const HarbourClearingCharts: React.FC<{
           {tradedRates.length === 0 ? (
             <div className="py-10 text-center text-sm text-[var(--text-muted)] flex flex-col items-center gap-2">
               <BarChart3 className="w-5 h-5 text-[var(--text-muted)]" />
-              <span>Run the 5:00 AM Auction Rush to populate live price discovery bars.</span>
+              <span>Price discovery bars populate automatically as lots clear in the auction pit.</span>
             </div>
           ) : (
             <div className="w-full overflow-x-auto">

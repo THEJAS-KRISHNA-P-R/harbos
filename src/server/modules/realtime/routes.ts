@@ -16,6 +16,8 @@ import {
 
 type FlushableResponse = Response & { flush?: () => void };
 
+export const SSE_HEARTBEAT_INTERVAL_MS = 15_000;
+
 export function mountRealtimeStreamRoute(app: Express, db: DbPort): void {
   ensurePgRealtimeBridge(db);
 
@@ -40,6 +42,11 @@ export function mountRealtimeStreamRoute(app: Express, db: DbPort): void {
           throw new AppError('UNAUTHORIZED', 'Operator account is deactivated', 401);
         }
 
+        const floorId =
+          typeof req.query.floorId === 'string' && req.query.floorId.trim().length > 0
+            ? req.query.floorId.trim()
+            : undefined;
+
         const rawLastEventId =
           (typeof req.headers['last-event-id'] === 'string'
             ? req.headers['last-event-id']
@@ -49,7 +56,7 @@ export function mountRealtimeStreamRoute(app: Express, db: DbPort): void {
           ).trim();
 
         const missedEvents = rawLastEventId
-          ? await replayTenantRealtimeEventsSince(db, claims.tenantId, rawLastEventId, 100)
+          ? await replayTenantRealtimeEventsSince(db, claims.tenantId, rawLastEventId, 100, floorId)
           : [];
 
         res.status(200);
@@ -70,6 +77,7 @@ export function mountRealtimeStreamRoute(app: Express, db: DbPort): void {
           eventId: `EVT-${crypto.randomUUID().slice(0, 12)}`,
           type: 'CONNECTED',
           tenantId: claims.tenantId,
+          floorId,
           summary:
             missedEvents.length > 0
               ? `Live harbour synchronization active (replayed ${missedEvents.length} missed events)`
@@ -83,12 +91,15 @@ export function mountRealtimeStreamRoute(app: Express, db: DbPort): void {
         }
 
         const unsubscribe = subscribeTenantRealtimeEvents(claims.tenantId, (ev) => {
+          if (floorId && ev.floorId && ev.floorId !== floorId) {
+            return;
+          }
           writeFrame(formatSseFrame(ev));
         });
 
         const heartbeatTimer = setInterval(() => {
           writeFrame(`: keepalive ${Date.now()}\n\n`);
-        }, 25_000);
+        }, SSE_HEARTBEAT_INTERVAL_MS);
 
         const cleanup = (): void => {
           clearInterval(heartbeatTimer);

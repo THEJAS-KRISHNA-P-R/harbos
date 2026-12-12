@@ -110,6 +110,7 @@ export const PlatformWorkspace: React.FC<{
   initialTab = 'governance',
 }) => {
   const { t } = useI18n();
+  const isDemoMode = Boolean(data.demoMode) && !import.meta.env.PROD;
   const [activeTab, setActiveTab] = useState<PlatformControlTab>(initialTab);
   const [switchingTenantId, setSwitchingTenantId] = useState<string | null>(null);
   const [switchingRole, setSwitchingRole] = useState<Role | null>(null);
@@ -559,6 +560,7 @@ export const PlatformWorkspace: React.FC<{
   ];
 
   const handlePlatformWebhookSync = async (): Promise<void> => {
+    if (!isDemoMode || !data.tenant?.tenant_id) return;
     setSubmitting(true);
     setFeedback(null);
     try {
@@ -573,7 +575,7 @@ export const PlatformWorkspace: React.FC<{
         body: {
           simulateSigned: true,
           bankCode: 'FDRL-NODAL-ISO20022',
-          tenantId: data.tenant?.tenant_id ?? 'munambam-demo',
+          tenantId: data.tenant.tenant_id,
         },
       });
       await onRefresh();
@@ -611,7 +613,7 @@ export const PlatformWorkspace: React.FC<{
             <p className="text-xs text-[var(--text-muted)] mt-0.5 truncate">
               Active tenant:{' '}
               <span className="font-semibold text-[var(--text-secondary)]">
-                {data.tenant?.name_en ?? 'Munambam'}
+                {data.tenant?.name_en ?? 'Active Harbour'}
               </span>{' '}
               · {fleetSummary.totalTenants} provisioned harbour
               {fleetSummary.totalTenants === 1 ? '' : 's'} · {fleetSummary.strictFloorCount} strict floor ·{' '}
@@ -836,17 +838,19 @@ export const PlatformWorkspace: React.FC<{
               actions={<Badge tone="info" label={`SDK v${HARBOUROS_SDK_VERSION}`} />}
             >
               <div className="flex flex-col gap-3">
-                <Button
-                  variant="primary"
-                  size="sm"
-                  data-testid="platform-webhook-sync-btn"
-                  loading={submitting}
-                  icon={<Zap className="w-3.5 h-3.5" />}
-                  onClick={() => void handlePlatformWebhookSync()}
-                  className="w-full"
-                >
-                  {t('platform.simulateWebhookBtn')}
-                </Button>
+                {isDemoMode && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    data-testid="platform-webhook-sync-btn"
+                    loading={submitting}
+                    icon={<Zap className="w-3.5 h-3.5" />}
+                    onClick={() => void handlePlatformWebhookSync()}
+                    className="w-full"
+                  >
+                    {t('platform.simulateWebhookBtn')}
+                  </Button>
+                )}
                 <Button
                   variant="secondary"
                   size="sm"
@@ -867,7 +871,7 @@ export const PlatformWorkspace: React.FC<{
                   <div className="flex items-center justify-between">
                     <span>Active Harbour</span>
                     <span className="font-semibold text-[var(--text-primary)] truncate max-w-[180px]">
-                      {data.tenant?.name_en ?? 'Munambam'}
+                      {data.tenant?.name_en ?? 'Active Harbour'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between">

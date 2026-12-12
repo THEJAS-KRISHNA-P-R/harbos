@@ -1,70 +1,22 @@
-import fs from 'node:fs';
-import path from 'node:path';
 import type { DbPort } from '@server/ports/db.ts';
 import { config } from '@server/config.ts';
-import { GENESIS_PREV_HASH, sha256HexUtf8 } from '@shared/domain/ledger-hash.ts';
+import { GENESIS_PREV_HASH } from '@shared/domain/ledger-hash.ts';
 import { ACT_16_2021_CITATIONS } from '@shared/contracts/statute.ts';
 import { hashSupervisorPin } from '@server/platform/auth.ts';
 import { allocateLotSale, signLotQrPayload } from '@server/platform/ledger-service.ts';
+import {
+  computeSensitiveBlindIndex,
+  encryptSensitiveValue,
+} from '@server/platform/crypto-envelope.ts';
+import { maskBankAccountNumber, type BeneficiaryType } from '@shared/domain/bank-account.ts';
+import {
+  runSqlMigrations,
+  verifySqlMigrations,
+  type MigrationRecord,
+} from '@server/modules/platform/index.ts';
 
 export const DEMO_TENANT_ID = 'munambam-demo';
-
-export interface MigrationRecord {
-  version: string;
-  checksum: string;
-  status: 'APPLIED' | 'VERIFIED';
-}
-
-export async function runSqlMigrations(db: DbPort): Promise<{ appliedCount: number; migrations: MigrationRecord[] }> {
-  const migDir = path.resolve(process.cwd(), 'db/migrations');
-  const files = fs.readdirSync(migDir).filter((f) => f.endsWith('.sql')).sort();
-  const records: MigrationRecord[] = [];
-  let appliedCount = 0;
-
-  await db.query(`SELECT pg_advisory_lock(84192021)`);
-  try {
-    for (const fileName of files) {
-      const sql = fs.readFileSync(path.join(migDir, fileName), 'utf8');
-      const checksum = sha256HexUtf8(sql);
-      await db.exec(sql);
-      const existingMig = await db.query<{ version: string; checksum: string }>(
-        `SELECT version, checksum FROM core.schema_migrations WHERE version = $1`,
-        [fileName]
-      );
-      if (existingMig.rows.length === 0) {
-        await db.query(`INSERT INTO core.schema_migrations (version, checksum) VALUES ($1, $2)`, [fileName, checksum]);
-        appliedCount += 1;
-        records.push({ version: fileName, checksum, status: 'APPLIED' });
-      } else {
-        records.push({ version: fileName, checksum, status: 'VERIFIED' });
-      }
-    }
-  } finally {
-    await db.query(`SELECT pg_advisory_unlock(84192021)`);
-  }
-  return { appliedCount, migrations: records };
-}
-
-export async function verifySqlMigrations(db: DbPort): Promise<{ verifiedCount: number; migrations: MigrationRecord[] }> {
-  const migDir = path.resolve(process.cwd(), 'db/migrations');
-  const files = fs.readdirSync(migDir).filter((f) => f.endsWith('.sql')).sort();
-  const appliedRes = await db.query<{ version: string; checksum: string }>(
-    `SELECT version, checksum FROM core.schema_migrations ORDER BY version ASC`
-  );
-  const appliedMap = new Map(appliedRes.rows.map((r) => [r.version, r.checksum]));
-  const records: MigrationRecord[] = [];
-
-  for (const fileName of files) {
-    const sql = fs.readFileSync(path.join(migDir, fileName), 'utf8');
-    const checksum = sha256HexUtf8(sql);
-    if (!appliedMap.get(fileName)) {
-      throw new Error(`FATAL [migrations]: Migration ${fileName} has not been applied to database. Run 'npm run migrate' before starting production server.`);
-    }
-    records.push({ version: fileName, checksum, status: 'VERIFIED' });
-  }
-  return { verifiedCount: records.length, migrations: records };
-}
-
+export { runSqlMigrations, verifySqlMigrations, type MigrationRecord };
 export const runMigrations = runSqlMigrations;
 
 export async function seedDemo(db: DbPort): Promise<void> {
@@ -81,6 +33,7 @@ export async function seedDemoData(db: DbPort): Promise<void> {
   try {
     const tenantCheck = await db.query<{ tenant_id: string }>(`SELECT tenant_id FROM core.tenants WHERE tenant_id = $1`, [DEMO_TENANT_ID]);
     if (tenantCheck.rows.length > 0) {
+      await seedVerifiedBeneficiaryBankAccountsIfMissing(db, DEMO_TENANT_ID);
       await seedMidMorningActivityIfMissing(db, DEMO_TENANT_ID);
       await seedAuditLogsIfEmpty(db, DEMO_TENANT_ID);
       await seedSessionHistoryIfEmpty(db, DEMO_TENANT_ID);
@@ -278,13 +231,25 @@ export async function seedDemoData(db: DbPort): Promise<void> {
       );
     }
 
+    const primaryFloorId = `FLR-${tId}-01`;
+    await db.query(
+      `INSERT INTO auction.floors (
+        floor_id, tenant_id, floor_code, name_en, name_ml,
+        active_lot_id, auction_mode, min_bid_increment_paise,
+        dutch_start_price_paise, dutch_floor_price_paise, dutch_step_paise, dutch_interval_sec,
+        is_active, created_at, updated_at
+      ) VALUES ($1, $2, 'PIT-01', 'Main Auction Pit 1', 'പ്രധാന ലേല തട്ട് 1', 'LOT-2026-001', 'PHYSICAL_SHOUT', 1000, 78000, 68000, 1000, 3, true, '2026-11-06T05:00:00.000Z', '2026-11-06T05:00:00.000Z')
+      ON CONFLICT (floor_id) DO NOTHING`,
+      [primaryFloorId, tId]
+    );
+
     await db.query(
       `INSERT INTO auction.sessions (
-        session_id, tenant_id, session_code, auction_mode, active_lot_id,
+        session_id, tenant_id, floor_id, session_code, auction_mode, active_lot_id,
         leader_device_id, fencing_token, lease_expires_at,
         dutch_start_price_paise, dutch_floor_price_paise, status
-      ) VALUES ('SES-MUN-MORNING-01', $1, 'PIT-01-MORNING', 'PHYSICAL_SHOUT', 'LOT-2026-001', 'TAB-PIT-01', 10, '2026-12-31T23:59:59.000Z', 78000, 68000, 'OPEN')`,
-      [tId]
+      ) VALUES ('SES-MUN-MORNING-01', $1, $2, 'PIT-01-MORNING', 'PHYSICAL_SHOUT', 'LOT-2026-001', 'TAB-PIT-01', 10, '2026-12-31T23:59:59.000Z', 78000, 68000, 'OPEN')`,
+      [tId, primaryFloorId]
     );
 
     const alloc1 = await allocateLotSale(db, {
@@ -315,6 +280,20 @@ export async function seedDemoData(db: DbPort): Promise<void> {
       [tId]
     );
 
+    await seedVerifiedBeneficiaryBankAccountsIfMissing(db, tId);
+
+    // Ensure seeded demo payout batch has persisted verified items so server-side payout file download works
+    await db.query(
+      `INSERT INTO ledger.payout_batch_items (
+        item_id, batch_id, tenant_id, fisherman_id, beneficiary_type, beneficiary_entity_id,
+        bank_account_id, account_id, amount_paise, item_status
+      ) VALUES
+        ('PBI-SEED-01', 'BATCH-20261106-01', $1, 'FSH-01', 'FISHERMAN', 'FSH-01', 'BNK-SEED-FSH-01', 'ACC-FSH-PAY-FSH-01', 7030000, 'PENDING'),
+        ('PBI-SEED-02', 'BATCH-20261106-01', $1, 'FSH-02', 'FISHERMAN', 'FSH-02', 'BNK-SEED-FSH-02', 'ACC-FSH-PAY-FSH-02', 10450000, 'PENDING')
+      ON CONFLICT (item_id) DO NOTHING`,
+      [tId]
+    );
+
     await seedMidMorningActivityIfMissing(db, tId);
     await seedAuditLogsIfEmpty(db, tId, {
       alloc1Id: alloc1.allocationId,
@@ -324,6 +303,50 @@ export async function seedDemoData(db: DbPort): Promise<void> {
     await seedSessionHistoryIfEmpty(db, tId);
   } finally {
     await db.query(`SELECT set_config('app.tenant_id', '', false)`);
+  }
+}
+
+async function seedVerifiedBeneficiaryBankAccountsIfMissing(
+  db: DbPort,
+  tId: string
+): Promise<void> {
+  const seedAccounts: ReadonlyArray<
+    readonly [string, BeneficiaryType, string, string, string, string, string]
+  > = [
+    ['BNK-SEED-FSH-01', 'FISHERMAN', 'FSH-01', 'Antony Varghese', 'FDRL0001204', '12040100148291', 'Federal Bank'],
+    ['BNK-SEED-FSH-02', 'FISHERMAN', 'FSH-02', 'Babu Karunakaran', 'SBIN0007841', '308419204118', 'State Bank of India'],
+    ['BNK-SEED-FSH-03', 'FISHERMAN', 'FSH-03', 'Xavier Joseph', 'FDRL0001204', '12040100291044', 'Federal Bank'],
+    ['BNK-SEED-FSH-04', 'FISHERMAN', 'FSH-04', 'Shaji P.K.', 'CNRB0001822', '1822101049210', 'Canara Bank'],
+    ['BNK-SEED-AUCT-01', 'AUCTIONEER', 'LIC-MUN-001', 'K. Balakrishnan Nair', 'FDRL0001204', '12040200081122', 'Federal Bank'],
+    ['BNK-SEED-AUCT-02', 'AUCTIONEER', 'LIC-MUN-002', 'P. Sreedharan', 'SBIN0007841', '308419208841', 'State Bank of India'],
+    ['BNK-SEED-HMS-01', 'HMS', 'HMS-MUN', 'Munambam Harbour Management Society', 'FDRL0001204', '12040200001001', 'Federal Bank'],
+    ['BNK-SEED-COOP-01', 'COOP', 'SOC-MUN-01', 'Munambam Matsya Thozhilali Co-op Society', 'KLGB0040112', '40112101004821', 'Kerala Gramin Bank'],
+  ];
+
+  const nowIso = '2026-11-06T05:00:00.000Z';
+  for (const [bankAccId, bType, entityId, holder, ifsc, acctNo, bankName] of seedAccounts) {
+    const aad = `${tId}:${bankAccId}`;
+    const cipher = encryptSensitiveValue(acctNo, config.APP_ENCRYPTION_KEY, aad);
+    const masked = maskBankAccountNumber(acctNo);
+    const blindHash = computeSensitiveBlindIndex(`${ifsc}:${acctNo}`, config.APP_ENCRYPTION_KEY);
+    await db.query(
+      `INSERT INTO harbour.beneficiary_bank_accounts (
+        bank_account_id, tenant_id, beneficiary_type, beneficiary_entity_id,
+        holder_name, ifsc_code, account_number_ciphertext, account_number_masked,
+        account_number_hash, bank_name, branch_name, verification_status,
+        verification_method, verified_at, primary_verified_by_user_id, primary_verified_at,
+        secondary_verified_by_user_id, secondary_verified_at, verification_notes,
+        is_active, created_by_user_id, created_at, updated_at
+      ) VALUES (
+        $1, $2, $3, $4,
+        $5, $6, $7, $8,
+        $9, $10, 'Munambam Branch', 'VERIFIED',
+        'DUAL_OPERATOR_MANUAL', $11, 'USR-ACCT-01', $11,
+        'USR-HADMIN-01', $11, 'Seeded verified harbour bank account',
+        true, 'USR-ACCT-01', $11, $11
+      ) ON CONFLICT (bank_account_id) DO NOTHING`,
+      [bankAccId, tId, bType, entityId, holder, ifsc, cipher, masked, blindHash, bankName, nowIso]
+    );
   }
 }
 

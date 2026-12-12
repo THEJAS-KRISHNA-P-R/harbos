@@ -165,6 +165,9 @@ export interface LotRow {
   weight_source: string;
   qr_signature: string;
   status: string;
+  business_date?: string | null;
+  floor_id?: string | null;
+  unsold_resolution?: string | null;
   created_at: string;
 }
 
@@ -250,9 +253,83 @@ export interface PayoutBatchRow {
   total_amount_paise: string;
   item_count: number;
   status: 'GENERATED_CSV' | 'RECONCILED_UTR';
+  lifecycle_state?: 'GENERATED' | 'SUBMITTED' | 'PARTIALLY_RECONCILED' | 'RECONCILED' | null;
+  submitted_at?: string | null;
+  exported_format?: string | null;
+  retry_of_batch_id?: string | null;
   bank_utr: string | null;
   reconciled_at: string | null;
   created_at: string;
+}
+
+export interface BeneficiaryBankAccountRow {
+  bankAccountId: string;
+  tenantId: string;
+  beneficiaryType: 'FISHERMAN' | 'AUCTIONEER' | 'HMS' | 'COOP';
+  beneficiaryEntityId: string;
+  holderName: string;
+  ifscCode: string;
+  accountNumberMasked: string;
+  bankName: string | null;
+  branchName: string | null;
+  verificationStatus:
+    | 'PENDING'
+    | 'PENDING_SECOND_APPROVAL'
+    | 'VERIFIED'
+    | 'FAILED'
+    | 'REJECTED'
+    | 'ERASED';
+  verificationMethod: 'PENNY_DROP' | 'DUAL_OPERATOR_MANUAL' | null;
+  verifiedAt: string | null;
+  providerValidationRef: string | null;
+  primaryVerifiedByUserId: string | null;
+  secondaryVerifiedByUserId: string | null;
+  verificationNotes: string | null;
+  isActive: boolean;
+  createdAt: string;
+}
+
+export interface PayoutBatchItemViewRow {
+  itemId: string;
+  batchId: string;
+  beneficiaryType: 'FISHERMAN' | 'AUCTIONEER' | 'HMS' | 'COOP';
+  beneficiaryEntityId: string;
+  bankAccountId: string | null;
+  accountId: string;
+  amountPaise: string;
+  itemStatus: 'PENDING' | 'PAID' | 'FAILED' | 'RETURNED';
+  itemUtr: string | null;
+  failureReason: string | null;
+  compensatingJournalId: string | null;
+  retriedInBatchId: string | null;
+  reconciledAt: string | null;
+  holderName: string | null;
+  ifscCode: string | null;
+  accountNumberMasked: string | null;
+}
+
+export interface BuyerPaymentIntentRow {
+  intentId: string;
+  tenantId: string;
+  buyerId: string;
+  provider: string;
+  providerReference: string;
+  channel: 'UPI_QR' | 'PAYMENT_LINK' | 'VIRTUAL_ACCOUNT';
+  amountPaise: string;
+  currency: string;
+  status: 'PENDING' | 'CAPTURED' | 'FAILED' | 'EXPIRED';
+  paymentUrl: string | null;
+  upiIntentUri: string | null;
+  virtualAccountNumber: string | null;
+  virtualAccountIfsc: string | null;
+  providerPaymentId: string | null;
+  providerUtr: string | null;
+  receiptId: string | null;
+  journalId: string | null;
+  failureReason: string | null;
+  expiresAt: string | null;
+  capturedAt: string | null;
+  createdAt: string;
 }
 
 export interface OutboxEventRow {
@@ -307,6 +384,7 @@ export function filterAuditLogs(
 export interface AuctionSessionRow {
   session_id: string;
   tenant_id: string;
+  floor_id?: string | null;
   session_code: string;
   auction_mode: AuctionMode;
   active_lot_id: string | null;
@@ -314,6 +392,75 @@ export interface AuctionSessionRow {
   fencing_token: number;
   lease_expires_at: string;
   status: string;
+}
+
+export interface AuctionFloorSummary {
+  floor_id: string;
+  tenant_id: string;
+  floor_code: string;
+  name_en: string;
+  name_ml: string;
+  active_lot_id: string | null;
+  auction_mode: AuctionMode;
+  min_bid_increment_paise: string;
+  dutch_start_price_paise: string | null;
+  dutch_floor_price_paise: string | null;
+  dutch_step_paise: string | null;
+  dutch_interval_sec: number;
+  dutch_started_at: string | null;
+  dutch_stopped_at: string | null;
+  dutch_winner_bid_id: string | null;
+  is_active: boolean;
+}
+
+export interface OpenLotsPageResponse {
+  businessDate: string;
+  timezone: string;
+  totalOpenCount: number;
+  items: ReadonlyArray<LotRow>;
+  nextCursor: string | null;
+  hasMore: boolean;
+}
+
+export interface FisherPassbookResponse {
+  fisherman: FishermanRow;
+  businessDate: string;
+  timezone: string;
+  accounts: {
+    payableBalancePaise: string;
+    bonusEscrowBalancePaise: string;
+  };
+  totals: {
+    grossHammerPaise: string;
+    fishermanNetPaise: string;
+    bonusEscrowPaise: string;
+    commissionPaise: string;
+    allocationCount: number;
+  };
+  lots: ReadonlyArray<LotRow>;
+  allocations: {
+    items: ReadonlyArray<AllocationRow>;
+    nextCursor: string | null;
+    hasMore: boolean;
+  };
+}
+
+export interface BuyerSummaryResponse {
+  buyer: BuyerRow;
+  businessDate: string;
+  timezone: string;
+  creditSummary: {
+    escrowBalancePaise: string;
+    approvedCreditPaise: string;
+    unsettledPayablesPaise: string;
+    activeHoldsPaise: string;
+    availableTradingLimitPaise: string;
+  };
+  purchases: {
+    items: ReadonlyArray<AllocationRow>;
+    nextCursor: string | null;
+    hasMore: boolean;
+  };
 }
 
 export interface BootstrapData {
@@ -328,6 +475,7 @@ export interface BootstrapData {
   species: ReadonlyArray<SpeciesRow>;
   lots: ReadonlyArray<LotRow>;
   sessions?: ReadonlyArray<AuctionSessionRow>;
+  floors?: ReadonlyArray<AuctionFloorSummary>;
   allocations: ReadonlyArray<AllocationRow>;
   accounts: ReadonlyArray<AccountRow>;
   journals: ReadonlyArray<JournalRow>;
@@ -336,6 +484,7 @@ export interface BootstrapData {
   payoutBatches: ReadonlyArray<PayoutBatchRow>;
   outboxEvents: ReadonlyArray<OutboxEventRow>;
   auditLogs?: ReadonlyArray<AuditLogRow>;
+  demoMode?: boolean;
   ledgerVerification: {
     verified: boolean;
     entryCount: number;
@@ -469,6 +618,61 @@ export async function apiRequest<T>(
   });
   inFlightGetRequests.set(coalesceKey, promise);
   return promise;
+}
+
+export async function apiDownloadText(
+  path: string,
+  options: { token?: string | null; fallbackFilename?: string } = {}
+): Promise<{ filename: string; content: string; rowCount: number | null }> {
+  const effectiveToken = options.token ?? inMemoryAccessToken;
+  const execute = async (bearerToken: string | null | undefined, isRetry = false) => {
+    const headers: Record<string, string> = {
+      'X-HarbourOS-SDK-Version': '2.4.0-statutory',
+    };
+    if (bearerToken) {
+      headers['Authorization'] = `Bearer ${bearerToken}`;
+    }
+    const res = await fetch(path, {
+      method: 'GET',
+      headers,
+      credentials: 'include',
+    });
+    if (res.status === 401 && !isRetry) {
+      const refreshRes = await fetch('/api/v1/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+      });
+      if (refreshRes.ok) {
+        const refreshData = (await refreshRes.json()) as { accessToken?: string };
+        if (refreshData.accessToken) {
+          inMemoryAccessToken = refreshData.accessToken;
+          onTokenRefreshedCallback?.(refreshData.accessToken);
+          return execute(refreshData.accessToken, true);
+        }
+      }
+    }
+    if (!res.ok) {
+      let msg = `Download failed (${res.status})`;
+      try {
+        const errBody = (await res.json()) as { error?: { message?: string } };
+        if (errBody.error?.message) msg = errBody.error.message;
+      } catch (parseErr: unknown) {
+        if (parseErr instanceof Error && parseErr.message) {
+          msg = `Download failed (${res.status})`;
+        }
+      }
+      throw new Error(msg);
+    }
+    const content = await res.text();
+    const disposition = res.headers.get('content-disposition') ?? '';
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    const filename = match?.[1] ?? options.fallbackFilename ?? 'harbouros-export.csv';
+    const rawCount = res.headers.get('x-payout-row-count');
+    const rowCount = rawCount ? Number(rawCount) : null;
+    return { filename, content, rowCount };
+  };
+  return execute(effectiveToken);
 }
 
 export function downloadTextFile(

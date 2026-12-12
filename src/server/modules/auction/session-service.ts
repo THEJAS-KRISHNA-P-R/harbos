@@ -5,9 +5,14 @@ import {
   closeAuctionSessionInTx,
   fetchSessionClearingSummaryInTx,
   lockAuctionSessionForLeaseInTx,
-  releaseAllActiveTenantFloorHoldsInTx,
   updateAuctionSessionLeaseInTx,
 } from './repo.ts';
+import {
+  fetchTenantUnsoldPolicyInTx,
+  markUnsoldLotsOnSessionCloseInTx,
+  releaseActiveFloorHoldsByFloorInTx,
+  type UnsoldLotPolicy,
+} from '@server/modules/floors/index.ts';
 
 export async function acquireOrRenewSessionLeaderLease(
   db: DbPort,
@@ -20,6 +25,7 @@ export async function acquireOrRenewSessionLeaderLease(
   }
 ): Promise<{
   sessionId: string;
+  floorId: string | null;
   action: 'RENEWED' | 'ELECTED' | 'TAKEOVER';
   leaderDeviceId: string;
   previousLeaderDeviceId: string | null;
@@ -83,6 +89,7 @@ export async function acquireOrRenewSessionLeaderLease(
         targetType: 'AUCTION_SESSION',
         targetId: sessionId,
         details: {
+          floorId: updated.floor_id,
           action,
           previousLeaderDeviceId: session.leader_device_id,
           leaderDeviceId: updated.leader_device_id,
@@ -95,6 +102,7 @@ export async function acquireOrRenewSessionLeaderLease(
 
     return {
       sessionId: updated.session_id,
+      floorId: updated.floor_id,
       action,
       leaderDeviceId: updated.leader_device_id ?? input.deviceId,
       previousLeaderDeviceId: session.leader_device_id,
@@ -111,6 +119,7 @@ export async function closeAuctionSession(
   input: {
     reason?: string | undefined;
     releaseOpenFloorHolds: boolean;
+    unsoldPolicy?: UnsoldLotPolicy | undefined;
   }
 ) {
   const tenantId = claims.tenantId;
@@ -127,9 +136,17 @@ export async function closeAuctionSession(
 
     const closed = await closeAuctionSessionInTx(tx, tenantId, sessionId, closedAtIso);
     const releasedHolds = input.releaseOpenFloorHolds
-      ? await releaseAllActiveTenantFloorHoldsInTx(tx, tenantId, closedAtIso)
+      ? await releaseActiveFloorHoldsByFloorInTx(tx, tenantId, closed.floor_id, closedAtIso)
       : { releasedBids: 0, releasedHoldPaise: '0' };
     const summary = await fetchSessionClearingSummaryInTx(tx, tenantId, sessionId);
+
+    const policy = input.unsoldPolicy ?? (await fetchTenantUnsoldPolicyInTx(tx, tenantId));
+    const unsoldSummary = await markUnsoldLotsOnSessionCloseInTx(tx, {
+      tenantId,
+      floorId: closed.floor_id,
+      policy,
+      closedAtIso,
+    });
 
     await auditInTx(tx, {
       tenantId,
@@ -139,21 +156,25 @@ export async function closeAuctionSession(
       targetType: 'AUCTION_SESSION',
       targetId: sessionId,
       details: {
+        floorId: closed.floor_id,
         reason: input.reason ?? 'End of auction session',
         fencingToken: closed.fencing_token,
         releasedBids: releasedHolds.releasedBids,
         releasedHoldPaise: releasedHolds.releasedHoldPaise,
         summary,
+        unsoldSummary,
       },
     });
 
     return {
       sessionId: closed.session_id,
+      floorId: closed.floor_id,
       status: closed.status,
       fencingToken: closed.fencing_token,
       closedAt: closedAtIso,
       releasedHolds,
       summary,
+      unsoldSummary,
     };
   });
 }

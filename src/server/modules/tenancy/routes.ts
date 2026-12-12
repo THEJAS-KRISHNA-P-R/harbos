@@ -1,10 +1,13 @@
 import { route } from '@server/platform/http-route.ts';
 import { ALL_ROLES } from '@shared/contracts/rbac.ts';
 import {
+  BuyerSummaryParamsSchema,
   CreatePolicyBodySchema,
+  FishermanIdParamsSchema,
   ProvisionTenantBodySchema,
   ProvisionTenantUserBodySchema,
   ProvisionTenantUserParamsSchema,
+  ScopedPassbookQuerySchema,
 } from './schemas.ts';
 import {
   createCommissionPolicy,
@@ -12,19 +15,21 @@ import {
   provisionHonestTenant,
   provisionTenantUser,
 } from './service.ts';
+import { getBuyerSummary, getFisherPassbook } from './passbook.ts';
 
 export const tenancyRoutes = [
   route({
     method: 'GET',
     path: '/api/v1/bootstrap',
     roles: ALL_ROLES,
-    summary: 'Fetch role-scoped workspace bootstrap state (bounded to 50 rows)',
+    summary: 'Fetch role-scoped workspace bootstrap state (server-side role filtered before limits)',
     tags: ['tenancy'],
     handler: async (ctx) => {
       const payload = await getWorkspaceBootstrap(
         ctx.db,
         ctx.auth!,
-        ctx.platformDb
+        ctx.platformDb,
+        ctx.demoMode
       );
       return {
         status: 200,
@@ -35,11 +40,39 @@ export const tenancyRoutes = [
   }),
 
   route({
+    method: 'GET',
+    path: '/api/v1/fishers/:fishermanId/passbook',
+    roles: ['FISHERMAN_BOAT_OWNER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary:
+      'Fetch server-side role-scoped fisherman passbook (lots, paginated allocations, 5% split totals, bonus escrow & payouts)',
+    tags: ['tenancy'],
+    params: FishermanIdParamsSchema,
+    query: ScopedPassbookQuerySchema,
+    useReadReplica: true,
+    handler: async (ctx) =>
+      getFisherPassbook(ctx.db, ctx.auth!, ctx.params.fishermanId, ctx.query),
+  }),
+
+  route({
+    method: 'GET',
+    path: '/api/v1/buyers/:buyerId/summary',
+    roles: ['WHOLESALE_BUYER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    summary:
+      'Fetch server-side role-scoped buyer summary (paginated purchases, dues/escrow/holds, receipts & payment intents)',
+    tags: ['tenancy'],
+    params: BuyerSummaryParamsSchema,
+    query: ScopedPassbookQuerySchema,
+    useReadReplica: true,
+    handler: async (ctx) =>
+      getBuyerSummary(ctx.db, ctx.auth!, ctx.params.buyerId, ctx.query),
+  }),
+
+  route({
     method: 'POST',
     path: '/api/v1/tenants',
     roles: ['SUPER_ADMIN'],
     summary:
-      'Provision new harbour tenant with policy v1, ledger head, and 5 institutional accounts',
+      'Provision new harbour tenant with policy v1, ledger head, default auction floor, and 5 institutional accounts',
     tags: ['tenancy'],
     body: ProvisionTenantBodySchema,
     audit: 'TENANT_PROVISIONED',

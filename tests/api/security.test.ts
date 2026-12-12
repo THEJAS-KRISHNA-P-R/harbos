@@ -559,13 +559,19 @@ describe('§3 Exploit Regression Suite (T1–T20 & P0 Auth / Exposure / Tenant /
       /MSG91_AUTH_KEY, MSG91_SENDER_ID, and MSG91_OTP_TEMPLATE_ID are required/
     );
 
-    // Boots cleanly in production with required variables + MSG91 DLT configuration
+    // Boots cleanly in production with required variables + MSG91 DLT + Razorpay + distinct split secrets
     const cleanProdConfig = parseEnvConfig({
       NODE_ENV: 'production',
       DATABASE_URL: 'postgres://harbour_app:secret@localhost:5432/harbour_db',
       DATABASE_PLATFORM_URL: 'postgres://harbour_platform:secret@localhost:5432/harbour_db',
       JWT_ACCESS_SECRET: validSecretA,
       QR_HMAC_SECRET: validSecretB,
+      PAYMENTS_WEBHOOK_SECRET: crypto.randomBytes(32).toString('hex'),
+      BANK_NODAL_WEBHOOK_SECRET: crypto.randomBytes(32).toString('hex'),
+      APP_ENCRYPTION_KEY: crypto.randomBytes(32).toString('hex'),
+      PAYMENTS_PROVIDER: 'razorpay',
+      RAZORPAY_KEY_ID: 'rzp_live_security_test',
+      RAZORPAY_KEY_SECRET: crypto.randomBytes(24).toString('hex'),
       SMS_PROVIDER: 'msg91',
       MSG91_AUTH_KEY: validSecretA.slice(0, 24),
       MSG91_SENDER_ID: 'HRBROS',

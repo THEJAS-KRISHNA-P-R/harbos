@@ -3,10 +3,19 @@ export {
   recordBuyerReceipt,
   reconcileSinglePayoutBatch,
   executeRobustBulkUtrReconcile,
-  handleBankNodalWebhook,
   type ReconciledBatchSummary,
   type BulkReconcileResult,
 } from './service.ts';
+export { handleBankNodalWebhook } from './bank-nodal.ts';
+export {
+  getPayoutBatchItemsView,
+  submitPayoutBatch,
+  reconcilePayoutBatchItems,
+} from './lifecycle.ts';
+export {
+  generateServerPayoutBatchFile,
+  retryFailedPayoutBatchItems,
+} from './payout-files.ts';
 export {
   handleUpiEscrowTopupWebhook,
   signUpiTopupWebhookPayload,
@@ -16,4 +25,3 @@ export {
   type UpiEscrowTopupPayload,
 } from './upi-topup.ts';
 export { payoutsRoutes } from './routes.ts';
-

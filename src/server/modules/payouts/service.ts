@@ -1,26 +1,29 @@
 import crypto from 'node:crypto';
-import { auditInTx, withTenant, type DbPort } from '@server/ports/db.ts';
-import { config } from '@server/config.ts';
+import { auditInTx, type DbPort } from '@server/ports/db.ts';
 import { AppError } from '@server/platform/errors.ts';
 import { computeCanonicalRequestHash, executeWithDbIdempotency } from '@server/platform/idempotency.ts';
-import { DEMO_TENANT_ID } from '@server/platform/seed.ts';
-import { postJournalInTx, invalidateLedgerAuditSqlLruCache } from '@server/modules/ledger/index.ts';
+import { postJournalInTx } from '@server/modules/ledger/index.ts';
+import { resolveVerifiedBankAccountForPayoutInTx } from '@server/modules/payments/index.ts';
+import type { BeneficiaryType } from '@shared/domain/bank-account.ts';
+import { businessDateCompact } from '@shared/domain/business-date.ts';
 import type { JournalEntryDraft } from '@shared/domain/ledger-hash.ts';
 import { sanitizeBulkReconcilePayload, validateAndNormalizeBankUtr, type SanitizedBulkInvalidItem } from '@shared/domain/utr-validation.ts';
-import { HARBOUROS_SDK_VERSION, signBankNodalWebhookPayload, verifyBankNodalWebhookSignature, type BankNodalWebhookPayload } from '@shared/sdk/harbouros-sdk.ts';
+import {
+  accountKindsForBeneficiaryTypes,
+  beneficiaryTypeForAccountKind,
+} from './lifecycle.ts';
 import {
   countPayoutBatchesInTx,
   enqueuePayoutReadyOutboxEventsInTx,
   fetchBuyerUnsettledPayablesInTx,
-  fetchTenantShortCodeInTx,
+  fetchTenantShortCodeAndTimezoneInTx,
   finalizeBuyerReceiptInTx,
   findBuyerReceiptByIdempotencyInTx,
   findDuplicateBatchUtrInTx,
   insertPayoutBatchItemRowInTx,
   insertPayoutBatchRowInTx,
-  listTenantPayoutBatchesInTx,
   lockBuyerForReceiptInTx,
-  lockFishermanPayableAccountsInTx,
+  lockPayableAccountsByKindsInTx,
   lockPayoutBatchByRefInTx,
   resolveOrCreateBankClearingAccountInPayoutsTx,
   updatePayoutBatchReconciledInTx,
@@ -48,55 +51,143 @@ export interface BulkReconcileResult {
 
 export async function createPayoutBatch(
   db: DbPort,
-  params: { tenantId: string; actorUserId: string; actorRole: string; actorFullName: string }
+  params: {
+    tenantId: string;
+    actorUserId: string;
+    actorRole: string;
+    actorFullName: string;
+    beneficiaryTypes?: ReadonlyArray<BeneficiaryType> | undefined;
+  }
 ) {
+  const requestedTypes: ReadonlyArray<BeneficiaryType> =
+    params.beneficiaryTypes && params.beneficiaryTypes.length > 0
+      ? [...new Set(params.beneficiaryTypes)]
+      : ['FISHERMAN'];
+  const targetKinds = accountKindsForBeneficiaryTypes(requestedTypes);
+
   return db.transaction(async (tx) => {
     const bankAccountId = await resolveOrCreateBankClearingAccountInPayoutsTx(tx, params.tenantId);
-    const payableRows = await lockFishermanPayableAccountsInTx(tx, params.tenantId);
+    const payableRows = await lockPayableAccountsByKindsInTx(tx, params.tenantId, targetKinds);
+
+    if (payableRows.length === 0) {
+      throw new AppError(
+        'NOTHING_PAYABLE',
+        `No positive payable balances available to settle for ${requestedTypes.join(', ')}.`,
+        422
+      );
+    }
+
+    const verifiedPayables: Array<{
+      accountId: string;
+      beneficiaryType: BeneficiaryType;
+      beneficiaryEntityId: string;
+      bankAccountId: string;
+      amountPaise: bigint;
+    }> = [];
+    const excludedUnverified: Array<{
+      accountId: string;
+      beneficiaryType: BeneficiaryType;
+      beneficiaryEntityId: string;
+      amountPaise: string;
+      reason: string;
+    }> = [];
 
     let totalAmountPaise = 0n;
-    for (const row of payableRows) totalAmountPaise += BigInt(row.balance_paise);
+    for (const row of payableRows) {
+      const bType = beneficiaryTypeForAccountKind(row.kind);
+      if (!bType) continue;
+      const entityId = row.owner_entity_id ?? row.account_id;
+      const verifiedBank = await resolveVerifiedBankAccountForPayoutInTx(
+        tx,
+        params.tenantId,
+        bType,
+        entityId
+      );
+      if (!verifiedBank) {
+        excludedUnverified.push({
+          accountId: row.account_id,
+          beneficiaryType: bType,
+          beneficiaryEntityId: entityId,
+          amountPaise: row.balance_paise,
+          reason: 'No active VERIFIED beneficiary bank account on file',
+        });
+        continue;
+      }
+      const amtPaise = BigInt(row.balance_paise);
+      verifiedPayables.push({
+        accountId: row.account_id,
+        beneficiaryType: bType,
+        beneficiaryEntityId: entityId,
+        bankAccountId: verifiedBank.bankAccountId,
+        amountPaise: amtPaise,
+      });
+      totalAmountPaise += amtPaise;
+    }
 
-    if (payableRows.length === 0 || totalAmountPaise <= 0n) {
-      throw new AppError('NOTHING_PAYABLE', 'No positive fisherman payable balances available to settle.', 422);
+    if (verifiedPayables.length === 0 || totalAmountPaise <= 0n) {
+      throw new AppError(
+        'UNVERIFIED_BENEFICIARIES_ONLY',
+        `Cannot generate payout batch: ${excludedUnverified.length} payable beneficiar${excludedUnverified.length === 1 ? 'y lacks' : 'ies lack'} a VERIFIED bank account.`,
+        422,
+        { excludedUnverified }
+      );
     }
 
     const seqNum = (await countPayoutBatchesInTx(tx, params.tenantId)) + 1;
     const nowIso = new Date().toISOString();
-    const tenantShortCode = await fetchTenantShortCodeInTx(tx, params.tenantId);
-    const dateStamp = nowIso.slice(0, 10).replace(/-/g, '');
+    const tenantMeta = await fetchTenantShortCodeAndTimezoneInTx(tx, params.tenantId);
+    const dateStamp = businessDateCompact(nowIso, tenantMeta.timezone);
     const batchId = `BATCH-${crypto.randomUUID()}`;
-    const batchCode = `${tenantShortCode}-PAY-${dateStamp}-${String(seqNum).padStart(2, '0')}`;
+    const batchCode = `${tenantMeta.shortCode}-PAY-${dateStamp}-${String(seqNum).padStart(2, '0')}`;
     const journalId = `JRN-${batchId}`;
+    const beneficiaryKind =
+      requestedTypes.length === 1 && requestedTypes[0] === 'FISHERMAN'
+        ? 'FISHERMAN_NET_SETTLEMENT'
+        : `MULTI_BENEFICIARY_${requestedTypes.join('_')}`;
 
     await insertPayoutBatchRowInTx(tx, {
       batchId,
       tenantId: params.tenantId,
       batchCode,
+      beneficiaryKind,
       totalAmountPaise: totalAmountPaise.toString(),
-      itemCount: payableRows.length,
+      itemCount: verifiedPayables.length,
       nowIso,
     });
 
-    const items: Array<{ itemId: string; beneficiaryId: string; accountId: string; amountPaise: string }> = [];
+    const items: Array<{
+      itemId: string;
+      beneficiaryId: string;
+      beneficiaryType: BeneficiaryType;
+      bankAccountId: string;
+      accountId: string;
+      amountPaise: string;
+    }> = [];
     const journalEntries: JournalEntryDraft[] = [];
 
-    for (const row of payableRows) {
+    for (const row of verifiedPayables) {
       const itemId = `PBI-${crypto.randomUUID()}`;
-      const beneficiaryId = row.owner_entity_id ?? row.account_id;
-      const amtPaise = BigInt(row.balance_paise);
-
       await insertPayoutBatchItemRowInTx(tx, {
         itemId,
         batchId,
         tenantId: params.tenantId,
-        fishermanId: beneficiaryId,
-        accountId: row.account_id,
-        amountPaise: amtPaise.toString(),
+        fishermanId: row.beneficiaryType === 'FISHERMAN' ? row.beneficiaryEntityId : null,
+        beneficiaryType: row.beneficiaryType,
+        beneficiaryEntityId: row.beneficiaryEntityId,
+        bankAccountId: row.bankAccountId,
+        accountId: row.accountId,
+        amountPaise: row.amountPaise.toString(),
       });
 
-      items.push({ itemId, beneficiaryId, accountId: row.account_id, amountPaise: amtPaise.toString() });
-      journalEntries.push({ accountId: row.account_id, direction: 'D', amountPaise: amtPaise });
+      items.push({
+        itemId,
+        beneficiaryId: row.beneficiaryEntityId,
+        beneficiaryType: row.beneficiaryType,
+        bankAccountId: row.bankAccountId,
+        accountId: row.accountId,
+        amountPaise: row.amountPaise.toString(),
+      });
+      journalEntries.push({ accountId: row.accountId, direction: 'D', amountPaise: row.amountPaise });
     }
 
     journalEntries.push({ accountId: bankAccountId, direction: 'C', amountPaise: totalAmountPaise });
@@ -106,7 +197,7 @@ export async function createPayoutBatch(
       journalId,
       referenceType: 'PAYOUT_BATCH',
       referenceId: batchId,
-      description: `Fisherman net settlement payout batch ${batchCode} (${items.length} beneficiaries)`,
+      description: `Settlement payout batch ${batchCode} (${items.length} verified beneficiaries: ${requestedTypes.join(',')})`,
       entries: journalEntries,
       createdAtIso: nowIso,
     });
@@ -118,10 +209,27 @@ export async function createPayoutBatch(
       actionCode: 'PAYOUT_BATCH_GENERATED',
       targetType: 'PAYOUT_BATCH',
       targetId: batchId,
-      details: { batchCode, journalId, totalAmountPaise: totalAmountPaise.toString(), itemCount: items.length },
+      details: {
+        batchCode,
+        journalId,
+        beneficiaryTypes: requestedTypes,
+        totalAmountPaise: totalAmountPaise.toString(),
+        itemCount: items.length,
+        excludedUnverifiedCount: excludedUnverified.length,
+      },
     });
 
-    return { batchId, batchCode, journalId, totalAmountPaise: totalAmountPaise.toString(), itemCount: items.length, items };
+    return {
+      batchId,
+      batchCode,
+      lifecycleState: 'GENERATED' as const,
+      beneficiaryTypes: requestedTypes,
+      journalId,
+      totalAmountPaise: totalAmountPaise.toString(),
+      itemCount: items.length,
+      items,
+      excludedUnverified,
+    };
   });
 }
 
@@ -257,7 +365,7 @@ export async function reconcileSinglePayoutBatch(
   return db.transaction(async (tx) => {
     const batch = await lockPayoutBatchByRefInTx(tx, params.tenantId, batchRef);
     if (!batch) throw new AppError('NOT_FOUND', `Payout batch "${batchRef}" not found for tenant`, 404);
-    if (batch.status !== 'GENERATED_CSV') {
+    if (batch.status !== 'GENERATED_CSV' && batch.status !== 'GENERATED' && batch.status !== 'SUBMITTED') {
       throw new AppError('CONFLICT', `Payout batch "${batch.batch_code}" is already in status ${batch.status}`, 409);
     }
 
@@ -411,131 +519,5 @@ export async function executeRobustBulkUtrReconcile(
       return idemRes.body;
     }
     return runCoreWork(tx);
-  });
-}
-
-export async function handleBankNodalWebhook(
-  db: DbPort,
-  params: {
-    rawBody: Partial<BankNodalWebhookPayload> & { simulateSigned?: boolean | undefined };
-    signatureHeader: string;
-    timestampHeader: string;
-    idempotencyKeyHeader?: string | undefined;
-  }
-) {
-  const body = params.rawBody ?? {};
-  const isDemoSandbox = config.DEMO_MODE && config.NODE_ENV !== 'production';
-  const tenantId = String(body.tenantId || (isDemoSandbox ? DEMO_TENANT_ID : '')).trim();
-  if (!tenantId) {
-    throw new AppError('WEBHOOK_SIGNATURE_INVALID', 'Missing tenantId or valid webhook signature', 401);
-  }
-  const eventId = String(body.eventId || `EVT-NODAL-${crypto.randomUUID()}`).trim();
-  const bankCode = String(body.bankCode || 'HMS-NODAL-GATEWAY').trim().toUpperCase();
-  const timestampSec = typeof body.timestampSec === 'number' && body.timestampSec > 0 ? body.timestampSec : Math.floor(Date.now() / 1000);
-
-  if (!isDemoSandbox) {
-    const rawSettlements = Array.isArray(body.settlements) ? body.settlements : [];
-    const prodPayload: BankNodalWebhookPayload = { eventId, bankCode, tenantId, timestampSec, settlements: rawSettlements };
-    const preCheck = verifyBankNodalWebhookSignature({
-      payload: prodPayload,
-      signatureHeader: params.signatureHeader,
-      timestampHeader: params.timestampHeader,
-      webhookSecret: config.QR_HMAC_SECRET,
-    });
-    if (!preCheck.valid) {
-      throw new AppError('WEBHOOK_SIGNATURE_INVALID', preCheck.reason, 401);
-    }
-  }
-
-  return withTenant(db, tenantId, async (tenantTx) => {
-    let rawSettlements = Array.isArray(body.settlements) ? body.settlements : [];
-    if (isDemoSandbox && rawSettlements.length === 0) {
-      const pendingRows = await listTenantPayoutBatchesInTx(tenantTx, tenantId);
-      rawSettlements = pendingRows.map((b, idx) => ({
-        batchCodeOrId: b.batch_code,
-        bankUtr: `FDRL2611099988${String(idx + 10).padStart(2, '0')}`,
-        channel: 'ISO20022_CAMT054' as const,
-      }));
-    }
-
-    const webhookPayload: BankNodalWebhookPayload = { eventId, bankCode, tenantId, timestampSec, settlements: rawSettlements };
-    let signatureHeader = params.signatureHeader;
-    let timestampHeader = params.timestampHeader;
-
-    if (isDemoSandbox && (body.simulateSigned || !signatureHeader)) {
-      const signed = signBankNodalWebhookPayload(webhookPayload, config.QR_HMAC_SECRET);
-      signatureHeader = signed.headers['X-HarbourOS-Webhook-Signature'];
-      timestampHeader = signed.headers['X-HarbourOS-Webhook-Timestamp'];
-    }
-
-    const verification = verifyBankNodalWebhookSignature({
-      payload: webhookPayload,
-      signatureHeader,
-      timestampHeader,
-      webhookSecret: config.QR_HMAC_SECRET,
-    });
-    if (!verification.valid) {
-      throw new AppError('WEBHOOK_SIGNATURE_INVALID', verification.reason, 401);
-    }
-
-    const idempotencyKey = String(params.idempotencyKeyHeader || `${tenantId}:${eventId}`).trim();
-    const requestHash = computeCanonicalRequestHash(webhookPayload);
-
-    const idemRes = await executeWithDbIdempotency<Record<string, unknown>>(
-      tenantTx,
-      { tenantId, scope: 'BANK_NODAL_WEBHOOK', key: idempotencyKey, requestHash },
-      async () => {
-        const batchesRows = await listTenantPayoutBatchesInTx(tenantTx, tenantId);
-        const matchedItems: Array<{ batchId: string; bankUtr: string }> = [];
-        for (const s of webhookPayload.settlements) {
-          const ref = s.batchCodeOrId.trim().toUpperCase();
-          const found = batchesRows.find((b) => b.batch_code.toUpperCase() === ref || b.batch_id.toUpperCase() === ref);
-          if (found) matchedItems.push({ batchId: found.batch_id, bankUtr: s.bankUtr.trim().toUpperCase() });
-        }
-
-        const reconciled =
-          matchedItems.length > 0
-            ? await executeRobustBulkUtrReconcile(tenantTx, {
-                tenantId,
-                actorUserId: 'SYSTEM-WEBHOOK',
-                actorRole: 'ACCOUNTANT',
-                actorFullName: `${bankCode} Nodal Gateway (Webhook)`,
-                headerIdempotencyKey: `${idempotencyKey}:bulk`,
-                rawBody: {
-                  items: matchedItems,
-                  sourceLabel: `${bankCode} Webhook (${eventId})`,
-                  totalRowsParsed: webhookPayload.settlements.length,
-                  invalidOrUnmatchedCount: webhookPayload.settlements.length - matchedItems.length,
-                },
-              })
-            : {
-                auditId: `AUD-WHK-${crypto.randomUUID()}`,
-                timestampIso: new Date().toISOString(),
-                sourceLabel: `${bankCode} Webhook (${eventId})`,
-                reconciledCount: 0,
-                reconciled: [],
-              };
-
-        invalidateLedgerAuditSqlLruCache(tenantId);
-
-        return {
-          status: 200,
-          body: {
-            webhookStatus: 'VERIFIED_AND_PROCESSED',
-            sdkVersion: HARBOUROS_SDK_VERSION,
-            idempotentReplay: false,
-            eventId,
-            bankCode,
-            signatureVerified: true,
-            timestampDriftSec: Math.abs(Math.floor(Date.now() / 1000) - timestampSec),
-            reconciledCount: reconciled.reconciledCount,
-            auditId: reconciled.auditId,
-            reconciled: reconciled.reconciled,
-          },
-        };
-      }
-    );
-
-    return idemRes.body;
   });
 }

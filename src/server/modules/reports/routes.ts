@@ -9,7 +9,8 @@ import {
 } from './schemas.ts';
 import {
   computeShadowPilotDiff,
-  formatRowsAsCsv,
+  escapeRfc4180CsvCell,
+  formatCsvRowLine,
   generateHarbourReport,
 } from './service.ts';
 import {
@@ -24,30 +25,38 @@ export const reportsRoutes = [
     path: '/api/v1/reports/:reportType',
     roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
     summary:
-      'Generate statutory Section 22 & financial reports (JSON or RFC 4180 formula-safe CSV)',
+      'Generate statutory Section 22 & financial reports (business-date bounded <=92d, paginated JSON or streamed RFC 4180 CSV)',
     tags: ['reports'],
     params: ReportParamsSchema,
     query: ReportQuerySchema,
     useReadReplica: true,
     handler: async (ctx) => {
+      const isCsv = ctx.query.format === 'csv';
       const report = await generateHarbourReport(ctx.db, {
         tenantId: ctx.auth!.tenantId,
         reportType: ctx.params.reportType,
         from: ctx.query.from,
         to: ctx.query.to,
         fishermanId: ctx.query.fishermanId,
+        page: ctx.query.page,
+        pageSize: ctx.query.pageSize,
+        unpagedForStream: isCsv,
       });
 
-      if (ctx.query.format === 'csv') {
-        const csvContent = formatRowsAsCsv(report.headers, report.rows);
-        ctx.res
-          .status(200)
-          .type('text/csv; charset=utf-8')
-          .setHeader(
-            'Content-Disposition',
-            `attachment; filename="harbouros-${ctx.params.reportType}.csv"`
-          )
-          .send(csvContent);
+      if (isCsv) {
+        ctx.res.status(200);
+        ctx.res.type('text/csv; charset=utf-8');
+        ctx.res.setHeader(
+          'Content-Disposition',
+          `attachment; filename="harbouros-${ctx.params.reportType}-${report.dateRange.fromDate}-to-${report.dateRange.toDate}.csv"`
+        );
+        ctx.res.setHeader('X-Report-Business-Range', `${report.dateRange.fromDate}..${report.dateRange.toDate}`);
+        ctx.res.write(`${report.headers.map((h) => escapeRfc4180CsvCell(h)).join(',')}\n`);
+        for (let i = 0; i < report.rows.length; i += 1) {
+          const line = formatCsvRowLine(report.headers, report.rows[i]!);
+          ctx.res.write(i < report.rows.length - 1 ? `${line}\n` : line);
+        }
+        ctx.res.end();
         return { status: 200, body: {} };
       }
 

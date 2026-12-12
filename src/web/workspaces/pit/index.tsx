@@ -38,6 +38,8 @@ import {
   formatKgFromGrams,
   type BootstrapData,
   type AllocationRow,
+  type LotRow,
+  type OpenLotsPageResponse,
 } from '@web/lib/api.ts';
 import {
   clampBoxCount,
@@ -45,13 +47,13 @@ import {
   extractManglishName,
 } from '@web/lib/ui-formatters.ts';
 import type { AuctionMode } from '@shared/ids.ts';
+import { computeDutchClockPrice } from '@shared/domain/dutch-clock.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 import { BulkActionToolbar } from '@web/app/components/BulkActionToolbar.tsx';
 import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import { DocksidePrintSlip } from '@web/shared/DocksidePrintSlip.tsx';
 import { BarcodeScannerModal } from '@web/shared/BarcodeScannerModal.tsx';
 import { useAuctionFloor } from '@web/lib/useAuctionFloor.ts';
-import { computeDutchClockCurrentPricePaise } from '@web/lib/market-intelligence.ts';
 import { HarbourTvBoardModal } from './HarbourTvBoardModal.tsx';
 
 const getAllocationRowId = (r: AllocationRow): string => r.allocation_id;
@@ -73,22 +75,93 @@ export const PitWorkspace: React.FC<{
   onRefresh: () => Promise<void>;
 }> = ({ data, token, realtimeTick = 0, loading = false, refreshing = false, onRefresh }) => {
   const { t } = useI18n();
+  const [selectedFloorId, setSelectedFloorId] = useState<string>('');
   const {
+    floors,
     floor,
+    serverTimeOffsetMs,
     broadcastActiveLot,
+    startDutchClock,
     refreshFloor,
     cancelLiveBid,
     electSessionLease,
     closeAuctionSession,
-  } = useAuctionFloor({ token, realtimeTick });
+  } = useAuctionFloor({
+    token,
+    floorId: selectedFloorId || null,
+    realtimeTick,
+  });
+  const [pagedOpenLots, setPagedOpenLots] = useState<ReadonlyArray<LotRow>>([]);
+  const [openLotsCursor, setOpenLotsCursor] = useState<string | null>(null);
+  const [openLotsHasMore, setOpenLotsHasMore] = useState(false);
+  const [totalOpenLotsCount, setTotalOpenLotsCount] = useState<number | null>(null);
+  const [loadingMoreLots, setLoadingMoreLots] = useState(false);
+
+  useEffect(() => {
+    if (!token) return;
+    let cancelled = false;
+    void apiRequest<OpenLotsPageResponse>('/api/v1/lots/open?limit=100', {
+      method: 'GET',
+      token,
+    })
+      .then((page) => {
+        if (cancelled) return;
+        setPagedOpenLots(page.items);
+        setOpenLotsCursor(page.nextCursor);
+        setOpenLotsHasMore(page.hasMore);
+        setTotalOpenLotsCount(page.totalOpenCount);
+      })
+      .catch((err: unknown) => {
+        void err;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [token, realtimeTick, data.lots.length]);
+
+  const handleLoadMoreOpenLots = async (): Promise<void> => {
+    if (!token || !openLotsCursor || loadingMoreLots) return;
+    setLoadingMoreLots(true);
+    try {
+      const page = await apiRequest<OpenLotsPageResponse>(
+        `/api/v1/lots/open?limit=100&cursor=${encodeURIComponent(openLotsCursor)}`,
+        { method: 'GET', token }
+      );
+      setPagedOpenLots((prev) => {
+        const seen = new Set(prev.map((l) => l.lot_id));
+        return [...prev, ...page.items.filter((l) => !seen.has(l.lot_id))];
+      });
+      setOpenLotsCursor(page.nextCursor);
+      setOpenLotsHasMore(page.hasMore);
+      setTotalOpenLotsCount(page.totalOpenCount);
+    } catch (err: unknown) {
+      void err;
+    } finally {
+      setLoadingMoreLots(false);
+    }
+  };
+
+  const mergedLots = useMemo(() => {
+    const map = new Map<string, LotRow>();
+    for (const l of pagedOpenLots) map.set(l.lot_id, l);
+    for (const l of data.lots) {
+      if (!map.has(l.lot_id)) map.set(l.lot_id, l);
+    }
+    return [...map.values()];
+  }, [pagedOpenLots, data.lots]);
+
   const tenantScope = data.tenant?.tenant_id ?? 'TEN-MUN';
-  const activeSession = useMemo(
-    () =>
-      (data.sessions ?? []).find((s) => s.status === 'OPEN') ??
-      (data.sessions ?? [])[0] ??
-      null,
-    [data.sessions]
-  );
+  const effectiveFloorId = selectedFloorId || floor?.floorId || floors[0]?.floorId || '';
+  const activeSession = useMemo(() => {
+    const sessions = data.sessions ?? [];
+    if (effectiveFloorId) {
+      const floorOpen = sessions.find(
+        (s) => s.status === 'OPEN' && s.floor_id === effectiveFloorId
+      );
+      if (floorOpen) return floorOpen;
+    }
+    return sessions.find((s) => s.status === 'OPEN') ?? sessions[0] ?? null;
+  }, [data.sessions, effectiveFloorId]);
   const activeSessionId = activeSession?.session_id ?? 'SES-MUN-MORNING-01';
   const liveSessionToken = String(activeSession?.fencing_token ?? 10);
   const allocationSelection = useBulkSelection({
@@ -98,17 +171,18 @@ export const PitWorkspace: React.FC<{
   });
   const openLots = useMemo(
     () =>
-      data.lots.filter(
+      mergedLots.filter(
         (l) =>
           l.available_boxes > 0 &&
           Boolean(l.inspection_grade) &&
-          l.inspection_grade !== 'REJECTED_UNFIT'
+          l.inspection_grade !== 'REJECTED_UNFIT' &&
+          (l.status === 'OPEN_FOR_AUCTION' || l.status === 'PARTIALLY_SOLD')
       ),
-    [data.lots]
+    [mergedLots]
   );
 
   const [selectedLotId, setSelectedLotId] = useState(
-    openLots[0]?.lot_id ?? data.lots[0]?.lot_id ?? 'LOT-2026-001'
+    openLots[0]?.lot_id ?? mergedLots[0]?.lot_id ?? 'LOT-2026-001'
   );
   const [auctionMode, setAuctionMode] = useState<AuctionMode>('PHYSICAL_SHOUT');
   const [selectedLicenceId, setSelectedLicenceId] = useState(
@@ -149,7 +223,7 @@ export const PitWorkspace: React.FC<{
     return () => clearInterval(timer);
   }, [floor?.auctionMode, floor?.dutchStartedAtIso]);
 
-  const currentLot = data.lots.find((l) => l.lot_id === selectedLotId) ?? data.lots[0];
+  const currentLot = mergedLots.find((l) => l.lot_id === selectedLotId) ?? mergedLots[0];
   const currentVessel = data.vessels.find((v) => v.vessel_id === currentLot?.vessel_id);
   const currentSpecies = data.species.find((s) => s.species_id === currentLot?.species_id);
   const currentLicence = data.licences.find((l) => l.licence_id === selectedLicenceId);
@@ -172,7 +246,7 @@ export const PitWorkspace: React.FC<{
 
   const handleSelectLot = (lotId: string): void => {
     setSelectedLotId(lotId);
-    const lot = data.lots.find((l) => l.lot_id === lotId);
+    const lot = mergedLots.find((l) => l.lot_id === lotId);
     if (!lot) return;
     if (lot.available_boxes > 0 && Number(boxesRequested) > lot.available_boxes) {
       setBoxesRequested(String(lot.available_boxes));
@@ -229,15 +303,22 @@ export const PitWorkspace: React.FC<{
     ) {
       return null;
     }
-    return computeDutchClockCurrentPricePaise({
+    const evalMs = floor.dutchStoppedAtIso
+      ? Date.parse(floor.dutchStoppedAtIso)
+      : nowMs + serverTimeOffsetMs;
+    return computeDutchClockPrice({
       startPricePaise: BigInt(floor.dutchStartPricePaise),
       stepPaise: BigInt(floor.dutchStepPaise ?? '1000'),
-      floorPricePaise: BigInt(currentSpecies?.floor_price_paise_per_kg ?? '0'),
       intervalSec: floor.dutchIntervalSec,
-      startedAtMs: Date.parse(floor.dutchStartedAtIso),
-      nowMs,
+      startedAtIso: floor.dutchStartedAtIso,
+      nowMs: Number.isNaN(evalMs) ? nowMs + serverTimeOffsetMs : evalMs,
+      speciesFloorPricePaise: BigInt(currentSpecies?.floor_price_paise_per_kg ?? '0'),
+      explicitDutchFloorPaise: floor.dutchFloorPricePaise
+        ? BigInt(floor.dutchFloorPricePaise)
+        : null,
+      floorEnforcement: data.tenant?.floor_enforcement ?? 'WARN',
     });
-  }, [currentLot, currentSpecies, floor, isCurrentLotOnBlock, nowMs]);
+  }, [currentLot, currentSpecies, floor, isCurrentLotOnBlock, nowMs, serverTimeOffsetMs, data.tenant?.floor_enforcement]);
 
   const handleBroadcastCurrentLot = async (overrideMode?: AuctionMode): Promise<void> => {
     if (!currentLot) return;
@@ -247,13 +328,25 @@ export const PitWorkspace: React.FC<{
       const floorPaise = BigInt(currentSpecies?.floor_price_paise_per_kg ?? '50000');
       const dutchStartPaise =
         modeToUse === 'DUTCH_CLOCK' ? (floorPaise + 10000n).toString() : null;
-      await broadcastActiveLot({
-        lotId: currentLot.lot_id,
-        auctionMode: modeToUse,
-        dutchStartPricePaise: dutchStartPaise,
-        dutchStepPaise: modeToUse === 'DUTCH_CLOCK' ? '1000' : null,
-        dutchIntervalSec: 3,
-      });
+      if (modeToUse === 'DUTCH_CLOCK' && dutchStartPaise) {
+        await startDutchClock({
+          floorId: effectiveFloorId || null,
+          lotId: currentLot.lot_id,
+          startPricePaise: dutchStartPaise,
+          stepPaise: '1000',
+          intervalSec: 3,
+          floorPricePaise: floorPaise.toString(),
+        });
+      } else {
+        await broadcastActiveLot({
+          floorId: effectiveFloorId || null,
+          lotId: currentLot.lot_id,
+          auctionMode: modeToUse,
+          dutchStartPricePaise: null,
+          dutchStepPaise: null,
+          dutchIntervalSec: 3,
+        });
+      }
       if (overrideMode) {
         setAuctionMode(overrideMode);
       }
@@ -262,7 +355,7 @@ export const PitWorkspace: React.FC<{
         title: `Broadcast live · ${currentLot.lot_code}`,
         msg:
           modeToUse === 'DUTCH_CLOCK'
-            ? `Dutch Clock started at ${formatInrFromPaise(dutchStartPaise ?? '0')}/kg (drops ₹10 every 3s) across Harbour TV & Buyer screens.`
+            ? `Server Dutch Clock started at ${formatInrFromPaise(dutchStartPaise ?? '0')}/kg (drops ₹10 every 3s, stops at floor) across Harbour TV & Buyer screens.`
             : `${currentSpecies?.name_en ?? currentLot.lot_code} is now live on the Harbour TV Board & Buyer live bidding terminals.`,
       });
     } catch (err) {
@@ -433,10 +526,26 @@ export const PitWorkspace: React.FC<{
             {t('workspaces.pitTitle')}
           </h1>
           <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
-            {openLots.length} {t('pit.openLotsLabel')} · {activeModeLabel} · {lastLatencyMs} ms
+            {totalOpenLotsCount !== null ? totalOpenLotsCount : openLots.length} {t('pit.openLotsLabel')}
+            {floor?.floorCode ? ` · ${floor.floorCode}` : ''} · {activeModeLabel} · {lastLatencyMs} ms
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
+          {floors.length > 1 && (
+            <select
+              aria-label="Select auction floor"
+              data-testid="pit-floor-selector"
+              value={effectiveFloorId}
+              onChange={(e) => setSelectedFloorId(e.target.value)}
+              className="h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] text-xs font-semibold text-[var(--text-primary)]"
+            >
+              {floors.map((f) => (
+                <option key={f.floorId ?? f.floorCode} value={f.floorId ?? ''}>
+                  {f.floorCode ?? 'PIT'} · {f.floorNameEn ?? 'Auction Pit'}
+                </option>
+              ))}
+            </select>
+          )}
           <Button
             variant={isCurrentLotOnBlock ? 'primary' : 'outline'}
             size="sm"
@@ -532,7 +641,7 @@ export const PitWorkspace: React.FC<{
               data-testid="pit-lot-picker"
               className="p-2 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 grid grid-cols-1 sm:grid-cols-2 gap-2"
             >
-              {data.lots.map((lot) => {
+              {mergedLots.map((lot) => {
                 const sp = data.species.find((s) => s.species_id === lot.species_id);
                 const vessel = data.vessels.find((v) => v.vessel_id === lot.vessel_id);
                 const selected = lot.lot_id === currentLot?.lot_id;
@@ -614,6 +723,23 @@ export const PitWorkspace: React.FC<{
                 );
               })}
             </div>
+            )}
+            {openLotsHasMore && (
+              <div className="mt-2.5 flex items-center justify-between gap-2 pt-2 border-t border-[var(--border-hair)]">
+                <span className="text-[11px] font-mono-code text-[var(--text-muted)]">
+                  Showing {mergedLots.length}
+                  {totalOpenLotsCount != null ? ` of ${totalOpenLotsCount}` : ''} open lots
+                </span>
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  loading={loadingMoreLots}
+                  data-testid="pit-load-more-lots-btn"
+                  onClick={() => void handleLoadMoreOpenLots()}
+                >
+                  Load more open lots
+                </Button>
+              </div>
             )}
           </Card>
 
@@ -935,7 +1061,11 @@ export const PitWorkspace: React.FC<{
                           setFeedback({
                             tone: 'ok',
                             title: `Session ${res.sessionId} closed`,
-                            msg: `${res.summary.allocationCount} allocations cleared (${formatInrFromPaise(res.summary.grossHammerPaise)} gross). Released ${res.releasedHolds.releasedBids} open floor bid holds.`,
+                            msg: `${res.summary.allocationCount} allocations cleared (${formatInrFromPaise(res.summary.grossHammerPaise)} gross). Released ${res.releasedHolds.releasedBids} open floor bid holds.${
+                              res.unsoldSummary && res.unsoldSummary.unsoldLotsCount > 0
+                                ? ` Unsold: ${res.unsoldSummary.unsoldLotsCount} lots (${res.unsoldSummary.unsoldBoxesTotal} boxes, ${res.unsoldSummary.policy}).`
+                                : ''
+                            }`,
                           });
                         })
                         .catch((err: unknown) => {
@@ -1058,7 +1188,7 @@ export const PitWorkspace: React.FC<{
                     {activeDutchTick ? (
                       <span className="tabular-nums">
                         Dutch Clock: <strong>{formatInrFromPaise(activeDutchTick.currentPricePaise)}/kg</strong>
-                        {activeDutchTick.atFloor ? ' (at floor)' : ''}
+                        {activeDutchTick.reachedFloor ? ' (at floor)' : ''}
                       </span>
                     ) : (
                       <span>Dutch Clock ready to broadcast</span>

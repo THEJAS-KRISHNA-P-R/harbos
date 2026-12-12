@@ -9,9 +9,11 @@
   },
   "scripts": {
     "dev": "AISTUDIO_PREVIEW=true DEMO_MODE=true OTP_DEV_ECHO=true tsx server.ts",
-    "build": "vite build",
-    "start": "node server.ts",
+    "build:server": "node scripts/build-server.mjs",
+    "build": "vite build && node scripts/build-server.mjs",
+    "start": "node dist/server/web.js",
     "migrate": "tsx scripts/migrate.ts",
+    "admin:bootstrap": "tsx scripts/admin-bootstrap.ts",
     "seed": "tsx scripts/seed-demo.ts",
     "preview": "vite preview",
     "clean": "rm -rf dist server.js",
@@ -33,7 +35,7 @@
     "check:i18n": "tsx scripts/check-i18n.ts",
     "check:fast": "tsx scripts/check-lockfile.ts && tsc --noEmit && tsx scripts/check-i18n.ts && tsx scripts/check-boundaries.ts && tsx scripts/check-contrast.ts && tsx scripts/check-deploy.ts && tsx --test tests/unit/*.test.ts",
     "ci:local": "bash scripts/ci-local.sh",
-    "check": "tsx scripts/check-lockfile.ts && tsc --noEmit && tsx scripts/check-i18n.ts && ! grep -rnE \"catch\\s*(\\([^)]*\\))?\\s*\\{\\s*(//[^\\n]*)?\\s*\\}\" tests scripts src && tsx --test --test-concurrency=1 tests/characterization/*.test.ts tests/unit/*.test.ts tests/db/*.test.ts tests/api/*.test.ts tests/multi-instance/*.test.ts && tsx scripts/check-boundaries.ts && tsx scripts/check-deploy.ts && tsx scripts/check-contrast.ts && vite build && tsx scripts/check-budget.ts"
+    "check": "tsx scripts/check-lockfile.ts && tsc --noEmit && tsx scripts/check-i18n.ts && ! grep -rnE \"catch\\s*(\\([^)]*\\))?\\s*\\{\\s*(//[^\\n]*)?\\s*\\}\" tests scripts src && tsx --test --test-concurrency=1 tests/characterization/*.test.ts tests/unit/*.test.ts tests/db/*.test.ts tests/api/*.test.ts tests/multi-instance/*.test.ts && tsx scripts/check-boundaries.ts && tsx scripts/check-deploy.ts && tsx scripts/check-contrast.ts && npm run build && tsx scripts/check-budget.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.15",
@@ -51,7 +53,6 @@
     "react": "^19.0.1",
     "react-dom": "^19.0.1",
     "recharts": "^3.10.1",
-    "tsx": "^4.21.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -65,6 +66,7 @@
     "@vitejs/plugin-react": "^6.1.1",
     "autoprefixer": "^10.4.21",
     "tailwindcss": "^4.3.3",
+    "tsx": "^4.21.0",
     "typescript": "^7.0.2",
     "vite": "^8.3.0"
   }

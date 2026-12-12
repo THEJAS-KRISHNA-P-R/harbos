@@ -110,15 +110,18 @@ export const SpeciesBodySchema = z.object({
 
 export const SessionBodySchema = z.object({
   sessionId: z.string().optional(),
+  floorId: z.string().min(1).optional(),
   sessionCode: z.string().min(2).max(80),
   auctionMode: z
     .enum([
       'PHYSICAL_SHOUT',
+      'DUTCH_CLOCK',
       'DUTCH_IDEAL',
       'HYBRID_REMOTE',
       'COOP_PROCUREMENT',
       'HMS_DIRECT_TAKEOVER',
     ])
+    .transform((val) => (val === 'DUTCH_IDEAL' ? 'DUTCH_CLOCK' : val))
     .optional()
     .default('PHYSICAL_SHOUT'),
   leaderDeviceId: z.string().optional().default('PIT-PAD-01'),

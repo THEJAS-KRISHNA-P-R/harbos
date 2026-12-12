@@ -9,13 +9,14 @@ export async function insertRealtimeEventInTx(
 ): Promise<number> {
   const res = await tx.query<{ event_seq: string }>(
     `INSERT INTO core.realtime_events (
-       event_id, tenant_id, event_type, target_id, actor_name, summary, emitted_at
-     ) VALUES ($1, $2, $3, $4, $5, $6, $7)
+       event_id, tenant_id, floor_id, event_type, target_id, actor_name, summary, emitted_at
+     ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
      ON CONFLICT (event_id) DO NOTHING
      RETURNING event_seq::text AS event_seq`,
     [
       event.eventId,
       event.tenantId,
+      event.floorId ?? null,
       event.type,
       event.targetId ?? null,
       event.actorName ?? null,
@@ -38,7 +39,8 @@ export async function fetchRealtimeEventsAfterIdInTx(
   tx: DbPort,
   tenantId: string,
   lastEventId: string,
-  limit = 100
+  limit = 100,
+  floorId?: string | undefined
 ): Promise<ReadonlyArray<HarbourRealtimeEvent>> {
   const anchorRes = await tx.query<{ event_seq: string }>(
     `SELECT event_seq::text AS event_seq
@@ -52,27 +54,32 @@ export async function fetchRealtimeEventsAfterIdInTx(
     return [];
   }
 
+  const trimmedFloorId = floorId?.trim() || null;
   const res = await tx.query<{
     event_id: string;
     tenant_id: string;
+    floor_id: string | null;
     event_type: HarbourRealtimeEventType;
     target_id: string | null;
     actor_name: string | null;
     summary: string;
     emitted_at: string;
   }>(
-    `SELECT event_id, tenant_id, event_type, target_id, actor_name, summary, emitted_at
+    `SELECT event_id, tenant_id, floor_id, event_type, target_id, actor_name, summary, emitted_at
      FROM core.realtime_events
-     WHERE tenant_id = $1 AND event_seq > $2::bigint
+     WHERE tenant_id = $1
+       AND event_seq > $2::bigint
+       AND ($4::text IS NULL OR floor_id IS NULL OR floor_id = $4)
      ORDER BY event_seq ASC
      LIMIT $3`,
-    [tenantId, afterSeq, Math.max(1, Math.min(200, limit))]
+    [tenantId, afterSeq, Math.max(1, Math.min(200, limit)), trimmedFloorId]
   );
 
   return res.rows.map((r) => ({
     eventId: r.event_id,
     type: r.event_type,
     tenantId: r.tenant_id,
+    floorId: r.floor_id ?? undefined,
     summary: r.summary,
     targetId: r.target_id ?? undefined,
     actorName: r.actor_name ?? undefined,

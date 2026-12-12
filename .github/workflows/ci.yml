@@ -177,11 +177,11 @@ jobs:
           trap cleanup_load EXIT
           NODE_ENV=production PORT=3001 JWT_ACCESS_SECRET="$JWT_SECRET" QR_HMAC_SECRET="$QR_SECRET" \
             SMS_PROVIDER=msg91 MSG91_AUTH_KEY=ci-dummy-key MSG91_SENDER_ID=HARBOS MSG91_OTP_TEMPLATE_ID=ci-tpl \
-            node --import tsx src/server/entry/web.ts >/tmp/web1.log 2>&1 &
+            node dist/server/web.js >/tmp/web1.log 2>&1 &
           WEB1_PID=$!
           NODE_ENV=production PORT=3002 JWT_ACCESS_SECRET="$JWT_SECRET" QR_HMAC_SECRET="$QR_SECRET" \
             SMS_PROVIDER=msg91 MSG91_AUTH_KEY=ci-dummy-key MSG91_SENDER_ID=HARBOS MSG91_OTP_TEMPLATE_ID=ci-tpl \
-            node --import tsx src/server/entry/web.ts >/tmp/web2.log 2>&1 &
+            node dist/server/web.js >/tmp/web2.log 2>&1 &
           WEB2_PID=$!
           for p in 3001 3002; do
             READY=0
@@ -242,6 +242,18 @@ jobs:
             echo "ERROR: Container is running as root (UID 0)"
             exit 1
           fi
+          docker exec harbouros-test sh -c '
+            for forbidden in .aistudio docs/internal tests .env node_modules/tsx; do
+              if [ -e "/app/${forbidden}" ]; then
+                echo "ERROR: Forbidden path /app/${forbidden} found in runtime image"
+                exit 1
+              fi
+            done
+            if [ -n "$(find /app/dist -name "*.map" 2>/dev/null)" ]; then
+              echo "ERROR: Source maps found in /app/dist inside runtime image"
+              exit 1
+            fi
+          '
 
       - name: Cleanup Docker Test Container
         if: always()

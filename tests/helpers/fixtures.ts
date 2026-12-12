@@ -1,6 +1,12 @@
 import crypto from 'node:crypto';
 import type { DbPort } from '../../src/server/ports/db.ts';
+import { config } from '../../src/server/config.ts';
 import { hashSupervisorPin } from '../../src/server/platform/auth.ts';
+import {
+  computeSensitiveBlindIndex,
+  encryptSensitiveValue,
+} from '../../src/server/platform/crypto-envelope.ts';
+import { maskBankAccountNumber, type BeneficiaryType } from '../../src/shared/domain/bank-account.ts';
 import { GENESIS_PREV_HASH } from '../../src/shared/domain/ledger-hash.ts';
 import { ACT_16_2021_CITATIONS } from '../../src/shared/contracts/statute.ts';
 import type { Role } from '../../src/shared/contracts/rbac.ts';
@@ -230,18 +236,69 @@ export async function createIsolatedTenant(
     users.push({ userId: uId, phoneE164: phone, fullName, role, entityRefId: refId });
   }
 
-  // 12. Insert isolated auction session
+  // 12. Insert isolated primary auction floor & open session
+  const primaryFloorId = `FLR-${tenantId}-01`;
+  const floorNowIso = new Date().toISOString();
+  await platformDb.query(
+    `INSERT INTO auction.floors (
+      floor_id, tenant_id, floor_code, name_en, name_ml,
+      auction_mode, min_bid_increment_paise, dutch_interval_sec,
+      is_active, created_at, updated_at
+    ) VALUES (
+      $1, $2, 'PIT-01', 'Main Auction Pit 1', 'പ്രധാന ലേല തട്ട് 1',
+      'PHYSICAL_SHOUT', 1000, 3, true, $3, $3
+    ) ON CONFLICT (floor_id) DO NOTHING`,
+    [primaryFloorId, tenantId, floorNowIso]
+  );
+
   const sessionId = `SES-${tenantId}-01`;
   await platformDb.query(
     `INSERT INTO auction.sessions (
-      session_id, tenant_id, session_code, auction_mode, leader_device_id,
+      session_id, tenant_id, floor_id, session_code, auction_mode, leader_device_id,
       fencing_token, lease_expires_at, status
     ) VALUES (
-      $1, $2, 'SES-01', 'PHYSICAL_SHOUT', 'DEV-ISO-01',
+      $1, $2, $3, 'SES-01', 'PHYSICAL_SHOUT', 'DEV-ISO-01',
       1, '2099-12-31T23:59:59.000Z', 'OPEN'
     )`,
-    [sessionId, tenantId]
+    [sessionId, tenantId, primaryFloorId]
   );
+
+  // 13. Seed verified encrypted beneficiary bank accounts for isolated tenant payouts
+  const isoBankAccounts: ReadonlyArray<
+    readonly [string, BeneficiaryType, string, string, string, string]
+  > = [
+    [`BNK-${tenantId}-FSH`, 'FISHERMAN', fishermanId, 'Isolated Boat Fisherman', 'FDRL0001204', '12040100991101'],
+    [`BNK-${tenantId}-AUCT`, 'AUCTIONEER', licenceId, 'Isolated Licensed Auctioneer', 'SBIN0007841', '308419209912'],
+    [`BNK-${tenantId}-HMS`, 'HMS', `HMS-${tenantId}`, `${nameEn} HMS Fund`, 'FDRL0001204', '12040200991103'],
+    [`BNK-${tenantId}-COOP`, 'COOP', `SOC-${tenantId}`, 'Isolated Co-op Society', 'CNRB0001822', '18221010991104'],
+  ];
+  const acctUserId = users.find((u) => u.role === 'ACCOUNTANT')?.userId ?? users[0]!.userId;
+  const adminUserId = users.find((u) => u.role === 'HARBOUR_ADMIN')?.userId ?? users[0]!.userId;
+  const nowIso = new Date().toISOString();
+
+  for (const [bankAccId, bType, entityId, holder, ifsc, acctNo] of isoBankAccounts) {
+    const cipher = encryptSensitiveValue(acctNo, config.APP_ENCRYPTION_KEY, `${tenantId}:${bankAccId}`);
+    const masked = maskBankAccountNumber(acctNo);
+    const blindHash = computeSensitiveBlindIndex(`${ifsc}:${acctNo}`, config.APP_ENCRYPTION_KEY);
+    await platformDb.query(
+      `INSERT INTO harbour.beneficiary_bank_accounts (
+        bank_account_id, tenant_id, beneficiary_type, beneficiary_entity_id,
+        holder_name, ifsc_code, account_number_ciphertext, account_number_masked,
+        account_number_hash, bank_name, verification_status, verification_method,
+        verified_at, primary_verified_by_user_id, primary_verified_at,
+        secondary_verified_by_user_id, secondary_verified_at, verification_notes,
+        is_active, created_by_user_id, created_at, updated_at
+      ) VALUES (
+        $1, $2, $3, $4,
+        $5, $6, $7, $8,
+        $9, 'Federal Bank', 'VERIFIED', 'DUAL_OPERATOR_MANUAL',
+        $10, $11, $10,
+        $12, $10, 'Test fixture verified bank account',
+        true, $11, $10, $10
+      )`,
+      [bankAccId, tenantId, bType, entityId, holder, ifsc, cipher, masked, blindHash, nowIso, acctUserId, adminUserId]
+    );
+  }
 
   return {
     tenantId,

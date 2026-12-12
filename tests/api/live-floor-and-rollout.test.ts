@@ -348,7 +348,7 @@ describe('Live Auction Floor, SSE Fanout, Signed UPI Escrow Webhook, Trip Ledger
 
     // 2. Reject stale timestamp (> 300s skew)
     const stalePayload = { ...payload, timestampSec: nowSec - 900 };
-    const staleSigned = signUpiTopupWebhookPayload(stalePayload, config.QR_HMAC_SECRET);
+    const staleSigned = signUpiTopupWebhookPayload(stalePayload, config.PAYMENTS_WEBHOOK_SECRET);
     const staleRes = await fetch(`${baseUrl}/api/v1/webhooks/upi-topup`, {
       method: 'POST',
       headers: {
@@ -360,8 +360,21 @@ describe('Live Auction Floor, SSE Fanout, Signed UPI Escrow Webhook, Trip Ledger
     });
     assert.equal(staleRes.status, 401);
 
+    // 2b. Reject webhook signed with QR_HMAC_SECRET (secret reuse forbidden)
+    const wrongSecretSigned = signUpiTopupWebhookPayload(payload, config.QR_HMAC_SECRET);
+    const wrongSecretRes = await fetch(`${baseUrl}/api/v1/webhooks/upi-topup`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-HarbourOS-Webhook-Signature': wrongSecretSigned.signatureHeader,
+        'X-HarbourOS-Webhook-Timestamp': wrongSecretSigned.timestampHeader,
+      },
+      body: JSON.stringify(payload),
+    });
+    assert.equal(wrongSecretRes.status, 401);
+
     // 3. Valid signed webhook credits unsettled first and overflows surplus to escrow
-    const signed = signUpiTopupWebhookPayload(payload, config.QR_HMAC_SECRET);
+    const signed = signUpiTopupWebhookPayload(payload, config.PAYMENTS_WEBHOOK_SECRET);
     const okRes = await fetch(`${baseUrl}/api/v1/webhooks/upi-topup`, {
       method: 'POST',
       headers: {
@@ -634,75 +647,158 @@ describe('Live Auction Floor, SSE Fanout, Signed UPI Escrow Webhook, Trip Ledger
     });
     assert.equal(inspRes.status, 200);
 
-    // 1. 10-way concurrency race
-    const raceRes = await fetch(`${baseUrl}/api/v1/engineering/proofs/concurrency-race`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}` },
-    });
-    assert.equal(raceRes.status, 200);
-    const raceBody = (await raceRes.json()) as {
-      proofKind: string;
-      passed: boolean;
-      rawPostgresOutput: string;
-    };
-    assert.equal(raceBody.proofKind, 'concurrency-race');
-    assert.equal(raceBody.passed, true);
-    assert.match(raceBody.rawPostgresOutput, /COMMITTED: 5\/5/);
-
-    // 2. Append-only ledger tamper trigger
-    const tamperRes = await fetch(`${baseUrl}/api/v1/engineering/proofs/tamper-attempt`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}` },
-    });
-    assert.equal(tamperRes.status, 200);
-    const tamperBody = (await tamperRes.json()) as {
-      proofKind: string;
-      passed: boolean;
-      rawPostgresOutput: string;
-    };
-    assert.equal(tamperBody.proofKind, 'tamper-attempt');
-    assert.equal(tamperBody.passed, true);
-    assert.match(
-      tamperBody.rawPostgresOutput,
-      /(APPEND_ONLY_VIOLATION|permission denied for table entries)/
+    // Snapshot ledger entry & lot counts before any proof runs
+    const beforeCounts = await platformDb.query<{ entries: string; lots: string }>(
+      `SELECT
+         (SELECT COUNT(*) FROM ledger.entries WHERE tenant_id = $1) AS entries,
+         (SELECT COUNT(*) FROM auction.lots WHERE tenant_id = $1) AS lots`,
+      [tenantProof.tenantId]
     );
 
-    // 3. Forced RLS fail-closed isolation
-    const rlsRes = await fetch(`${baseUrl}/api/v1/engineering/proofs/rls-isolation`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}` },
+    // 0. With demoMode=false (production behavior), all proof endpoints return 404
+    const nonDemoApp = createApiApp(db, undefined, platformDb, db, { demoMode: false });
+    const nonDemoServer = await new Promise<http.Server>((resolve) => {
+      const s = nonDemoApp.listen(0, '127.0.0.1', () => resolve(s));
     });
-    assert.equal(rlsRes.status, 200);
-    const rlsBody = (await rlsRes.json()) as {
-      proofKind: string;
-      passed: boolean;
-      rawPostgresOutput: string;
-    };
-    assert.equal(rlsBody.proofKind, 'rls-isolation');
-    assert.equal(rlsBody.passed, true);
-    assert.match(rlsBody.rawPostgresOutput, /returned 0 \(0 leaked\)/);
+    const nonDemoAddr = nonDemoServer.address();
+    assert.ok(nonDemoAddr && typeof nonDemoAddr === 'object');
+    const nonDemoUrl = `http://127.0.0.1:${nonDemoAddr.port}`;
+    try {
+      for (const kind of ['concurrency-race', 'tamper-attempt', 'rls-isolation', 'fencing-guard', 'auction-rush']) {
+        const res = await fetch(`${nonDemoUrl}/api/v1/engineering/proofs/${kind}`, {
+          method: 'POST',
+          headers: { Authorization: `Bearer ${adminToken}` },
+        });
+        assert.equal(res.status, 404, `demoMode=false must return 404 for ${kind}`);
+      }
+    } finally {
+      await new Promise<void>((resolve) => nonDemoServer.close(() => resolve()));
+    }
 
-    // 4. Stale fencing-token split-brain rejection
-    const fenceRes = await fetch(`${baseUrl}/api/v1/engineering/proofs/fencing-guard`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${adminToken}` },
+    // With demoMode=true, all proofs succeed inside always-rolled-back transactions
+    const demoApp = createApiApp(db, undefined, platformDb, db, { demoMode: true });
+    const demoServer = await new Promise<http.Server>((resolve) => {
+      const s = demoApp.listen(0, '127.0.0.1', () => resolve(s));
     });
-    assert.equal(fenceRes.status, 200);
-    const fenceBody = (await fenceRes.json()) as {
-      proofKind: string;
-      passed: boolean;
-      rawPostgresOutput: string;
-    };
-    assert.equal(fenceBody.proofKind, 'fencing-guard');
-    assert.equal(fenceBody.passed, true);
-    assert.match(fenceBody.rawPostgresOutput, /FENCING_TOKEN|REJECTED/);
+    const demoAddr = demoServer.address();
+    assert.ok(demoAddr && typeof demoAddr === 'object');
+    const demoUrl = `http://127.0.0.1:${demoAddr.port}`;
 
-    // 5. Buyer role must be denied access to engineering proof probes
-    const deniedRes = await fetch(`${baseUrl}/api/v1/engineering/proofs/tamper-attempt`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${buyerToken}` },
-    });
-    assert.equal(deniedRes.status, 403);
+    try {
+      // 1. 10-way concurrency race (rolled back)
+      const raceRes = await fetch(`${demoUrl}/api/v1/engineering/proofs/concurrency-race`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(raceRes.status, 200);
+      const raceBody = (await raceRes.json()) as {
+        proofKind: string;
+        passed: boolean;
+        rolledBack: boolean;
+        rawPostgresOutput: string;
+      };
+      assert.equal(raceBody.proofKind, 'concurrency-race');
+      assert.equal(raceBody.passed, true);
+      assert.equal(raceBody.rolledBack, true);
+      assert.match(raceBody.rawPostgresOutput, /COMMITTED: 5\/5/);
+
+      // 2. Append-only ledger tamper trigger
+      const tamperRes = await fetch(`${demoUrl}/api/v1/engineering/proofs/tamper-attempt`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(tamperRes.status, 200);
+      const tamperBody = (await tamperRes.json()) as {
+        proofKind: string;
+        passed: boolean;
+        rolledBack: boolean;
+        rawPostgresOutput: string;
+      };
+      assert.equal(tamperBody.proofKind, 'tamper-attempt');
+      assert.equal(tamperBody.passed, true);
+      assert.equal(tamperBody.rolledBack, true);
+      assert.match(
+        tamperBody.rawPostgresOutput,
+        /(APPEND_ONLY_VIOLATION|permission denied for table entries)/
+      );
+
+      // 3. Forced RLS fail-closed isolation
+      const rlsRes = await fetch(`${demoUrl}/api/v1/engineering/proofs/rls-isolation`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(rlsRes.status, 200);
+      const rlsBody = (await rlsRes.json()) as {
+        proofKind: string;
+        passed: boolean;
+        rawPostgresOutput: string;
+      };
+      assert.equal(rlsBody.proofKind, 'rls-isolation');
+      assert.equal(rlsBody.passed, true);
+      assert.match(rlsBody.rawPostgresOutput, /returned 0 \(0 leaked\)/);
+
+      // 4. Stale fencing-token split-brain rejection
+      const fenceRes = await fetch(`${demoUrl}/api/v1/engineering/proofs/fencing-guard`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(fenceRes.status, 200);
+      const fenceBody = (await fenceRes.json()) as {
+        proofKind: string;
+        passed: boolean;
+        rolledBack: boolean;
+        rawPostgresOutput: string;
+      };
+      assert.equal(fenceBody.proofKind, 'fencing-guard');
+      assert.equal(fenceBody.passed, true);
+      assert.equal(fenceBody.rolledBack, true);
+      assert.match(fenceBody.rawPostgresOutput, /FENCING_TOKEN|REJECTED/);
+
+      // 5. 5:00 AM Auction Rush dry-run (rolled back)
+      const rushRes = await fetch(`${demoUrl}/api/v1/engineering/proofs/auction-rush`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${adminToken}` },
+      });
+      assert.equal(rushRes.status, 200);
+      const rushBody = (await rushRes.json()) as {
+        proofKind: string;
+        passed: boolean;
+        rolledBack: boolean;
+        rushSummary?: { steps: ReadonlyArray<{ id: string }>; rolledBack: boolean };
+      };
+      assert.equal(rushBody.proofKind, 'auction-rush');
+      assert.equal(rushBody.passed, true);
+      assert.equal(rushBody.rolledBack, true);
+      assert.equal(rushBody.rushSummary?.rolledBack, true);
+      assert.equal(rushBody.rushSummary?.steps.length, 5);
+
+      // 6. Buyer role must be denied access to engineering proof probes
+      const deniedRes = await fetch(`${demoUrl}/api/v1/engineering/proofs/tamper-attempt`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${buyerToken}` },
+      });
+      assert.equal(deniedRes.status, 403);
+    } finally {
+      await new Promise<void>((resolve) => demoServer.close(() => resolve()));
+    }
+
+    // Verify zero lots or ledger entries were committed by any proof
+    const afterCounts = await platformDb.query<{ entries: string; lots: string }>(
+      `SELECT
+         (SELECT COUNT(*) FROM ledger.entries WHERE tenant_id = $1) AS entries,
+         (SELECT COUNT(*) FROM auction.lots WHERE tenant_id = $1) AS lots`,
+      [tenantProof.tenantId]
+    );
+    assert.equal(
+      afterCounts.rows[0]?.entries,
+      beforeCounts.rows[0]?.entries,
+      'Engineering proofs must never commit ledger entries'
+    );
+    assert.equal(
+      afterCounts.rows[0]?.lots,
+      beforeCounts.rows[0]?.lots,
+      'Engineering proofs must never commit lots'
+    );
   });
 });
 

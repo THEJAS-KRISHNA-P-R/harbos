@@ -9,6 +9,9 @@ import type { DbPort } from '../src/server/ports/db.ts';
 async function main(): Promise<void> {
   const validAccessSecret = crypto.randomBytes(32).toString('hex');
   const validQrSecret = crypto.randomBytes(32).toString('hex');
+  const validPaymentsWebhookSecret = crypto.randomBytes(32).toString('hex');
+  const validBankNodalWebhookSecret = crypto.randomBytes(32).toString('hex');
+  const validEncryptionKey = crypto.randomBytes(32).toString('hex');
 
   // Force production mode in process.env BEFORE importing config.ts / app.ts
   process.env.NODE_ENV = 'production';
@@ -17,6 +20,15 @@ async function main(): Promise<void> {
   process.env.AISTUDIO_PREVIEW = 'false';
   process.env.JWT_ACCESS_SECRET = process.env.JWT_ACCESS_SECRET || validAccessSecret;
   process.env.QR_HMAC_SECRET = process.env.QR_HMAC_SECRET || validQrSecret;
+  process.env.PAYMENTS_WEBHOOK_SECRET =
+    process.env.PAYMENTS_WEBHOOK_SECRET || validPaymentsWebhookSecret;
+  process.env.BANK_NODAL_WEBHOOK_SECRET =
+    process.env.BANK_NODAL_WEBHOOK_SECRET || validBankNodalWebhookSecret;
+  process.env.APP_ENCRYPTION_KEY = process.env.APP_ENCRYPTION_KEY || validEncryptionKey;
+  process.env.PAYMENTS_PROVIDER = 'razorpay';
+  process.env.RAZORPAY_KEY_ID = process.env.RAZORPAY_KEY_ID || 'rzp_live_smoke_key_id';
+  process.env.RAZORPAY_KEY_SECRET =
+    process.env.RAZORPAY_KEY_SECRET || crypto.randomBytes(24).toString('hex');
   process.env.SMS_PROVIDER = 'msg91';
   process.env.MSG91_AUTH_KEY = process.env.MSG91_AUTH_KEY || validAccessSecret.slice(0, 24);
   process.env.MSG91_SENDER_ID = process.env.MSG91_SENDER_ID || 'HRBROS';
@@ -42,6 +54,12 @@ async function main(): Promise<void> {
       'postgres://harbour_platform:secret@localhost:5432/harbouros_test',
     JWT_ACCESS_SECRET: validAccessSecret,
     QR_HMAC_SECRET: validQrSecret,
+    PAYMENTS_WEBHOOK_SECRET: validPaymentsWebhookSecret,
+    BANK_NODAL_WEBHOOK_SECRET: validBankNodalWebhookSecret,
+    APP_ENCRYPTION_KEY: validEncryptionKey,
+    PAYMENTS_PROVIDER: 'razorpay',
+    RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
+    RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
     SMS_PROVIDER: 'msg91',
     MSG91_AUTH_KEY: process.env.MSG91_AUTH_KEY,
     MSG91_SENDER_ID: process.env.MSG91_SENDER_ID,
@@ -62,6 +80,12 @@ async function main(): Promise<void> {
     DATABASE_PLATFORM_URL: prodConfig.DATABASE_PLATFORM_URL,
     JWT_ACCESS_SECRET: validAccessSecret,
     QR_HMAC_SECRET: validQrSecret,
+    PAYMENTS_WEBHOOK_SECRET: validPaymentsWebhookSecret,
+    BANK_NODAL_WEBHOOK_SECRET: validBankNodalWebhookSecret,
+    APP_ENCRYPTION_KEY: validEncryptionKey,
+    PAYMENTS_PROVIDER: 'razorpay',
+    RAZORPAY_KEY_ID: process.env.RAZORPAY_KEY_ID,
+    RAZORPAY_KEY_SECRET: process.env.RAZORPAY_KEY_SECRET,
     SMS_PROVIDER: 'msg91',
     MSG91_AUTH_KEY: process.env.MSG91_AUTH_KEY,
     MSG91_SENDER_ID: process.env.MSG91_SENDER_ID,
@@ -151,20 +175,31 @@ async function main(): Promise<void> {
     console.log('[smoke-prod] PASS: /healthz (200) and /readyz (200) verified');
 
     // 2. Forbidden routes return 404
-    const forbiddenRoutes: ReadonlyArray<{ method: string; path: string }> = [
+    const forbiddenRoutes: ReadonlyArray<{ method: string; path: string; body?: Record<string, unknown> }> = [
       { method: 'POST', path: '/api/v1/auth/register-operator' },
       { method: 'GET', path: '/api/v1/auth/operators' },
       { method: 'POST', path: '/api/v1/system/sql-console' },
       { method: 'GET', path: '/api/v1/system/source-bundle' },
       { method: 'POST', path: '/api/v1/system/metrics/simulate' },
       { method: 'GET', path: '/api/v1/demo/operators' },
+      { method: 'POST', path: '/api/v1/engineering/proofs/concurrency-race' },
+      { method: 'POST', path: '/api/v1/engineering/proofs/auction-rush' },
+      { method: 'POST', path: '/api/v1/engineering/proofs/tamper-attempt' },
+      {
+        method: 'POST',
+        path: '/api/v1/webhooks/bank-nodal',
+        body: { simulateSigned: true, bankCode: 'FDRL-NODAL-ISO20022' },
+      },
     ];
 
     for (const r of forbiddenRoutes) {
-      const res = await fetch(`${baseUrl}${r.path}`, { method: r.method });
+      const res = await fetch(`${baseUrl}${r.path}`, {
+        method: r.method,
+        ...(r.body ? { headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(r.body) } : {}),
+      });
       assert.equal(res.status, 404, `${r.method} ${r.path} must return 404 (got ${res.status})`);
     }
-    console.log('[smoke-prod] PASS: Forbidden routes (register-operator, auth/operators, sql-console, source-bundle, metrics/simulate, demo/operators) return 404');
+    console.log('[smoke-prod] PASS: Forbidden & demo-only routes (incl. proofs, auction-rush, simulateSigned webhook) return 404');
 
     // 3. OTP 202100 backdoor rejected with 401 & unauthenticated /api/v1/metrics rejected with 401
     const otpBackdoorRes = await fetch(`${baseUrl}/api/v1/auth/otp/verify`, {

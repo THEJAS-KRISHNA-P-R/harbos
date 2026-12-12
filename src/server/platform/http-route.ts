@@ -11,6 +11,7 @@ import {
   type DbPort,
   type DbRequestStats,
 } from '@server/ports/db.ts';
+import { config } from '@server/config.ts';
 import { AppError } from '@server/platform/errors.ts';
 import { logger } from '@server/platform/logger.ts';
 import {
@@ -41,11 +42,13 @@ export interface RouteContext<
   readonly requestId: string;
   readonly idempotencyKey: string | null;
   readonly dbStats: DbRequestStats;
+  readonly demoMode: boolean;
 }
 
 export interface RouteResult<T = unknown> {
   readonly status?: number;
   readonly body: T;
+  readonly rawText?: string;
   readonly headers?: Record<string, string>;
   readonly enableEtag?: boolean;
 }
@@ -59,6 +62,7 @@ export interface RouteDeclaration<
   readonly method: HttpMethod;
   readonly path: string;
   readonly roles: ReadonlyArray<Role> | 'PUBLIC';
+  readonly demoOnly?: boolean;
   readonly summary?: string;
   readonly tags?: ReadonlyArray<string>;
   readonly params?: z.ZodType<TParams>;
@@ -68,6 +72,7 @@ export interface RouteDeclaration<
   readonly idempotent?: 'required' | 'optional';
   readonly audit?: string;
   readonly useReadReplica?: boolean;
+  readonly readOnly?: boolean;
   readonly handler: (
     ctx: RouteContext<TParams, TQuery, TBody>
   ) => Promise<RouteResult<TResponse> | TResponse>;
@@ -105,6 +110,11 @@ function verifyAgainstRbacMatrix(
   if (!entry) {
     throw new Error(
       `FATAL [rbac]: Route "${decl.method} ${decl.path}" is missing from ROUTE_RBAC_MATRIX in src/shared/contracts/rbac.ts (default deny).`
+    );
+  }
+  if (Boolean(entry.demoOnly) !== Boolean(decl.demoOnly)) {
+    throw new Error(
+      `FATAL [rbac]: Route "${decl.method} ${decl.path}" demoOnly mismatch with ROUTE_RBAC_MATRIX.`
     );
   }
   if (entry.roles === 'PUBLIC' || decl.roles === 'PUBLIC') {
@@ -159,7 +169,8 @@ function isRouteResult(val: unknown): val is RouteResult<unknown> {
     'body' in (val as Record<string, unknown>) &&
     ('status' in (val as Record<string, unknown>) ||
       'headers' in (val as Record<string, unknown>) ||
-      'enableEtag' in (val as Record<string, unknown>))
+      'enableEtag' in (val as Record<string, unknown>) ||
+      'rawText' in (val as Record<string, unknown>))
   );
 }
 
@@ -169,10 +180,15 @@ export function mountDeclarativeRoutes(
   deps: {
     db: DbPort;
     platformDb: DbPort;
-    readDb?: DbPort;
+    readDb?: DbPort | undefined;
+    demoMode?: boolean | undefined;
   }
 ): void {
   const effectiveReadDb = deps.readDb ?? deps.db;
+  const effectiveDemoMode =
+    config.NODE_ENV === 'production'
+      ? false
+      : (deps.demoMode ?? config.DEMO_MODE);
 
   for (const decl of routes) {
     verifyAgainstRbacMatrix(decl);
@@ -200,6 +216,11 @@ export function mountDeclarativeRoutes(
         const dbStats = createDbRequestStats();
 
         try {
+          // 0. Enforce RBAC demoOnly gate before auth/handler (404 when production or DEMO_MODE=false)
+          if (decl.demoOnly && (!effectiveDemoMode || config.NODE_ENV === 'production')) {
+            throw new AppError('NOT_FOUND', 'API route not found', 404);
+          }
+
           // 1. Authenticate & Authorize via RBAC table
           let claims: AuthSessionClaims | undefined;
           if (decl.roles !== 'PUBLIC') {
@@ -284,8 +305,8 @@ export function mountDeclarativeRoutes(
             );
           }
 
-          // 4. Execute handler with lazy per-request transaction (GET -> READ ONLY REPEATABLE READ; Write -> READ COMMITTED + withRetry)
-          const isReadOnly = decl.method === 'GET';
+          // 4. Execute handler with lazy per-request transaction (GET -> READ ONLY REPEATABLE READ unless readOnly: false; Write -> READ COMMITTED + withRetry)
+          const isReadOnly = decl.readOnly ?? decl.method === 'GET';
           const targetBaseDb =
             isReadOnly && decl.useReadReplica ? effectiveReadDb : deps.db;
 
@@ -311,6 +332,7 @@ export function mountDeclarativeRoutes(
                     requestId,
                     idempotencyKey,
                     dbStats,
+                    demoMode: effectiveDemoMode,
                   });
                 }
               );
@@ -330,6 +352,7 @@ export function mountDeclarativeRoutes(
               requestId,
               idempotencyKey,
               dbStats,
+              demoMode: effectiveDemoMode,
             });
           };
 
@@ -359,6 +382,10 @@ export function mountDeclarativeRoutes(
                 res.status(304).end();
                 return;
               }
+            }
+            if (typeof rawResult.rawText === 'string') {
+              res.status(rawResult.status ?? 200).send(rawResult.rawText);
+              return;
             }
             res.status(rawResult.status ?? 200).json(rawResult.body);
             return;

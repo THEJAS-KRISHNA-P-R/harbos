@@ -777,6 +777,69 @@ describe('Phase A1–A7, B1–B2, C2 & D — Tenant Isolation, Section 21 Gate, 
       fishermanNetPaise: string;
     };
 
+    // 5b. Unverified fisherman cannot be paid; register & two-operator verify bank account via real API
+    const unverifiedPayoutRes = await fetch(`${baseUrl}/api/v1/payout-batches`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${acctJwt}`,
+      },
+      body: JSON.stringify({}),
+    });
+    assert.equal(unverifiedPayoutRes.status, 422);
+
+    const bankCreateRes = await fetch(`${baseUrl}/api/v1/beneficiary-bank-accounts`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${hadminJwt}`,
+      },
+      body: JSON.stringify({
+        beneficiaryType: 'FISHERMAN',
+        beneficiaryEntityId: defs.fishermanId,
+        holderName: 'Varghese Panicker',
+        ifscCode: 'FDRL0001234',
+        accountNumber: '12340100998877',
+        bankName: 'Federal Bank',
+      }),
+    });
+    assert.equal(bankCreateRes.status, 201);
+    const bankCreated = (await bankCreateRes.json()) as { bankAccountId: string };
+
+    const bankVerifyKey1Res = await fetch(
+      `${baseUrl}/api/v1/beneficiary-bank-accounts/${bankCreated.bankAccountId}/verify-manual`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${hadminJwt}`,
+        },
+        body: JSON.stringify({
+          verificationNote: 'Passbook verified by harbour admin (Key 1)',
+        }),
+      }
+    );
+    assert.equal(bankVerifyKey1Res.status, 200);
+    const key1Body = (await bankVerifyKey1Res.json()) as { verificationStatus: string };
+    assert.equal(key1Body.verificationStatus, 'PENDING_SECOND_APPROVAL');
+
+    const bankVerifyKey2Res = await fetch(
+      `${baseUrl}/api/v1/beneficiary-bank-accounts/${bankCreated.bankAccountId}/verify-manual`,
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${acctJwt}`,
+        },
+        body: JSON.stringify({
+          verificationNote: 'Cancelled cheque verified by accountant (Key 2)',
+        }),
+      }
+    );
+    assert.equal(bankVerifyKey2Res.status, 200);
+    const key2Body = (await bankVerifyKey2Res.json()) as { verificationStatus: string };
+    assert.equal(key2Body.verificationStatus, 'VERIFIED');
+
     // 6. Create payout batch
     const payoutRes = await fetch(`${baseUrl}/api/v1/payout-batches`, {
       method: 'POST',

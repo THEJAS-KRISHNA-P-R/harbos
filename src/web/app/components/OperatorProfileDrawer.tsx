@@ -63,6 +63,7 @@ export interface OperatorProfileDrawerProps {
   onSelectWorkspace: (wsId: WorkspaceId) => void;
   onSignOut: () => Promise<void>;
   onOpenFullLoginPortal: () => void;
+  demoMode?: boolean;
 }
 
 export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
@@ -86,7 +87,9 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
   onSelectWorkspace,
   onSignOut,
   onOpenFullLoginPortal,
+  demoMode = false,
 }) => {
+  const isDemoMode = !import.meta.env.PROD && Boolean(demoMode);
   const [signingOut, setSigningOut] = React.useState(false);
   const [dpdpBusy, setDpdpBusy] = React.useState<'consent' | 'export' | 'erase' | null>(null);
   const [confirmEraseStep, setConfirmEraseStep] = React.useState(false);
@@ -246,11 +249,11 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
               <Badge tone="ok" label={activeRoleMeta.shortBadge} />
             </div>
             <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--text-secondary)] tabular-nums mt-1">
-              <span>{user?.userId ?? 'USR-ADM-01'}</span>
+              <span>{user?.userId ?? '—'}</span>
               <span aria-hidden="true">·</span>
               <span>{user?.phoneE164 ?? '—'}</span>
               <span aria-hidden="true">·</span>
-              <span>{user?.tenantId ?? 'munambam-demo'}</span>
+              <span>{user?.tenantId ?? '—'}</span>
             </div>
           </div>
         </div>
@@ -258,7 +261,7 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
         <Tabs
           items={[
             { id: 'identity', label: 'Profile' },
-            ...(!import.meta.env.PROD
+            ...(isDemoMode
               ? [{ id: 'switch', label: 'Personas', badge: 8 }]
               : []),
             {
@@ -270,7 +273,7 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
                 0,
             },
           ]}
-          activeId={import.meta.env.PROD && profileTab === 'switch' ? 'identity' : profileTab}
+          activeId={!isDemoMode && profileTab === 'switch' ? 'identity' : profileTab}
           onChange={(id) => onChangeTab(id as 'identity' | 'switch' | 'session')}
         />
 
@@ -360,7 +363,7 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
           </div>
         )}
 
-        {profileTab === 'switch' && (
+        {isDemoMode && profileTab === 'switch' && (
           <div className="flex flex-col gap-3">
             <p className="text-xs text-[var(--text-secondary)]">
               Switch between any of the 8 demo harbour operator personas to test role-specific workflows:

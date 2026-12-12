@@ -4,6 +4,7 @@ export interface RealtimeHarbourEvent {
   readonly eventId: string;
   readonly type: string;
   readonly tenantId: string;
+  readonly floorId?: string;
   readonly summary: string;
   readonly targetId?: string;
   readonly actorName?: string;
@@ -56,9 +57,10 @@ export function parseSseFrames(buffer: string): ParsedSseResult {
 export function useHarbourRealtime(options: {
   readonly token: string | null;
   readonly enabled: boolean;
+  readonly floorId?: string | null;
   readonly onEvent: (event: RealtimeHarbourEvent) => void;
 }): { readonly connected: boolean } {
-  const { token, enabled, onEvent } = options;
+  const { token, enabled, floorId = null, onEvent } = options;
   const [connected, setConnected] = useState(false);
   const onEventRef = useRef(onEvent);
   onEventRef.current = onEvent;
@@ -91,7 +93,10 @@ export function useHarbourRealtime(options: {
         if (lastEventIdRef.current) {
           headers['Last-Event-ID'] = lastEventIdRef.current;
         }
-        const res = await fetch('/api/v1/events/stream', {
+        const streamUrl = floorId
+          ? `/api/v1/events/stream?floorId=${encodeURIComponent(floorId)}`
+          : '/api/v1/events/stream';
+        const res = await fetch(streamUrl, {
           method: 'GET',
           headers,
           cache: 'no-store',
@@ -155,7 +160,7 @@ export function useHarbourRealtime(options: {
       if (reconnectTimer) clearTimeout(reconnectTimer);
       controller?.abort();
     };
-  }, [token, enabled]);
+  }, [token, enabled, floorId]);
 
   return { connected };
 }

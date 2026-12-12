@@ -662,6 +662,189 @@ test('Phase 0 Characterization — Route x Role Status & Response Shapes + Golde
         rolesToTest: ['UNAUTH', ...ROLES],
         body: {},
       },
+
+      // 74-78. Beneficiary Bank Accounts (Encrypted KYC & Dual-Operator Verification)
+      {
+        id: 'GET /api/v1/beneficiary-bank-accounts',
+        method: 'GET',
+        openApiPath: '/api/v1/beneficiary-bank-accounts',
+        path: '/api/v1/beneficiary-bank-accounts',
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+      {
+        id: 'POST /api/v1/beneficiary-bank-accounts',
+        method: 'POST',
+        openApiPath: '/api/v1/beneficiary-bank-accounts',
+        path: '/api/v1/beneficiary-bank-accounts',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'POST /api/v1/beneficiary-bank-accounts/{bankAccountId}/verify-penny-drop',
+        method: 'POST',
+        openApiPath: '/api/v1/beneficiary-bank-accounts/{bankAccountId}/verify-penny-drop',
+        path: '/api/v1/beneficiary-bank-accounts/BNK-NONEXISTENT/verify-penny-drop',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'POST /api/v1/beneficiary-bank-accounts/{bankAccountId}/verify-manual',
+        method: 'POST',
+        openApiPath: '/api/v1/beneficiary-bank-accounts/{bankAccountId}/verify-manual',
+        path: '/api/v1/beneficiary-bank-accounts/BNK-NONEXISTENT/verify-manual',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'DELETE /api/v1/beneficiary-bank-accounts/{bankAccountId}',
+        method: 'DELETE',
+        openApiPath: '/api/v1/beneficiary-bank-accounts/{bankAccountId}',
+        path: '/api/v1/beneficiary-bank-accounts/BNK-NONEXISTENT',
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+
+      // 79-81. Buyer Payment Intents & Razorpay Webhook
+      {
+        id: 'GET /api/v1/buyers/{buyerId}/payment-intents',
+        method: 'GET',
+        openApiPath: '/api/v1/buyers/{buyerId}/payment-intents',
+        path: `/api/v1/buyers/${isoProbe.buyerId}/payment-intents`,
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+      {
+        id: 'POST /api/v1/buyers/{buyerId}/payment-intents',
+        method: 'POST',
+        openApiPath: '/api/v1/buyers/{buyerId}/payment-intents',
+        path: `/api/v1/buyers/${isoProbe.buyerId}/payment-intents`,
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'POST /api/v1/webhooks/payments/razorpay',
+        method: 'POST',
+        openApiPath: '/api/v1/webhooks/payments/razorpay',
+        path: '/api/v1/webhooks/payments/razorpay',
+        rolesToTest: ['UNAUTH'],
+        body: {},
+      },
+
+      // 82-86. Server-Side Payout Files & Batch Lifecycle
+      {
+        id: 'GET /api/v1/payout-batches/{batchId}/items',
+        method: 'GET',
+        openApiPath: '/api/v1/payout-batches/{batchId}/items',
+        path: '/api/v1/payout-batches/BATCH-NONEXISTENT/items',
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+      {
+        id: 'GET /api/v1/payout-batches/{batchId}/file',
+        method: 'GET',
+        openApiPath: '/api/v1/payout-batches/{batchId}/file',
+        path: '/api/v1/payout-batches/BATCH-NONEXISTENT/file?format=FEDERAL_BANK',
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+      {
+        id: 'POST /api/v1/payout-batches/{batchId}/submit',
+        method: 'POST',
+        openApiPath: '/api/v1/payout-batches/{batchId}/submit',
+        path: '/api/v1/payout-batches/BATCH-NONEXISTENT/submit',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'POST /api/v1/payout-batches/{batchId}/reconcile-items',
+        method: 'POST',
+        openApiPath: '/api/v1/payout-batches/{batchId}/reconcile-items',
+        path: '/api/v1/payout-batches/BATCH-NONEXISTENT/reconcile-items',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'POST /api/v1/payout-batches/{batchId}/retry-failed',
+        method: 'POST',
+        openApiPath: '/api/v1/payout-batches/{batchId}/retry-failed',
+        path: '/api/v1/payout-batches/BATCH-NONEXISTENT/retry-failed',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+
+      // 87-96. Phase 3: Scale / Passbook / Summary / Lot Lifecycle / Multi-Floor / Dutch Clock
+      {
+        id: 'GET /api/v1/fishers/{fishermanId}/passbook',
+        method: 'GET',
+        openApiPath: '/api/v1/fishers/{fishermanId}/passbook',
+        path: `/api/v1/fishers/${isoProbe.fishermanId}/passbook`,
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+      {
+        id: 'GET /api/v1/buyers/{buyerId}/summary',
+        method: 'GET',
+        openApiPath: '/api/v1/buyers/{buyerId}/summary',
+        path: `/api/v1/buyers/${isoProbe.buyerId}/summary`,
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+      {
+        id: 'GET /api/v1/lots/open',
+        method: 'GET',
+        openApiPath: '/api/v1/lots/open',
+        path: '/api/v1/lots/open?limit=25',
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+      {
+        id: 'POST /api/v1/lots/{lotId}/void',
+        method: 'POST',
+        openApiPath: '/api/v1/lots/{lotId}/void',
+        path: '/api/v1/lots/LOT-NONEXISTENT/void',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'POST /api/v1/lots/{lotId}/withdraw',
+        method: 'POST',
+        openApiPath: '/api/v1/lots/{lotId}/withdraw',
+        path: '/api/v1/lots/LOT-NONEXISTENT/withdraw',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'PATCH /api/v1/lots/{lotId}/weight',
+        method: 'PATCH',
+        openApiPath: '/api/v1/lots/{lotId}/weight',
+        path: '/api/v1/lots/LOT-NONEXISTENT/weight',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'GET /api/v1/auction/floors',
+        method: 'GET',
+        openApiPath: '/api/v1/auction/floors',
+        path: '/api/v1/auction/floors',
+        rolesToTest: ['UNAUTH', ...ROLES],
+      },
+      {
+        id: 'POST /api/v1/auction/floors',
+        method: 'POST',
+        openApiPath: '/api/v1/auction/floors',
+        path: '/api/v1/auction/floors',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'POST /api/v1/auction/floor/dutch/start',
+        method: 'POST',
+        openApiPath: '/api/v1/auction/floor/dutch/start',
+        path: '/api/v1/auction/floor/dutch/start',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
+      {
+        id: 'POST /api/v1/auction/floor/dutch/stop',
+        method: 'POST',
+        openApiPath: '/api/v1/auction/floor/dutch/stop',
+        path: '/api/v1/auction/floor/dutch/stop',
+        rolesToTest: ['UNAUTH', ...ROLES],
+        body: {},
+      },
     ];
 
     // Assert exact 100% coverage of docs/openapi.json
@@ -690,10 +873,19 @@ test('Phase 0 Characterization — Route x Role Status & Response Shapes + Golde
     );
 
     const observed: GoldenMap = {};
-    for (const p of probes) {
+    for (let probeIdx = 0; probeIdx < probes.length; probeIdx += 1) {
+      const p = probes[probeIdx]!;
+      const probeIp = `198.51.100.${(probeIdx % 200) + 1}`;
       for (const roleKey of p.rolesToTest) {
         const token = roleKey === 'UNAUTH' ? undefined : tokens[roleKey];
-        const res = await callJson(p.method, p.path, token, p.body);
+        const res = await callJson(p.method, p.path, token, p.body, {
+          'x-forwarded-for': probeIp,
+        });
+        assert.notEqual(
+          res.status,
+          429,
+          `Unexpected 429 rate-limit during characterization probe "${p.method} ${p.openApiPath} :: ${roleKey}"`
+        );
         const key = `${p.method} ${p.openApiPath} :: ${roleKey}`;
         observed[key] = extractResponseShape(res.status, res.body);
       }

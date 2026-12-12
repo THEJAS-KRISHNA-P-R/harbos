@@ -22,6 +22,7 @@ import {
 import { createLotsRoutes, type CatchAssistFn } from '@server/modules/lots/index.ts';
 import { masterdataRoutes } from '@server/modules/masterdata/index.ts';
 import { notificationsRoutes } from '@server/modules/notifications/index.ts';
+import { paymentsRoutes } from '@server/modules/payments/index.ts';
 import { payoutsRoutes } from '@server/modules/payouts/index.ts';
 import { platformRoutes } from '@server/modules/platform/index.ts';
 import { reportsRoutes } from '@server/modules/reports/index.ts';
@@ -68,13 +69,13 @@ export function createEdgeRateLimiters() {
   };
 }
 
-export function createApiApp(db: DbPort, runCatchAssist?: CatchAssistFn, platformDb: DbPort = db, readDb: DbPort = db): Express {
+export function createApiApp(db: DbPort, runCatchAssist?: CatchAssistFn, platformDb: DbPort = db, readDb: DbPort = db, options?: { demoMode?: boolean }): Express {
   const app = express();
   Object.assign(app.locals, { db, platformDb, readDb });
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
   app.use(compression());
-  app.use(express.json({ limit: '256kb' }));
+  app.use(express.json({ limit: '256kb', verify: (req, _res, buf) => { (req as Request & { rawBodyBuffer?: Buffer }).rawBodyBuffer = Buffer.from(buf); } }));
 
   const { authLimiter, apiLimiter } = createEdgeRateLimiters();
 
@@ -116,8 +117,8 @@ export function createApiApp(db: DbPort, runCatchAssist?: CatchAssistFn, platfor
 
   mountDeclarativeRoutes(
     app,
-    [...platformRoutes, ...identityRoutes, ...tenancyRoutes, ...masterdataRoutes, ...createLotsRoutes(runCatchAssist), ...auctionRoutes, ...payoutsRoutes, ...ledgerRoutes, ...syncRoutes, ...notificationsRoutes, ...reportsRoutes],
-    { db, platformDb, readDb }
+    [...platformRoutes, ...identityRoutes, ...tenancyRoutes, ...masterdataRoutes, ...createLotsRoutes(runCatchAssist), ...auctionRoutes, ...paymentsRoutes, ...payoutsRoutes, ...ledgerRoutes, ...syncRoutes, ...notificationsRoutes, ...reportsRoutes],
+    { db, platformDb, readDb, demoMode: options?.demoMode }
   );
 
   mountRealtimeStreamRoute(app, db);

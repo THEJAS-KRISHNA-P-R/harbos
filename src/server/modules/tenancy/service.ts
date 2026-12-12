@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { config } from '@server/config.ts';
 import { withPlatform, type DbPort } from '@server/ports/db.ts';
 import { AppError } from '@server/platform/errors.ts';
 import {
@@ -12,6 +13,7 @@ import {
 } from '@server/modules/ledger/index.ts';
 import { GENESIS_PREV_HASH } from '@shared/domain/ledger-hash.ts';
 import { ACT_16_2021_CITATIONS } from '@shared/contracts/statute.ts';
+import { businessDate } from '@shared/domain/business-date.ts';
 import type { Role } from '@shared/contracts/rbac.ts';
 import type { CentreType, CommercialMode, FloorEnforcement } from '@shared/ids.ts';
 import {
@@ -102,7 +104,7 @@ export async function provisionHonestTenant(
         preset === 'KERALA_MARKET'
           ? ACT_16_2021_CITATIONS.MARKET_SPLIT_LABEL
           : ACT_16_2021_CITATIONS.HARBOUR_SPLIT_LABEL,
-      effectiveFromDate: new Date().toISOString().slice(0, 10),
+      effectiveFromDate: businessDate(new Date()),
       genesisHash: GENESIS_PREV_HASH,
     });
   });
@@ -270,7 +272,7 @@ export async function createCommissionPolicy(
       legalBasisRef: ACT_16_2021_CITATIONS.POLICY_SPLIT_BASIS,
       legalSignoffRef,
       legalSignoffDate,
-      effectiveFromDate: new Date().toISOString().slice(0, 10),
+      effectiveFromDate: businessDate(new Date()),
     })
   );
 
@@ -284,8 +286,13 @@ export async function createCommissionPolicy(
 export async function getWorkspaceBootstrap(
   db: DbPort,
   claims: AuthSessionClaims,
-  platformDb?: DbPort
+  platformDb?: DbPort,
+  demoModeOverride?: boolean
 ) {
+  const effectiveDemoMode =
+    config.NODE_ENV === 'production'
+      ? false
+      : (demoModeOverride ?? config.DEMO_MODE);
   const tenantId = claims.tenantId;
   const role = claims.role;
   const entityRefId = claims.entityRefId ?? null;
@@ -298,7 +305,10 @@ export async function getWorkspaceBootstrap(
   return db.transaction(async (tx) => {
     const [collections, cachedAuditAndBatches, chainVerification] =
       await Promise.all([
-        fetchWorkspaceBootstrapCollectionsInTx(tx, tenantId),
+        fetchWorkspaceBootstrapCollectionsInTx(tx, tenantId, {
+          role,
+          entityRefId,
+        }),
         queryAllImportAuditLogsWithLruCache(tx, tenantId, 'ALL'),
         verifyTenantLedgerChain(tx, tenantId),
       ]);
@@ -413,6 +423,7 @@ export async function getWorkspaceBootstrap(
     return {
       cacheStatus: cachedAuditAndBatches.cacheStatus,
       body: {
+        demoMode: effectiveDemoMode,
         tenant: collections.tenantRows[0] ?? null,
         allTenants: resolvedAllTenants,
         policies: collections.policiesRows,
@@ -425,6 +436,7 @@ export async function getWorkspaceBootstrap(
         species: collections.speciesRows,
         lots: collections.lotsRows,
         sessions: collections.sessionsRows,
+        floors: collections.floorsRows,
         allocations: scopedAllocations,
         accounts: scopedAccounts,
         journals: scopedJournals,

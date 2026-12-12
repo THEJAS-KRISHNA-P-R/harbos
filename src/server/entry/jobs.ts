@@ -7,11 +7,13 @@ import { PGliteAdapter } from '@server/adapters/db-pglite.ts';
 import { withPlatform, type DbPort } from '@server/ports/db.ts';
 import { logger } from '@server/platform/logger.ts';
 import { verifyTenantLedgerChain } from '@server/modules/ledger/index.ts';
+import { reconcileStuckPaymentIntents } from '@server/modules/payments/index.ts';
 import {
   deleteExpiredRetentionRowsInTx,
   fetchAllTenantIdsInTx,
   upsertDailyAnchorInTx,
 } from '@server/modules/platform/index.ts';
+import { businessDate } from '@shared/domain/business-date.ts';
 
 export async function runDailyLedgerAnchorJob(
   platformDb: DbPort,
@@ -27,7 +29,7 @@ export async function runDailyLedgerAnchorJob(
   }>
 > {
   const anchorDate =
-    options?.anchorDate ?? new Date().toISOString().slice(0, 10);
+    options?.anchorDate ?? businessDate(new Date());
   const sinkDir = path.resolve(
     process.cwd(),
     options?.sinkDir ?? config.ANCHOR_SINK_DIR
@@ -133,12 +135,23 @@ export async function runRetentionCleanupJob(platformDb: DbPort) {
   return withPlatform(platformDb, (tx) => deleteExpiredRetentionRowsInTx(tx));
 }
 
+export async function runReconcilePendingPaymentsJob(
+  platformDb: DbPort,
+  appDb: DbPort = platformDb,
+  options?: { olderThanSeconds?: number; limit?: number }
+) {
+  return reconcileStuckPaymentIntents(platformDb, appDb, options);
+}
+
 if (import.meta.url === `file://${process.argv[1]}`) {
   const jobName = process.argv[2] ?? 'verify-ledger';
   const dbUrl = config.DATABASE_PLATFORM_URL || config.DATABASE_URL;
+  const appDbUrl = config.DATABASE_URL || dbUrl;
   const platformDb = dbUrl
     ? new PgPoolAdapter(dbUrl)
     : new PGliteAdapter('memory://');
+  const appDb =
+    appDbUrl && appDbUrl !== dbUrl ? new PgPoolAdapter(appDbUrl) : platformDb;
 
   void (async () => {
     try {
@@ -166,10 +179,14 @@ if (import.meta.url === `file://${process.argv[1]}`) {
       } else if (jobName === 'cleanup') {
         const stats = await runRetentionCleanupJob(platformDb);
         logger.info('Completed retention cleanup job', stats);
+      } else if (jobName === 'reconcile-payments') {
+        const stats = await runReconcilePendingPaymentsJob(platformDb, appDb);
+        logger.info('Completed stuck payment intents reconciliation job', stats);
       } else {
-        throw new Error(`Unknown job "${jobName}". Valid: anchor-ledger | verify-ledger | cleanup`);
+        throw new Error(`Unknown job "${jobName}". Valid: anchor-ledger | verify-ledger | cleanup | reconcile-payments`);
       }
     } finally {
+      if (appDb !== platformDb && appDb.close) await appDb.close();
       if (platformDb.close) await platformDb.close();
     }
   })().catch((err: unknown) => {

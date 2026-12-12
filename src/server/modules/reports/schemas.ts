@@ -15,6 +15,8 @@ export const ReportQuerySchema = z.object({
   to: z.string().optional(),
   fishermanId: z.string().optional(),
   format: z.enum(['json', 'csv']).optional().default('json'),
+  page: z.coerce.number().int().min(1).optional().default(1),
+  pageSize: z.coerce.number().int().min(1).max(500).optional().default(100),
 });
 
 export const ShadowDiffBodySchema = z.object({

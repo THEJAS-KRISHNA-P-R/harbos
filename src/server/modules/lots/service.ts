@@ -16,14 +16,16 @@ import { signLotQrPayload } from '@server/modules/ledger/index.ts';
 import { ACT_16_2021_CITATIONS } from '@shared/contracts/statute.ts';
 import type { InspectionGrade } from '@shared/ids.ts';
 import { defaultClock, type Clock } from '@server/platform/clock.ts';
+import { businessDate } from '@shared/domain/business-date.ts';
 import {
   countLotAllocationsInTx,
   fetchLotGatePassDetailsInTx,
   fetchLotsKeysetPage,
   fetchSupervisorPinsInTx,
   fetchVesselOwnerInTx,
+  findLotStatusForReprintInTx,
   getNextDailyLotSeqInTx,
-  getTenantShortCodeInTx,
+  getTenantShortCodeAndTimezoneInTx,
   insertWeighedLotInTx,
   lockLotForInspectionInTx,
   updateLotInspectionInTx,
@@ -38,6 +40,9 @@ export async function listLotsKeyset(
     status?: string | undefined;
     vesselId?: string | undefined;
     speciesId?: string | undefined;
+    fishermanId?: string | undefined;
+    businessDate?: string | undefined;
+    floorId?: string | undefined;
   }
 ): Promise<KeysetPage<Record<string, unknown>>> {
   const limit = normalizeKeysetLimit(params.limit, 50, 200);
@@ -49,6 +54,9 @@ export async function listLotsKeyset(
     status: params.status,
     vesselId: params.vesselId,
     speciesId: params.speciesId,
+    fishermanId: params.fishermanId,
+    businessDate: params.businessDate,
+    floorId: params.floorId,
   });
   return buildKeysetPage(
     rows,
@@ -69,6 +77,7 @@ export async function createAndTagLot(
     coreTempC?: number | undefined;
     weightSource?: string | undefined;
     supervisorPin?: string | undefined;
+    floorId?: string | undefined;
   },
   clock: Clock = defaultClock
 ) {
@@ -126,18 +135,20 @@ export async function createAndTagLot(
       );
     }
 
-    const shortCode = await getTenantShortCodeInTx(tx, tenantId);
-    const dayCode = clock.getKolkataDayCode(clock.now());
+    const tenantMeta = await getTenantShortCodeAndTimezoneInTx(tx, tenantId);
+    const nowDate = clock.now();
+    const nowIso = clock.nowIso();
+    const lotBusinessDate = businessDate(nowDate, tenantMeta.timezone);
+    const dayCode = clock.getKolkataDayCode(nowDate);
     const seqNum = await getNextDailyLotSeqInTx(tx, tenantId, dayCode);
     const lotId = `LOT-${crypto.randomUUID()}`;
-    const lotCode = `${shortCode}-${dayCode}-${String(seqNum).padStart(3, '0')}`;
+    const lotCode = `${tenantMeta.shortCode}-${dayCode}-${String(seqNum).padStart(3, '0')}`;
     const qrSignature = signLotQrPayload(
       lotId,
       vesselId,
       netGrams,
       config.QR_HMAC_SECRET
     );
-    const nowIso = clock.nowIso();
 
     await insertWeighedLotInTx(tx, {
       lotId,
@@ -153,6 +164,8 @@ export async function createAndTagLot(
       weightSource,
       qrSignature,
       nowIso,
+      businessDate: lotBusinessDate,
+      floorId: input.floorId ?? null,
     });
 
     await auditInTx(tx, {
@@ -167,6 +180,7 @@ export async function createAndTagLot(
         weightSource,
         netGrams: netGrams.toString(),
         qrSignature,
+        businessDate: lotBusinessDate,
         status: 'WEIGHED_PENDING_INSPECTION',
       },
     });
@@ -177,6 +191,7 @@ export async function createAndTagLot(
       qrSignature,
       netGrams: netGrams.toString(),
       totalBoxes,
+      businessDate: lotBusinessDate,
       status: 'WEIGHED_PENDING_INSPECTION' as const,
       inspectionGrade: null,
     };
@@ -223,6 +238,17 @@ export async function inspectLotQuality(
           403
         );
       }
+    }
+
+    if (
+      existingLot.status === 'VOIDED' ||
+      existingLot.status === 'WITHDRAWN'
+    ) {
+      throw new AppError(
+        'CONFLICT',
+        `Lot ${existingLot.lot_code} is ${existingLot.status} and cannot be inspected.`,
+        409
+      );
     }
 
     const allocCount = await countLotAllocationsInTx(tx, tenantId, lotId);
@@ -292,11 +318,15 @@ export async function recordLotSlipReprint(
   }
 ) {
   return db.transaction(async (tx) => {
+    const lotMeta = await findLotStatusForReprintInTx(tx, claims.tenantId, lotId);
+    const isVoidTag = lotMeta?.status === 'VOIDED';
+    const watermark = isVoidTag ? ('VOID — REPRINT' as const) : ('REPRINT' as const);
+
     const auditId = await auditInTx(tx, {
       tenantId: claims.tenantId,
       actorUserId: claims.sub,
       actorRole: claims.role,
-      actionCode: 'LOT_SLIP_REPRINTED',
+      actionCode: isVoidTag ? 'LOT_VOID_TAG_REPRINTED' : 'LOT_SLIP_REPRINTED',
       targetType: 'LOT',
       targetId: lotId,
       details: {
@@ -304,12 +334,16 @@ export async function recordLotSlipReprint(
         slipType: input.slipType,
         paperSize: input.paperSize,
         reason: input.reason,
-        watermark: 'REPRINT',
+        watermark,
+        isVoidTag,
+        ...(lotMeta?.void_reason ? { voidReason: lotMeta.void_reason } : {}),
       },
     });
     return {
       reprinted: true,
-      watermark: 'REPRINT' as const,
+      watermark,
+      isVoidTag,
+      ...(lotMeta?.void_reason ? { voidReason: lotMeta.void_reason } : {}),
       lotId,
       slipType: input.slipType,
       paperSize: input.paperSize,

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { Volume2, FileDown, CheckCircle2, Anchor, Printer, ArchiveRestore } from 'lucide-react';
 import {
   Button,
@@ -11,10 +11,12 @@ import {
   type DataTableColumn,
 } from '@web/ui/index.tsx';
 import {
+  apiRequest,
   downloadTextFile,
   formatInrFromPaise,
   formatKgFromGrams,
   type BootstrapData,
+  type FisherPassbookResponse,
   type AllocationRow,
 } from '@web/lib/api.ts';
 import { ACT_16_2021_CITATIONS } from '@shared/contracts/statute.ts';
@@ -53,7 +55,30 @@ export const FisherWorkspace: React.FC<{
     (a) => a.account_id === fisherman?.bonus_escrow_account_id
   );
 
+  const [passbook, setPassbook] = useState<FisherPassbookResponse | null>(null);
+
+  useEffect(() => {
+    if (!fisherman?.fisherman_id) return;
+    let cancelled = false;
+    void apiRequest<FisherPassbookResponse>(
+      `/api/v1/fishers/${encodeURIComponent(fisherman.fisherman_id)}/passbook?limit=100`,
+      { method: 'GET' }
+    )
+      .then((res) => {
+        if (!cancelled) setPassbook(res);
+      })
+      .catch((err: unknown) => {
+        void err;
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [fisherman?.fisherman_id, data.allocations.length]);
+
   const scopedAllocations = useMemo(() => {
+    if (passbook && passbook.fisherman.fisherman_id === fisherman?.fisherman_id) {
+      return passbook.allocations.items;
+    }
     if (!currentUserEntityRefId || ownedVessels.length === 0) {
       return data.allocations;
     }
@@ -63,7 +88,7 @@ export const FisherWorkspace: React.FC<{
     );
     const matching = data.allocations.filter((a) => ownedLotIds.has(a.lot_id));
     return matching.length > 0 ? matching : data.allocations;
-  }, [currentUserEntityRefId, ownedVessels, data.lots, data.allocations]);
+  }, [passbook, fisherman?.fisherman_id, currentUserEntityRefId, ownedVessels, data.lots, data.allocations]);
 
   const [speechNotice, setSpeechNotice] = useState<{ lang: 'en-IN' | 'ml-IN'; text: string } | null>(
     null
@@ -81,19 +106,22 @@ export const FisherWorkspace: React.FC<{
     archiveScopeKey: `${tenantScope}.fisher.sales`,
   });
 
-  const totalHammerPaise = scopedAllocations.reduce(
-    (acc, a) => acc + BigInt(a.hammer_paise),
-    0n
+  const hasPassbookTotals = Boolean(
+    passbook && passbook.fisherman.fisherman_id === fisherman?.fisherman_id
   );
-  const totalNetPaise = scopedAllocations.reduce(
-    (acc, a) => acc + BigInt(a.fisherman_net_paise),
-    0n
-  );
-  const totalBonusPaise = scopedAllocations.reduce(
-    (acc, a) => acc + BigInt(a.bonus_escrow_paise),
-    0n
-  );
-  const totalCommissionPaise = totalHammerPaise - totalNetPaise;
+  const totalHammerPaise = hasPassbookTotals
+    ? BigInt(passbook!.totals.grossHammerPaise ?? '0')
+    : scopedAllocations.reduce((acc, a) => acc + BigInt(a.hammer_paise), 0n);
+  const totalNetPaise = hasPassbookTotals
+    ? BigInt(passbook!.totals.fishermanNetPaise ?? '0')
+    : scopedAllocations.reduce((acc, a) => acc + BigInt(a.fisherman_net_paise), 0n);
+  const totalBonusPaise = hasPassbookTotals
+    ? BigInt(passbook!.totals.bonusEscrowPaise ?? '0')
+    : scopedAllocations.reduce((acc, a) => acc + BigInt(a.bonus_escrow_paise), 0n);
+  const totalCommissionPaise =
+    hasPassbookTotals && passbook!.totals.commissionPaise != null
+      ? BigInt(passbook!.totals.commissionPaise)
+      : totalHammerPaise - totalNetPaise;
 
   const handleListenSummary = (targetLocale: 'en' | 'ml' = locale): void => {
     const script = buildFisherVoiceSummaryScript({

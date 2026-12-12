@@ -442,7 +442,7 @@ export function computeCrossHarbourBenchmarks(
 ): ReadonlyArray<CrossHarbourBenchmarkRow> {
   const baselineHarbours: CrossHarbourBenchmarkRow[] = [
     {
-      tenantId: 'munambam-demo',
+      tenantId: 'munambam-harbour',
       harbourNameEn: 'Munambam Fishing Harbour (HMS)',
       stateRegion: 'Ernakulam, Kerala',
       statutoryRegime: 'KERALA_HARBOUR (20/20/40/20)',
@@ -553,11 +553,11 @@ export async function dispatchNodalBankSettlementWebhook(webhookSecret: string) 
     {
       eventId: 'EVT-NODAL-20261109-001',
       bankCode: 'FDRL-NODAL-KOCHI',
-      tenantId: 'munambam-demo',
+      tenantId: '<HARBOUR_TENANT_ID>',
       timestampSec: Math.floor(Date.now() / 1000),
       settlements: [
         {
-          batchCodeOrId: 'MUN-PAY-20261106-01',
+          batchCodeOrId: '<PAYOUT_BATCH_CODE>',
           bankUtr: 'FDRL261109998877',
           channel: 'ISO20022_CAMT054',
         },

@@ -9,6 +9,63 @@ export async function fetchAllTenantsPlatformInTx(tx: DbPort) {
   return res.rows;
 }
 
+export async function findExistingSuperAdminsPlatformInTx(tx: DbPort) {
+  const res = await tx.query<{
+    user_id: string;
+    tenant_id: string;
+    phone_e164: string;
+    full_name: string;
+    is_active: boolean;
+  }>(
+    `SELECT user_id, tenant_id, phone_e164, full_name, is_active
+     FROM core.users
+     WHERE role = 'SUPER_ADMIN'
+     ORDER BY user_id ASC`
+  );
+  return res.rows;
+}
+
+export async function findUserByPhonePlatformInTx(
+  tx: DbPort,
+  phoneE164: string
+) {
+  const res = await tx.query<{
+    user_id: string;
+    tenant_id: string;
+    phone_e164: string;
+    full_name: string;
+    role: Role;
+    is_active: boolean;
+  }>(
+    `SELECT user_id, tenant_id, phone_e164, full_name, role, is_active
+     FROM core.users
+     WHERE phone_e164 = $1
+     LIMIT 1`,
+    [phoneE164]
+  );
+  return res.rows[0] ?? null;
+}
+
+export async function findFirstTenantIdPlatformInTx(
+  tx: DbPort
+): Promise<string | null> {
+  const res = await tx.query<{ tenant_id: string }>(
+    `SELECT tenant_id FROM core.tenants ORDER BY created_at ASC, tenant_id ASC LIMIT 1`
+  );
+  return res.rows[0]?.tenant_id ?? null;
+}
+
+export async function findTenantByIdPlatformInTx(
+  tx: DbPort,
+  tenantId: string
+): Promise<string | null> {
+  const res = await tx.query<{ tenant_id: string }>(
+    `SELECT tenant_id FROM core.tenants WHERE tenant_id = $1 LIMIT 1`,
+    [tenantId]
+  );
+  return res.rows[0]?.tenant_id ?? null;
+}
+
 export async function resolveUniqueShortCodeInTx(
   tx: DbPort,
   baseShortCode: string
@@ -143,6 +200,17 @@ export async function insertHonestTenantInTx(
       [accId, params.tenantId, kind, code, label, ownerId]
     );
   }
+
+  const nowIso = new Date().toISOString();
+  await tx.query(
+    `INSERT INTO auction.floors (
+      floor_id, tenant_id, floor_code, name_en, name_ml,
+      auction_mode, min_bid_increment_paise, dutch_interval_sec,
+      is_active, created_at, updated_at
+    ) VALUES ($1, $2, 'PIT-01', 'Main Auction Pit 1', 'പ്രധാന ലേല തട്ട് 1', 'PHYSICAL_SHOUT', 1000, 3, true, $3, $3)
+    ON CONFLICT (floor_id) DO NOTHING`,
+    [`FLR-${params.tenantId}-01`, params.tenantId, nowIso]
+  );
 }
 
 export async function insertTenantUserInTx(
@@ -236,8 +304,47 @@ export async function insertCommissionPolicyVersionInTx(
 
 export async function fetchWorkspaceBootstrapCollectionsInTx(
   tx: DbPort,
-  tenantId: string
+  tenantId: string,
+  scope?: { role: Role; entityRefId: string | null }
 ) {
+  const isFisherman = scope?.role === 'FISHERMAN_BOAT_OWNER' && Boolean(scope.entityRefId);
+  const isBuyer = scope?.role === 'WHOLESALE_BUYER' && Boolean(scope.entityRefId);
+  const entityId = scope?.entityRefId ?? null;
+
+  const lotsQuery = isFisherman && entityId
+    ? tx.query(
+        `SELECT * FROM auction.lots WHERE tenant_id = $1 AND fisherman_id = $2 ORDER BY created_at DESC LIMIT 100`,
+        [tenantId, entityId]
+      )
+    : tx.query(
+        `SELECT * FROM auction.lots
+         WHERE tenant_id = $1
+         ORDER BY CASE WHEN status IN ('OPEN_FOR_AUCTION','PARTIALLY_SOLD','WEIGHED_PENDING_INSPECTION') THEN 0 ELSE 1 END,
+                  created_at DESC
+         LIMIT 100`,
+        [tenantId]
+      );
+
+  const allocsQuery = isBuyer && entityId
+    ? tx.query(
+        `SELECT * FROM auction.sale_allocations WHERE tenant_id = $1 AND buyer_id = $2 ORDER BY created_at DESC LIMIT 100`,
+        [tenantId, entityId]
+      )
+    : isFisherman && entityId
+      ? tx.query(
+          `SELECT sa.*
+           FROM auction.sale_allocations sa
+           JOIN auction.lots l ON l.lot_id = sa.lot_id AND l.tenant_id = sa.tenant_id
+           WHERE sa.tenant_id = $1 AND l.fisherman_id = $2
+           ORDER BY sa.created_at DESC
+           LIMIT 100`,
+          [tenantId, entityId]
+        )
+      : tx.query(
+          `SELECT * FROM auction.sale_allocations WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 100`,
+          [tenantId]
+        );
+
   const [
     tenantRes,
     allTenantsRes,
@@ -251,6 +358,7 @@ export async function fetchWorkspaceBootstrapCollectionsInTx(
     speciesRes,
     lotsRes,
     sessionsRes,
+    floorsRes,
     allocationsRes,
     accountsRes,
     journalsRes,
@@ -268,55 +376,21 @@ export async function fetchWorkspaceBootstrapCollectionsInTx(
       `SELECT user_id, tenant_id, phone_e164, full_name, role, entity_ref_id, is_active FROM core.users WHERE tenant_id = $1`,
       [tenantId]
     ),
-    tx.query(
-      `SELECT * FROM harbour.coop_societies WHERE tenant_id = $1`,
-      [tenantId]
-    ),
-    tx.query(`SELECT * FROM harbour.fishermen WHERE tenant_id = $1`, [
-      tenantId,
-    ]),
+    tx.query(`SELECT * FROM harbour.coop_societies WHERE tenant_id = $1`, [tenantId]),
+    tx.query(`SELECT * FROM harbour.fishermen WHERE tenant_id = $1`, [tenantId]),
     tx.query(`SELECT * FROM harbour.vessels WHERE tenant_id = $1`, [tenantId]),
-    tx.query(
-      `SELECT * FROM harbour.auctioneer_licences WHERE tenant_id = $1`,
-      [tenantId]
-    ),
-    tx.query(
-      `SELECT * FROM harbour.buyers WHERE tenant_id = $1 ORDER BY paddle_no ASC`,
-      [tenantId]
-    ),
-    tx.query(
-      `SELECT * FROM harbour.species WHERE tenant_id = $1 ORDER BY code ASC`,
-      [tenantId]
-    ),
-    tx.query(
-      `SELECT * FROM auction.lots WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50`,
-      [tenantId]
-    ),
+    tx.query(`SELECT * FROM harbour.auctioneer_licences WHERE tenant_id = $1`, [tenantId]),
+    tx.query(`SELECT * FROM harbour.buyers WHERE tenant_id = $1 ORDER BY paddle_no ASC`, [tenantId]),
+    tx.query(`SELECT * FROM harbour.species WHERE tenant_id = $1 ORDER BY code ASC`, [tenantId]),
+    lotsQuery,
     tx.query(`SELECT * FROM auction.sessions WHERE tenant_id = $1`, [tenantId]),
-    tx.query(
-      `SELECT * FROM auction.sale_allocations WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50`,
-      [tenantId]
-    ),
-    tx.query(
-      `SELECT * FROM ledger.accounts WHERE tenant_id = $1 ORDER BY code ASC`,
-      [tenantId]
-    ),
-    tx.query(
-      `SELECT * FROM ledger.journals WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50`,
-      [tenantId]
-    ),
-    tx.query(
-      `SELECT * FROM ledger.entries WHERE tenant_id = $1 ORDER BY entry_seq DESC LIMIT 50`,
-      [tenantId]
-    ),
-    tx.query(
-      `SELECT * FROM ledger.reversal_requests WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50`,
-      [tenantId]
-    ),
-    tx.query(
-      `SELECT * FROM sync.outbox_events WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 30`,
-      [tenantId]
-    ),
+    tx.query(`SELECT * FROM auction.floors WHERE tenant_id = $1 AND is_active = true ORDER BY floor_code ASC`, [tenantId]),
+    allocsQuery,
+    tx.query(`SELECT * FROM ledger.accounts WHERE tenant_id = $1 ORDER BY code ASC`, [tenantId]),
+    tx.query(`SELECT * FROM ledger.journals WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50`, [tenantId]),
+    tx.query(`SELECT * FROM ledger.entries WHERE tenant_id = $1 ORDER BY entry_seq DESC LIMIT 50`, [tenantId]),
+    tx.query(`SELECT * FROM ledger.reversal_requests WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50`, [tenantId]),
+    tx.query(`SELECT * FROM sync.outbox_events WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 30`, [tenantId]),
   ]);
 
   return {
@@ -332,11 +406,180 @@ export async function fetchWorkspaceBootstrapCollectionsInTx(
     speciesRows: speciesRes.rows,
     lotsRows: lotsRes.rows,
     sessionsRows: sessionsRes.rows,
+    floorsRows: floorsRes.rows,
     allocationsRows: allocationsRes.rows,
     accountsRows: accountsRes.rows,
     journalsRows: journalsRes.rows,
     entriesRows: entriesRes.rows,
     reversalsRows: reversalsRes.rows,
     outboxRows: outboxRes.rows,
+  };
+}
+
+export async function fetchFisherPassbookData(
+  db: DbPort,
+  params: {
+    tenantId: string;
+    fishermanId: string;
+    cursor?: { ts: string; id: string } | null | undefined;
+    limitPlusOne: number;
+  }
+) {
+  const fisherRes = await db.query<Record<string, unknown>>(
+    `SELECT f.*, COALESCE(ap.balance_paise, 0)::text AS payable_balance_paise,
+            COALESCE(ab.balance_paise, 0)::text AS bonus_escrow_balance_paise
+     FROM harbour.fishermen f
+     LEFT JOIN ledger.accounts ap ON ap.account_id = f.payable_account_id AND ap.tenant_id = f.tenant_id
+     LEFT JOIN ledger.accounts ab ON ab.account_id = f.bonus_escrow_account_id AND ab.tenant_id = f.tenant_id
+     WHERE f.tenant_id = $1 AND f.fisherman_id = $2
+     LIMIT 1`,
+    [params.tenantId, params.fishermanId]
+  );
+  const fisherman = fisherRes.rows[0] ?? null;
+  if (!fisherman) return null;
+
+  const allocConds = ['sa.tenant_id = $1', 'l.fisherman_id = $2'];
+  const allocVals: unknown[] = [params.tenantId, params.fishermanId];
+  if (params.cursor) {
+    allocVals.push(params.cursor.ts, params.cursor.id);
+    allocConds.push(`(sa.created_at, sa.allocation_id) < ($${allocVals.length - 1}, $${allocVals.length})`);
+  }
+  allocVals.push(params.limitPlusOne);
+
+  const [vesselsRes, lotsRes, allocsRes, totalsRes, payoutItemsRes] = await Promise.all([
+    db.query<Record<string, unknown>>(
+      `SELECT * FROM harbour.vessels WHERE tenant_id = $1 AND owner_fisherman_id = $2 ORDER BY vessel_name_en ASC`,
+      [params.tenantId, params.fishermanId]
+    ),
+    db.query<Record<string, unknown>>(
+      `SELECT * FROM auction.lots WHERE tenant_id = $1 AND fisherman_id = $2 ORDER BY created_at DESC LIMIT 100`,
+      [params.tenantId, params.fishermanId]
+    ),
+    db.query<Record<string, unknown>>(
+      `SELECT sa.*, l.lot_code, l.species_id, l.business_date
+       FROM auction.sale_allocations sa
+       JOIN auction.lots l ON l.lot_id = sa.lot_id AND l.tenant_id = sa.tenant_id
+       WHERE ${allocConds.join(' AND ')}
+       ORDER BY sa.created_at DESC, sa.allocation_id DESC
+       LIMIT $${allocVals.length}`,
+      allocVals
+    ),
+    db.query<{
+      allocation_count: number;
+      gross_hammer_paise: string;
+      fisherman_net_paise: string;
+      bonus_escrow_paise: string;
+    }>(
+      `SELECT COUNT(*)::int AS allocation_count,
+              COALESCE(SUM(sa.hammer_paise), 0)::text AS gross_hammer_paise,
+              COALESCE(SUM(sa.fisherman_net_paise), 0)::text AS fisherman_net_paise,
+              COALESCE(SUM(sa.bonus_escrow_paise), 0)::text AS bonus_escrow_paise
+       FROM auction.sale_allocations sa
+       JOIN auction.lots l ON l.lot_id = sa.lot_id AND l.tenant_id = sa.tenant_id
+       WHERE sa.tenant_id = $1 AND l.fisherman_id = $2`,
+      [params.tenantId, params.fishermanId]
+    ),
+    db.query<Record<string, unknown>>(
+      `SELECT pbi.item_id, pbi.batch_id, pb.batch_code, pbi.amount_paise::text AS amount_paise,
+              pbi.item_status, pbi.item_utr, pb.status AS batch_status, pb.lifecycle_state,
+              pb.created_at AS batch_created_at
+       FROM ledger.payout_batch_items pbi
+       JOIN ledger.payout_batches pb ON pb.batch_id = pbi.batch_id AND pb.tenant_id = pbi.tenant_id
+       WHERE pbi.tenant_id = $1 AND (pbi.fisherman_id = $2 OR pbi.beneficiary_entity_id = $2)
+       ORDER BY pb.created_at DESC, pbi.item_id DESC
+       LIMIT 100`,
+      [params.tenantId, params.fishermanId]
+    ),
+  ]);
+
+  return {
+    fisherman,
+    vessels: vesselsRes.rows,
+    lots: lotsRes.rows,
+    allocations: allocsRes.rows,
+    totals: totalsRes.rows[0] ?? {
+      allocation_count: 0,
+      gross_hammer_paise: '0',
+      fisherman_net_paise: '0',
+      bonus_escrow_paise: '0',
+    },
+    payoutItems: payoutItemsRes.rows,
+  };
+}
+
+export async function fetchBuyerSummaryData(
+  db: DbPort,
+  params: {
+    tenantId: string;
+    buyerId: string;
+    cursor?: { ts: string; id: string } | null | undefined;
+    limitPlusOne: number;
+  }
+) {
+  const buyerRes = await db.query<Record<string, unknown>>(
+    `SELECT * FROM harbour.buyers WHERE tenant_id = $1 AND buyer_id = $2 LIMIT 1`,
+    [params.tenantId, params.buyerId]
+  );
+  const buyer = buyerRes.rows[0] ?? null;
+  if (!buyer) return null;
+
+  const allocConds = ['sa.tenant_id = $1', 'sa.buyer_id = $2'];
+  const allocVals: unknown[] = [params.tenantId, params.buyerId];
+  if (params.cursor) {
+    allocVals.push(params.cursor.ts, params.cursor.id);
+    allocConds.push(`(sa.created_at, sa.allocation_id) < ($${allocVals.length - 1}, $${allocVals.length})`);
+  }
+  allocVals.push(params.limitPlusOne);
+
+  const [allocsRes, totalsRes, receiptsRes, intentsRes] = await Promise.all([
+    db.query<Record<string, unknown>>(
+      `SELECT sa.*, l.lot_code, l.species_id, l.business_date
+       FROM auction.sale_allocations sa
+       JOIN auction.lots l ON l.lot_id = sa.lot_id AND l.tenant_id = sa.tenant_id
+       WHERE ${allocConds.join(' AND ')}
+       ORDER BY sa.created_at DESC, sa.allocation_id DESC
+       LIMIT $${allocVals.length}`,
+      allocVals
+    ),
+    db.query<{
+      purchase_count: number;
+      total_hammer_paise: string;
+      total_payable_paise: string;
+    }>(
+      `SELECT COUNT(*)::int AS purchase_count,
+              COALESCE(SUM(hammer_paise), 0)::text AS total_hammer_paise,
+              COALESCE(SUM(buyer_payable_paise), 0)::text AS total_payable_paise
+       FROM auction.sale_allocations
+       WHERE tenant_id = $1 AND buyer_id = $2`,
+      [params.tenantId, params.buyerId]
+    ),
+    db.query<Record<string, unknown>>(
+      `SELECT * FROM ledger.buyer_receipts
+       WHERE tenant_id = $1 AND buyer_id = $2
+       ORDER BY created_at DESC
+       LIMIT 100`,
+      [params.tenantId, params.buyerId]
+    ),
+    db.query<Record<string, unknown>>(
+      `SELECT intent_id, provider, channel, amount_paise::text AS amount_paise, status,
+              provider_reference, provider_utr, created_at, captured_at
+       FROM payments.payment_intents
+       WHERE tenant_id = $1 AND buyer_id = $2
+       ORDER BY created_at DESC
+       LIMIT 50`,
+      [params.tenantId, params.buyerId]
+    ),
+  ]);
+
+  return {
+    buyer,
+    allocations: allocsRes.rows,
+    totals: totalsRes.rows[0] ?? {
+      purchase_count: 0,
+      total_hammer_paise: '0',
+      total_payable_paise: '0',
+    },
+    receipts: receiptsRes.rows,
+    paymentIntents: intentsRes.rows,
   };
 }

@@ -6,12 +6,17 @@ import { PGliteAdapter } from '@server/adapters/db-pglite.ts';
 import { PgPoolAdapter } from '@server/adapters/db-pg.ts';
 import { runCatchPhotoAssist } from '@server/adapters/llm-gemini.ts';
 import {
-  runMigrationsAndSeed,
+  runSqlMigrations,
   verifySqlMigrations,
-} from '@server/platform/seed.ts';
+} from '@server/modules/platform/index.ts';
 import { logger } from '@server/platform/logger.ts';
 
+declare const __HARBOUROS_PROD_BUNDLE__: boolean | undefined;
+
 export async function startServer(): Promise<void> {
+  const isProdBundle =
+    typeof __HARBOUROS_PROD_BUNDLE__ !== 'undefined' && __HARBOUROS_PROD_BUNDLE__;
+
   if (config.NODE_ENV === 'production' && !config.DATABASE_URL) {
     throw new Error(
       'FATAL [web]: DATABASE_URL is required in production (PGlite is for development/test only).'
@@ -30,9 +35,14 @@ export async function startServer(): Promise<void> {
     ? new PgPoolAdapter(config.DATABASE_READ_URL)
     : db;
 
-  if (config.NODE_ENV === 'production' && !config.RUN_MIGRATIONS_ON_BOOT) {
-    await verifySqlMigrations(platformDb);
+  if (config.NODE_ENV === 'production' || isProdBundle) {
+    if (config.RUN_MIGRATIONS_ON_BOOT) {
+      await runSqlMigrations(platformDb);
+    } else {
+      await verifySqlMigrations(platformDb);
+    }
   } else {
+    const { runMigrationsAndSeed } = await import('@server/platform/seed.ts');
     await runMigrationsAndSeed(platformDb);
   }
 
@@ -43,7 +53,7 @@ export async function startServer(): Promise<void> {
 
   app.use(apiApp);
 
-  if (config.NODE_ENV !== 'production') {
+  if (!isProdBundle && config.NODE_ENV !== 'production') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -52,6 +62,9 @@ export async function startServer(): Promise<void> {
     app.use(vite.middlewares);
   } else {
     const distPath = path.resolve(process.cwd(), 'dist');
+    app.use('/server', (_req, res) => {
+      res.status(404).end();
+    });
     app.use(
       express.static(distPath, {
         setHeaders: (res, filePath) => {

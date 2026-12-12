@@ -1,4 +1,16 @@
 import type { DbPort } from '@server/ports/db.ts';
+import { DEFAULT_HARBOUR_TIMEZONE } from '@shared/domain/business-date.ts';
+
+export async function fetchTenantTimezone(
+  db: DbPort,
+  tenantId: string
+): Promise<string> {
+  const res = await db.query<{ timezone: string | null }>(
+    `SELECT COALESCE(timezone, 'Asia/Kolkata') AS timezone FROM core.tenants WHERE tenant_id = $1`,
+    [tenantId]
+  );
+  return res.rows[0]?.timezone?.trim() || DEFAULT_HARBOUR_TIMEZONE;
+}
 
 export async function fetchDailyAuctionReportData(
   db: DbPort,
@@ -63,10 +75,18 @@ export async function fetchDailyAuctionReportData(
 export async function fetchFishermanStatementData(
   db: DbPort,
   tenantId: string,
-  fishermanId?: string
+  fishermanId?: string,
+  fromIso?: string,
+  toIso?: string
 ) {
   const fFilter = fishermanId ? `AND f.fisherman_id = $2` : '';
   const fParams = fishermanId ? [tenantId, fishermanId] : [tenantId];
+
+  const allocDateCond = fromIso && toIso ? `AND sa.created_at >= $2 AND sa.created_at <= $3` : '';
+  const allocParams = fromIso && toIso ? [tenantId, fromIso, toIso] : [tenantId];
+
+  const payoutDateCond = fromIso && toIso ? `AND pb.created_at >= $2 AND pb.created_at <= $3` : '';
+  const payoutParams = fromIso && toIso ? [tenantId, fromIso, toIso] : [tenantId];
 
   const [fishermenRes, allocRes, payoutItemsRes] = await Promise.all([
     db.query<{
@@ -101,8 +121,8 @@ export async function fetchFishermanStatementData(
               sa.bonus_escrow_paise::text AS bonus_escrow_paise
        FROM auction.sale_allocations sa
        JOIN auction.lots l ON l.lot_id = sa.lot_id AND l.tenant_id = sa.tenant_id
-       WHERE sa.tenant_id = $1`,
-      [tenantId]
+       WHERE sa.tenant_id = $1 ${allocDateCond}`,
+      allocParams
     ),
     db.query<{
       fisherman_id: string;
@@ -112,8 +132,8 @@ export async function fetchFishermanStatementData(
       `SELECT pbi.fisherman_id, pbi.amount_paise::text AS amount_paise, pb.status
        FROM ledger.payout_batch_items pbi
        JOIN ledger.payout_batches pb ON pb.batch_id = pbi.batch_id AND pb.tenant_id = pbi.tenant_id
-       WHERE pbi.tenant_id = $1`,
-      [tenantId]
+       WHERE pbi.tenant_id = $1 ${payoutDateCond}`,
+      payoutParams
     ),
   ]);
 
@@ -126,8 +146,13 @@ export async function fetchFishermanStatementData(
 
 export async function fetchStatutoryApportionmentData(
   db: DbPort,
-  tenantId: string
+  tenantId: string,
+  fromIso?: string,
+  toIso?: string
 ) {
+  const allocDateCond = fromIso && toIso ? `AND created_at >= $2 AND created_at <= $3` : '';
+  const allocParams = fromIso && toIso ? [tenantId, fromIso, toIso] : [tenantId];
+
   const [tenantRes, allocRes, accountsRes] = await Promise.all([
     db.query<{
       tenant_id: string;
@@ -154,8 +179,8 @@ export async function fetchStatutoryApportionmentData(
               hms_net_paise::text AS hms_net_paise,
               bonus_escrow_paise::text AS bonus_escrow_paise,
               coop_net_paise::text AS coop_net_paise
-       FROM auction.sale_allocations WHERE tenant_id = $1`,
-      [tenantId]
+       FROM auction.sale_allocations WHERE tenant_id = $1 ${allocDateCond}`,
+      allocParams
     ),
     db.query<{
       account_id: string;
@@ -175,7 +200,15 @@ export async function fetchStatutoryApportionmentData(
   };
 }
 
-export async function fetchBuyerLedgerReportData(db: DbPort, tenantId: string) {
+export async function fetchBuyerLedgerReportData(
+  db: DbPort,
+  tenantId: string,
+  fromIso?: string,
+  toIso?: string
+) {
+  const dateCond = fromIso && toIso ? `AND created_at >= $2 AND created_at <= $3` : '';
+  const dateParams = fromIso && toIso ? [tenantId, fromIso, toIso] : [tenantId];
+
   const [buyersRes, allocRes, receiptsRes] = await Promise.all([
     db.query<{
       buyer_id: string;
@@ -200,16 +233,16 @@ export async function fetchBuyerLedgerReportData(db: DbPort, tenantId: string) {
       buyer_payable_paise: string;
     }>(
       `SELECT buyer_id, buyer_payable_paise::text AS buyer_payable_paise
-       FROM auction.sale_allocations WHERE tenant_id = $1`,
-      [tenantId]
+       FROM auction.sale_allocations WHERE tenant_id = $1 ${dateCond}`,
+      dateParams
     ),
     db.query<{
       buyer_id: string;
       amount_paise: string;
     }>(
       `SELECT buyer_id, amount_paise::text AS amount_paise
-       FROM ledger.buyer_receipts WHERE tenant_id = $1`,
-      [tenantId]
+       FROM ledger.buyer_receipts WHERE tenant_id = $1 ${dateCond}`,
+      dateParams
     ),
   ]);
 
@@ -222,8 +255,12 @@ export async function fetchBuyerLedgerReportData(db: DbPort, tenantId: string) {
 
 export async function fetchPayoutReconciliationReportData(
   db: DbPort,
-  tenantId: string
+  tenantId: string,
+  fromIso?: string,
+  toIso?: string
 ) {
+  const dateCond = fromIso && toIso ? `AND created_at >= $2 AND created_at <= $3` : '';
+  const dateParams = fromIso && toIso ? [tenantId, fromIso, toIso] : [tenantId];
   const res = await db.query<{
     batch_id: string;
     batch_code: string;
@@ -240,8 +277,8 @@ export async function fetchPayoutReconciliationReportData(
             item_count, status, bank_utr,
             reconciled_at::text AS reconciled_at,
             created_at::text AS created_at
-     FROM ledger.payout_batches WHERE tenant_id = $1 ORDER BY created_at DESC`,
-    [tenantId]
+     FROM ledger.payout_batches WHERE tenant_id = $1 ${dateCond} ORDER BY created_at DESC`,
+    dateParams
   );
   return res.rows;
 }

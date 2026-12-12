@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { KeysetQuerySchema } from '@server/platform/pagination.ts';
 
 export const ProvisionTenantBodySchema = z.object({
   slug: z.string().optional(),
@@ -35,3 +36,13 @@ export const CreatePolicyBodySchema = z.object({
   legalSignoffRef: z.string().nullable().optional(),
   legalSignoffDate: z.string().nullable().optional(),
 });
+
+export const FishermanIdParamsSchema = z.object({
+  fishermanId: z.string().min(1),
+});
+
+export const BuyerSummaryParamsSchema = z.object({
+  buyerId: z.string().min(1),
+});
+
+export const ScopedPassbookQuerySchema = KeysetQuerySchema;

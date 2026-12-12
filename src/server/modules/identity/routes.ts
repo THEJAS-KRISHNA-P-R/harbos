@@ -80,10 +80,11 @@ export const identityRoutes = [
     method: 'GET',
     path: '/api/v1/demo/operators',
     roles: 'PUBLIC',
+    demoOnly: true,
     summary: 'List demo operators (DEMO_MODE && non-production only)',
     tags: ['identity'],
     handler: async (ctx) => {
-      if (!config.DEMO_MODE || config.NODE_ENV === 'production') {
+      if (!ctx.demoMode || config.NODE_ENV === 'production') {
         throw new AppError('NOT_FOUND', 'API route not found', 404);
       }
       const operators = await getDemoOperators(ctx.platformDb);

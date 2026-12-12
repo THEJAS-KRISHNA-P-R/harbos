@@ -251,9 +251,11 @@ export async function fetchTenantAndPolicyInTx(tx: DbPort, tenantId: string) {
     coop_pool_account_id: string;
     harbouros_revenue_account_id: string;
     gst_payable_account_id: string;
+    timezone: string;
   }>(
     `SELECT floor_enforcement, active_policy_id, hms_account_id, coop_pool_account_id,
-            harbouros_revenue_account_id, gst_payable_account_id
+            harbouros_revenue_account_id, gst_payable_account_id,
+            COALESCE(timezone, 'Asia/Kolkata') AS timezone
      FROM core.tenants WHERE tenant_id = $1`,
     [tenantId]
   );

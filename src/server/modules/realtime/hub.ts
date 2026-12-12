@@ -24,6 +24,7 @@ export interface HarbourRealtimeEvent {
   readonly eventId: string;
   readonly type: HarbourRealtimeEventType;
   readonly tenantId: string;
+  readonly floorId?: string | undefined;
   readonly summary: string;
   readonly targetId?: string | undefined;
   readonly actorName?: string | undefined;
@@ -119,6 +120,7 @@ export function subscribeTenantRealtimeEvents(
 export function publishHarbourRealtimeEvent(input: {
   readonly db?: DbPort | undefined;
   readonly tenantId: string;
+  readonly floorId?: string | undefined;
   readonly type: Exclude<HarbourRealtimeEventType, 'CONNECTED'>;
   readonly summary: string;
   readonly targetId?: string | undefined;
@@ -128,6 +130,7 @@ export function publishHarbourRealtimeEvent(input: {
     eventId: `EVT-${crypto.randomUUID().slice(0, 12)}`,
     type: input.type,
     tenantId: input.tenantId,
+    floorId: input.floorId,
     summary: input.summary,
     targetId: input.targetId,
     actorName: input.actorName,
@@ -156,6 +159,7 @@ export function publishHarbourRealtimeEvent(input: {
 export async function publishDurableHarbourRealtimeEvent(input: {
   readonly db: DbPort;
   readonly tenantId: string;
+  readonly floorId?: string | undefined;
   readonly type: Exclude<HarbourRealtimeEventType, 'CONNECTED'>;
   readonly summary: string;
   readonly targetId?: string | undefined;
@@ -165,6 +169,7 @@ export async function publishDurableHarbourRealtimeEvent(input: {
     eventId: `EVT-${crypto.randomUUID().slice(0, 12)}`,
     type: input.type,
     tenantId: input.tenantId,
+    floorId: input.floorId,
     summary: input.summary,
     targetId: input.targetId,
     actorName: input.actorName,
@@ -181,14 +186,15 @@ export async function replayTenantRealtimeEventsSince(
   db: DbPort,
   tenantId: string,
   lastEventId: string,
-  limit = 100
+  limit = 100,
+  floorId?: string | undefined
 ): Promise<ReadonlyArray<HarbourRealtimeEvent>> {
   const trimmed = lastEventId.trim();
   if (!trimmed) return [];
   return withTenant(
     db,
     tenantId,
-    (tx) => fetchRealtimeEventsAfterIdInTx(tx, tenantId, trimmed, limit),
+    (tx) => fetchRealtimeEventsAfterIdInTx(tx, tenantId, trimmed, limit, floorId),
     { readOnly: true }
   );
 }

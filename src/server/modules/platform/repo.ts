@@ -1,4 +1,63 @@
+import fs from 'node:fs';
+import path from 'node:path';
 import type { DbPort } from '@server/ports/db.ts';
+import { sha256HexUtf8 } from '@shared/domain/ledger-hash.ts';
+
+export interface MigrationRecord {
+  version: string;
+  checksum: string;
+  status: 'APPLIED' | 'VERIFIED';
+}
+
+export async function runSqlMigrations(db: DbPort): Promise<{ appliedCount: number; migrations: MigrationRecord[] }> {
+  const migDir = path.resolve(process.cwd(), 'db/migrations');
+  const files = fs.readdirSync(migDir).filter((f) => f.endsWith('.sql')).sort();
+  const records: MigrationRecord[] = [];
+  let appliedCount = 0;
+
+  await db.query(`SELECT pg_advisory_lock(84192021)`);
+  try {
+    for (const fileName of files) {
+      const sql = fs.readFileSync(path.join(migDir, fileName), 'utf8');
+      const checksum = sha256HexUtf8(sql);
+      await db.exec(sql);
+      const existingMig = await db.query<{ version: string; checksum: string }>(
+        `SELECT version, checksum FROM core.schema_migrations WHERE version = $1`,
+        [fileName]
+      );
+      if (existingMig.rows.length === 0) {
+        await db.query(`INSERT INTO core.schema_migrations (version, checksum) VALUES ($1, $2)`, [fileName, checksum]);
+        appliedCount += 1;
+        records.push({ version: fileName, checksum, status: 'APPLIED' });
+      } else {
+        records.push({ version: fileName, checksum, status: 'VERIFIED' });
+      }
+    }
+  } finally {
+    await db.query(`SELECT pg_advisory_unlock(84192021)`);
+  }
+  return { appliedCount, migrations: records };
+}
+
+export async function verifySqlMigrations(db: DbPort): Promise<{ verifiedCount: number; migrations: MigrationRecord[] }> {
+  const migDir = path.resolve(process.cwd(), 'db/migrations');
+  const files = fs.readdirSync(migDir).filter((f) => f.endsWith('.sql')).sort();
+  const appliedRes = await db.query<{ version: string; checksum: string }>(
+    `SELECT version, checksum FROM core.schema_migrations ORDER BY version ASC`
+  );
+  const appliedMap = new Map(appliedRes.rows.map((r) => [r.version, r.checksum]));
+  const records: MigrationRecord[] = [];
+
+  for (const fileName of files) {
+    const sql = fs.readFileSync(path.join(migDir, fileName), 'utf8');
+    const checksum = sha256HexUtf8(sql);
+    if (!appliedMap.get(fileName)) {
+      throw new Error(`FATAL [migrations]: Migration ${fileName} has not been applied to database. Run 'npm run migrate' before starting production server.`);
+    }
+    records.push({ version: fileName, checksum, status: 'VERIFIED' });
+  }
+  return { verifiedCount: records.length, migrations: records };
+}
 
 export async function fetchLatestSchemaMigration(
   platformDb: DbPort
@@ -369,6 +428,26 @@ export async function fetchTenantProofCountsInTx(
   };
 }
 
+export async function runInsideSavepointInTx<T>(
+  tx: DbPort,
+  savepointName: string,
+  work: () => Promise<T>
+): Promise<T> {
+  if (!/^[a-z_][a-z0-9_]*$/i.test(savepointName)) {
+    throw new Error(`Invalid savepoint identifier: ${savepointName}`);
+  }
+  await tx.query(`SAVEPOINT ${savepointName}`);
+  try {
+    const result = await work();
+    await tx.query(`RELEASE SAVEPOINT ${savepointName}`);
+    return result;
+  } catch (err) {
+    await tx.query(`ROLLBACK TO SAVEPOINT ${savepointName}`);
+    await tx.query(`RELEASE SAVEPOINT ${savepointName}`);
+    throw err;
+  }
+}
+
 export async function fetchProofFixturesInTx(
   tx: DbPort,
   tenantId: string
@@ -378,9 +457,12 @@ export async function fetchProofFixturesInTx(
   licenceId: string;
   buyerId: string;
   buyerName: string;
+  buyerPaddleNo: number;
+  secondBuyerPaddleNo: number;
   vesselId: string;
   fishermanId: string;
   speciesId: string;
+  speciesNameEn: string;
   speciesFloorPaise: bigint;
   openLotId: string | null;
 } | null> {
@@ -393,20 +475,20 @@ export async function fetchProofFixturesInTx(
       `SELECT licence_id FROM harbour.auctioneer_licences WHERE tenant_id = $1 AND status = 'ACTIVE' ORDER BY licence_id ASC LIMIT 1`,
       [tenantId]
     ),
-    tx.query<{ buyer_id: string; buyer_name: string }>(
-      `SELECT buyer_id, buyer_name
+    tx.query<{ buyer_id: string; buyer_name: string; paddle_no: number }>(
+      `SELECT buyer_id, buyer_name, paddle_no
        FROM harbour.buyers
        WHERE tenant_id = $1 AND is_active = true
        ORDER BY (escrow_balance_paise + approved_credit_paise - unsettled_payables_paise - active_holds_paise) DESC
-       LIMIT 1`,
+       LIMIT 2`,
       [tenantId]
     ),
     tx.query<{ vessel_id: string; owner_fisherman_id: string }>(
       `SELECT vessel_id, owner_fisherman_id FROM harbour.vessels WHERE tenant_id = $1 ORDER BY has_active_society_loan ASC, vessel_id ASC LIMIT 1`,
       [tenantId]
     ),
-    tx.query<{ species_id: string; floor_price_paise_per_kg: string }>(
-      `SELECT species_id, floor_price_paise_per_kg::text FROM harbour.species WHERE tenant_id = $1 ORDER BY floor_price_paise_per_kg ASC LIMIT 1`,
+    tx.query<{ species_id: string; name_en: string; floor_price_paise_per_kg: string }>(
+      `SELECT species_id, name_en, floor_price_paise_per_kg::text FROM harbour.species WHERE tenant_id = $1 ORDER BY floor_price_paise_per_kg ASC LIMIT 1`,
       [tenantId]
     ),
     tx.query<{ lot_id: string }>(
@@ -418,6 +500,7 @@ export async function fetchProofFixturesInTx(
   const sess = sessRes.rows[0];
   const lic = licRes.rows[0];
   const buyer = buyerRes.rows[0];
+  const secondBuyer = buyerRes.rows[1] ?? buyer;
   const vessel = vesselRes.rows[0];
   const species = speciesRes.rows[0];
   if (!sess || !lic || !buyer || !vessel || !species) return null;
@@ -428,9 +511,12 @@ export async function fetchProofFixturesInTx(
     licenceId: lic.licence_id,
     buyerId: buyer.buyer_id,
     buyerName: buyer.buyer_name,
+    buyerPaddleNo: buyer.paddle_no,
+    secondBuyerPaddleNo: secondBuyer?.paddle_no ?? buyer.paddle_no,
     vesselId: vessel.vessel_id,
     fishermanId: vessel.owner_fisherman_id,
     speciesId: species.species_id,
+    speciesNameEn: species.name_en,
     speciesFloorPaise: BigInt(species.floor_price_paise_per_kg),
     openLotId: openLotRes.rows[0]?.lot_id ?? null,
   };

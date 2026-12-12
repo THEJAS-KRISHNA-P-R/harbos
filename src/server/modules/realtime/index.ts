@@ -10,4 +10,4 @@ export {
   type HarbourRealtimeEvent,
   type HarbourRealtimeEventType,
 } from './hub.ts';
-export { mountRealtimeStreamRoute } from './routes.ts';
+export { mountRealtimeStreamRoute, SSE_HEARTBEAT_INTERVAL_MS } from './routes.ts';

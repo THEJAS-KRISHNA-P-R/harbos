@@ -1,5 +1,6 @@
 import type { DbPort } from '@server/ports/db.ts';
 import type { InspectionGrade } from '@shared/ids.ts';
+import { DEFAULT_HARBOUR_TIMEZONE } from '@shared/domain/business-date.ts';
 
 export async function fetchLotsKeysetPage(
   db: DbPort,
@@ -10,6 +11,9 @@ export async function fetchLotsKeysetPage(
     status?: string | undefined;
     vesselId?: string | undefined;
     speciesId?: string | undefined;
+    fishermanId?: string | undefined;
+    businessDate?: string | undefined;
+    floorId?: string | undefined;
   }
 ) {
   const conditions: string[] = ['tenant_id = $1'];
@@ -27,6 +31,18 @@ export async function fetchLotsKeysetPage(
     values.push(params.speciesId);
     conditions.push(`species_id = $${values.length}`);
   }
+  if (params.fishermanId) {
+    values.push(params.fishermanId);
+    conditions.push(`fisherman_id = $${values.length}`);
+  }
+  if (params.businessDate) {
+    values.push(params.businessDate);
+    conditions.push(`business_date = $${values.length}`);
+  }
+  if (params.floorId) {
+    values.push(params.floorId);
+    conditions.push(`(floor_id = $${values.length} OR floor_id IS NULL)`);
+  }
   if (params.cursor) {
     values.push(params.cursor.ts, params.cursor.id);
     conditions.push(
@@ -43,6 +59,71 @@ export async function fetchLotsKeysetPage(
     values
   );
   return res.rows;
+}
+
+export async function fetchOpenLotsForBusinessDayPage(
+  db: DbPort,
+  params: {
+    tenantId: string;
+    statuses: ReadonlyArray<string>;
+    businessDate?: string | undefined;
+    floorId?: string | undefined;
+    speciesId?: string | undefined;
+    fishermanId?: string | undefined;
+    cursor?: { ts: string; id: string } | null | undefined;
+    limitPlusOne: number;
+  }
+): Promise<{
+  rows: ReadonlyArray<Record<string, unknown>>;
+  totalCount: number;
+}> {
+  const baseConds: string[] = ['tenant_id = $1', 'status = ANY($2::text[])'];
+  const baseVals: unknown[] = [params.tenantId, [...params.statuses]];
+
+  if (params.businessDate) {
+    baseVals.push(params.businessDate);
+    baseConds.push(`business_date = $${baseVals.length}`);
+  }
+  if (params.floorId) {
+    baseVals.push(params.floorId);
+    baseConds.push(`(floor_id = $${baseVals.length} OR floor_id IS NULL)`);
+  }
+  if (params.speciesId) {
+    baseVals.push(params.speciesId);
+    baseConds.push(`species_id = $${baseVals.length}`);
+  }
+  if (params.fishermanId) {
+    baseVals.push(params.fishermanId);
+    baseConds.push(`fisherman_id = $${baseVals.length}`);
+  }
+
+  const countRes = await db.query<{ cnt: number }>(
+    `SELECT COUNT(*)::int AS cnt FROM auction.lots WHERE ${baseConds.join(' AND ')}`,
+    baseVals
+  );
+
+  const pageConds = [...baseConds];
+  const pageVals = [...baseVals];
+  if (params.cursor) {
+    pageVals.push(params.cursor.ts, params.cursor.id);
+    pageConds.push(
+      `(created_at, lot_id) < ($${pageVals.length - 1}, $${pageVals.length})`
+    );
+  }
+  pageVals.push(params.limitPlusOne);
+
+  const rowsRes = await db.query<Record<string, unknown>>(
+    `SELECT * FROM auction.lots
+     WHERE ${pageConds.join(' AND ')}
+     ORDER BY created_at DESC, lot_id DESC
+     LIMIT $${pageVals.length}`,
+    pageVals
+  );
+
+  return {
+    rows: rowsRes.rows,
+    totalCount: countRes.rows[0]?.cnt ?? 0,
+  };
 }
 
 export async function fetchSupervisorPinsInTx(tx: DbPort, tenantId: string) {
@@ -82,9 +163,25 @@ export async function getTenantShortCodeInTx(
   if (code && code.trim()) {
     return code.trim().toUpperCase();
   }
-  // Fallback if not backfilled
   const fallback = tenantId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase();
   return fallback.length >= 2 ? fallback : 'HRB';
+}
+
+export async function getTenantShortCodeAndTimezoneInTx(
+  tx: DbPort,
+  tenantId: string
+): Promise<{ shortCode: string; timezone: string }> {
+  const res = await tx.query<{ short_code: string | null; timezone: string | null }>(
+    `SELECT short_code, COALESCE(timezone, 'Asia/Kolkata') AS timezone
+     FROM core.tenants WHERE tenant_id = $1`,
+    [tenantId]
+  );
+  const rawCode = res.rows[0]?.short_code?.trim();
+  const fallback = tenantId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 4).toUpperCase();
+  return {
+    shortCode: rawCode ? rawCode.toUpperCase() : fallback.length >= 2 ? fallback : 'HRB',
+    timezone: res.rows[0]?.timezone?.trim() || DEFAULT_HARBOUR_TIMEZONE,
+  };
 }
 
 export async function getNextDailyLotSeqInTx(
@@ -130,6 +227,8 @@ export async function insertWeighedLotInTx(
     weightSource: 'MANUAL' | 'BLE_SCALE';
     qrSignature: string;
     nowIso: string;
+    businessDate?: string | undefined;
+    floorId?: string | null | undefined;
     inspectionNotes?: string;
   }
 ): Promise<void> {
@@ -138,12 +237,12 @@ export async function insertWeighedLotInTx(
       lot_id, tenant_id, lot_code, vessel_id, fisherman_id, species_id,
       sale_unit_type, total_boxes, available_boxes, net_grams, available_grams,
       core_temp_c, inspection_grade, inspection_notes, inspected_by_user_id, weighed_by_user_id,
-      weight_source, qr_signature, status, created_at
+      weight_source, qr_signature, status, business_date, floor_id, created_at
     ) VALUES (
       $1, $2, $3, $4, $5, $6,
       'BOX', $7, $7, $8, $8,
       $9, NULL, $10, NULL, $11,
-      $12, $13, 'WEIGHED_PENDING_INSPECTION', $14
+      $12, $13, 'WEIGHED_PENDING_INSPECTION', $14, $15, $16
     )`,
     [
       params.lotId,
@@ -160,6 +259,8 @@ export async function insertWeighedLotInTx(
       params.weighedByUserId,
       params.weightSource,
       params.qrSignature,
+      params.businessDate ?? null,
+      params.floorId ?? null,
       params.nowIso,
     ]
   );
@@ -181,6 +282,174 @@ export async function lockLotForInspectionInTx(
      WHERE lot_id = $1 AND tenant_id = $2
      FOR UPDATE`,
     [lotId, tenantId]
+  );
+  return res.rows[0] ?? null;
+}
+
+export interface LotLifecycleRow {
+  readonly lot_id: string;
+  readonly lot_code: string;
+  readonly vessel_id: string;
+  readonly fisherman_id: string;
+  readonly status: string;
+  readonly total_boxes: number;
+  readonly available_boxes: number;
+  readonly net_grams: string;
+  readonly available_grams: string;
+  readonly original_net_grams: string | null;
+  readonly void_requested_by_user_id: string | null;
+  readonly void_reason: string | null;
+}
+
+export async function lockLotForLifecycleInTx(
+  tx: DbPort,
+  tenantId: string,
+  lotId: string
+): Promise<LotLifecycleRow | null> {
+  const res = await tx.query<LotLifecycleRow>(
+    `SELECT lot_id, lot_code, vessel_id, fisherman_id, status,
+            total_boxes, available_boxes, net_grams::text AS net_grams,
+            available_grams::text AS available_grams,
+            original_net_grams::text AS original_net_grams,
+            void_requested_by_user_id, void_reason
+     FROM auction.lots
+     WHERE lot_id = $1 AND tenant_id = $2
+     FOR UPDATE`,
+    [lotId, tenantId]
+  );
+  return res.rows[0] ?? null;
+}
+
+export async function markLotVoidRequestedInTx(
+  tx: DbPort,
+  params: {
+    tenantId: string;
+    lotId: string;
+    requestedByUserId: string;
+    reason: string;
+    nowIso: string;
+  }
+): Promise<void> {
+  await tx.query(
+    `UPDATE auction.lots
+     SET void_requested_by_user_id = $1,
+         void_requested_at = $2,
+         void_reason = $3
+     WHERE tenant_id = $4 AND lot_id = $5`,
+    [params.requestedByUserId, params.nowIso, params.reason, params.tenantId, params.lotId]
+  );
+}
+
+export async function markLotVoidedInTx(
+  tx: DbPort,
+  params: {
+    tenantId: string;
+    lotId: string;
+    approvedByUserId: string;
+    reason: string;
+    nowIso: string;
+  }
+): Promise<void> {
+  await tx.query(
+    `UPDATE auction.lots
+     SET status = 'VOIDED',
+         available_boxes = 0,
+         available_grams = 0,
+         void_approved_by_user_id = $1,
+         void_reason = COALESCE(void_reason, $2),
+         voided_at = $3
+     WHERE tenant_id = $4 AND lot_id = $5`,
+    [params.approvedByUserId, params.reason, params.nowIso, params.tenantId, params.lotId]
+  );
+  await tx.query(
+    `UPDATE auction.floors
+     SET active_lot_id = NULL, dutch_started_at = NULL, dutch_stopped_at = NULL, updated_at = $1
+     WHERE tenant_id = $2 AND active_lot_id = $3`,
+    [params.nowIso, params.tenantId, params.lotId]
+  );
+}
+
+export async function markLotWithdrawnInTx(
+  tx: DbPort,
+  params: {
+    tenantId: string;
+    lotId: string;
+    withdrawnByUserId: string;
+    reason: string;
+    nowIso: string;
+  }
+): Promise<void> {
+  await tx.query(
+    `UPDATE auction.lots
+     SET status = 'WITHDRAWN',
+         available_boxes = 0,
+         available_grams = 0,
+         withdrawn_by_user_id = $1,
+         withdrawn_at = $2,
+         withdrawn_reason = $3
+     WHERE tenant_id = $4 AND lot_id = $5`,
+    [params.withdrawnByUserId, params.nowIso, params.reason, params.tenantId, params.lotId]
+  );
+  await tx.query(
+    `UPDATE auction.floors
+     SET active_lot_id = NULL, dutch_started_at = NULL, dutch_stopped_at = NULL, updated_at = $1
+     WHERE tenant_id = $2 AND active_lot_id = $3`,
+    [params.nowIso, params.tenantId, params.lotId]
+  );
+}
+
+export async function updateLotWeightInTx(
+  tx: DbPort,
+  params: {
+    tenantId: string;
+    lotId: string;
+    newNetGrams: string;
+    newTotalBoxes: number;
+    newQrSignature: string;
+    correctedByUserId: string;
+    reason: string;
+    nowIso: string;
+  }
+): Promise<void> {
+  await tx.query(
+    `UPDATE auction.lots
+     SET original_net_grams = COALESCE(original_net_grams, net_grams),
+         net_grams = $1,
+         available_grams = $1,
+         total_boxes = $2,
+         available_boxes = $2,
+         qr_signature = $3,
+         weight_corrected_at = $4,
+         weight_corrected_by_user_id = $5,
+         weight_correction_reason = $6
+     WHERE tenant_id = $7 AND lot_id = $8`,
+    [
+      params.newNetGrams,
+      params.newTotalBoxes,
+      params.newQrSignature,
+      params.nowIso,
+      params.correctedByUserId,
+      params.reason,
+      params.tenantId,
+      params.lotId,
+    ]
+  );
+}
+
+export async function findLotStatusForReprintInTx(
+  tx: DbPort,
+  tenantId: string,
+  lotId: string
+): Promise<{ lot_id: string; lot_code: string; status: string; void_reason: string | null } | null> {
+  const res = await tx.query<{
+    lot_id: string;
+    lot_code: string;
+    status: string;
+    void_reason: string | null;
+  }>(
+    `SELECT lot_id, lot_code, status, void_reason
+     FROM auction.lots WHERE tenant_id = $1 AND lot_id = $2 LIMIT 1`,
+    [tenantId, lotId]
   );
   return res.rows[0] ?? null;
 }

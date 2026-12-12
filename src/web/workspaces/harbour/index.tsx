@@ -31,6 +31,7 @@ import {
   type DataTableColumn,
 } from '@web/ui/index.tsx';
 import {
+  apiDownloadText,
   apiRequest,
   downloadTextFile,
   filterAuditLogs,
@@ -54,11 +55,9 @@ import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import { AdminSessionHistoryCard } from '@web/app/components/AdminSessionHistoryCard.tsx';
 import { buildHarbourExecutiveSummary } from '@web/lib/management-overview.ts';
 import type { FloorEnforcement } from '@shared/ids.ts';
+import type { BeneficiaryType } from '@shared/domain/bank-account.ts';
+import type { BankPayoutFormat } from '@shared/domain/payout-file.ts';
 import { useI18n } from '@web/i18n/index.tsx';
-import {
-  generateBankPayoutFile,
-  type BankPayoutFormat,
-} from '@web/lib/bank-payout-export.ts';
 import { MasterdataCsvPanel } from './MasterdataCsvPanel.tsx';
 import { ReportsShadowPanel } from './ReportsShadowPanel.tsx';
 import { HarbourCollectionsCard } from './HarbourCollectionsCard.tsx';
@@ -67,6 +66,8 @@ import { GatePassVerifierModal } from './GatePassVerifierModal.tsx';
 import { DailyBriefingModal } from './DailyBriefingModal.tsx';
 import { HarbourClearingCharts } from './HarbourClearingCharts.tsx';
 import { EngineeringShowcaseModal } from './EngineeringShowcaseModal.tsx';
+import { BeneficiaryBankAccountsPanel } from './BeneficiaryBankAccountsPanel.tsx';
+import { PayoutBatchLifecycleModal } from './PayoutBatchLifecycleModal.tsx';
 
 const getBatchRowId = (r: PayoutBatchRow): string => r.batch_id;
 const getReversalRowId = (r: ReversalRow): string => r.reversal_id;
@@ -105,10 +106,18 @@ export const HarbourWorkspace: React.FC<{
   const [auditSearchQuery, setAuditSearchQuery] = useState('');
   const [auditRoleFilter, setAuditRoleFilter] = useState('ALL');
   const [bankExportFormat, setBankExportFormat] = useState<BankPayoutFormat>('FEDERAL_BANK');
+  const [selectedBeneficiaryTypes, setSelectedBeneficiaryTypes] = useState<BeneficiaryType[]>([
+    'FISHERMAN',
+    'AUCTIONEER',
+    'HMS',
+    'COOP',
+  ]);
+  const [lifecycleBatch, setLifecycleBatch] = useState<PayoutBatchRow | null>(null);
   const [gateVerifierOpen, setGateVerifierOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
   const [showcaseOpen, setShowcaseOpen] = useState(false);
   const [showcaseTab, setShowcaseTab] = useState<'rush' | 'proofs'>('rush');
+  const isDemoMode = Boolean(data.demoMode) && !import.meta.env.PROD;
   const [reversalJournalId, setReversalJournalId] = useState('');
   const [reversalReason, setReversalReason] = useState('');
   const [showRequestReversal, setShowRequestReversal] = useState(false);
@@ -210,14 +219,26 @@ export const HarbourWorkspace: React.FC<{
   const handleGenerateBatch = async (): Promise<void> => {
     setMutating(true);
     try {
-      const res = await apiRequest<{ batchCode: string }>('/api/v1/payout-batches', {
+      const res = await apiRequest<{
+        batchCode: string;
+        itemCount: number;
+        excludedUnverified?: ReadonlyArray<{ beneficiaryType: string; beneficiaryEntityId: string }>;
+      }>('/api/v1/payout-batches', {
         method: 'POST',
         token,
+        body: {
+          beneficiaryTypes:
+            selectedBeneficiaryTypes.length > 0 ? selectedBeneficiaryTypes : ['FISHERMAN'],
+        },
       });
+      const excludedCount = res.excludedUnverified?.length ?? 0;
       setFeedback({
-        tone: 'ok',
-        title: `Payout Batch ${res.batchCode} Generated`,
-        msg: 'CSV bank settlement instruction prepared for nodal bank upload.',
+        tone: excludedCount > 0 ? 'warn' : 'ok',
+        title: `Payout Batch ${res.batchCode} Generated (${res.itemCount} verified items)`,
+        msg:
+          excludedCount > 0
+            ? `${excludedCount} unverified beneficiary account(s) were excluded. Verify them in Beneficiary Bank Accounts to include them in the next batch.`
+            : 'Server-verified payout batch ready for corporate bank file export and submission.',
       });
       await onRefresh();
     } catch (err) {
@@ -347,32 +368,36 @@ export const HarbourWorkspace: React.FC<{
     }
   };
 
-  const handleDownloadBankPayoutCsv = (batch: PayoutBatchRow): void => {
-    const fishermanPayableItems = data.accounts
-      .filter((a) => a.kind === 'FISHERMAN_PAYABLE' && BigInt(a.balance_paise) > 0n)
-      .map((a) => {
-        const fisher = data.fishermen.find((f) => f.payable_account_id === a.account_id);
-        return {
-          beneficiaryId: fisher?.fisherman_id ?? a.code,
-          beneficiaryName: fisher?.full_name ?? a.name_en,
-          phoneE164: fisher?.phone_e164,
-          amountPaise: a.balance_paise,
-        };
+  const handleDownloadBankPayoutCsv = async (batch: PayoutBatchRow): Promise<void> => {
+    setMutating(true);
+    try {
+      const exported = await apiDownloadText(
+        `/api/v1/payout-batches/${batch.batch_id}/file?format=${encodeURIComponent(bankExportFormat)}`,
+        {
+          token,
+          fallbackFilename: `HarbourOS-${batch.batch_code}-${bankExportFormat.toLowerCase()}.csv`,
+        }
+      );
+      downloadTextFile(exported.filename, exported.content);
+      setFeedback({
+        tone: 'ok',
+        title: 'Server-Verified Bank Upload File Downloaded',
+        msg: `Saved ${exported.filename}${
+          exported.rowCount !== null
+            ? ` (${exported.rowCount} verified payout ${exported.rowCount === 1 ? 'row' : 'rows'})`
+            : ''
+        } built from persisted batch items and verified encrypted bank accounts.`,
       });
-
-    const exported = generateBankPayoutFile(bankExportFormat, {
-      batchCode: batch.batch_code,
-      harbourName: data.tenant?.name_en ?? 'Munambam HMS',
-      totalAmountPaise: batch.total_amount_paise,
-      createdAtIso: batch.created_at,
-      items: fishermanPayableItems,
-    });
-    downloadTextFile(exported.filename, exported.content);
-    setFeedback({
-      tone: 'ok',
-      title: `Bank Upload File Downloaded`,
-      msg: `Saved ${exported.filename} (${exported.rowCount} payout ${exported.rowCount === 1 ? 'row' : 'rows'}) ready for nodal bank upload.`,
-    });
+      await onRefresh();
+    } catch (err) {
+      setFeedback({
+        tone: 'danger',
+        title: 'Bank File Export Failed',
+        msg: err instanceof Error ? err.message : 'Unable to generate verified payout file',
+      });
+    } finally {
+      setMutating(false);
+    }
   };
 
   const handleBulkApproveBatches = async (): Promise<void> => {
@@ -610,19 +635,24 @@ export const HarbourWorkspace: React.FC<{
     {
       key: 'status',
       header: t('harbour.reconciliationStatus'),
-      render: (r) => (
-        <div className="flex flex-col items-start gap-1">
-          <Badge
-            tone={r.status === 'RECONCILED_UTR' ? 'ok' : 'warn'}
-            label={r.status}
-          />
-          {r.bank_utr && (
-            <span className="text-[11px] font-mono-code text-[var(--text-muted)]">
-              {r.bank_utr}
-            </span>
-          )}
-        </div>
-      ),
+      render: (r) => {
+        const stage =
+          r.lifecycle_state ??
+          (r.status === 'RECONCILED_UTR' ? 'RECONCILED' : 'GENERATED');
+        return (
+          <div className="flex flex-col items-start gap-1">
+            <Badge
+              tone={stage === 'RECONCILED' ? 'ok' : 'warn'}
+              label={stage}
+            />
+            {r.bank_utr && (
+              <span className="text-[11px] font-mono-code text-[var(--text-muted)]">
+                {r.bank_utr}
+              </span>
+            )}
+          </div>
+        );
+      },
     },
     {
       key: 'action',
@@ -635,9 +665,17 @@ export const HarbourWorkspace: React.FC<{
             size="sm"
             data-testid={`bank-file-export-${r.batch_id}`}
             icon={<FileDown className="w-3.5 h-3.5" />}
-            onClick={() => handleDownloadBankPayoutCsv(r)}
+            onClick={() => void handleDownloadBankPayoutCsv(r)}
           >
             CSV
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid={`inspect-batch-lifecycle-${r.batch_id}`}
+            onClick={() => setLifecycleBatch(r)}
+          >
+            Items
           </Button>
           {r.status === 'GENERATED_CSV' && (
             <Button
@@ -1066,32 +1104,34 @@ export const HarbourWorkspace: React.FC<{
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 shrink-0">
-            <Button
-              variant="primary"
-              size="md"
-              data-testid="open-harbour-rush-btn"
-              icon={<Zap className="w-3.5 h-3.5" />}
-              onClick={() => {
-                setShowcaseTab('rush');
-                setShowcaseOpen(true);
-              }}
-            >
-              Run 5:00 AM Auction Rush
-            </Button>
-            <Button
-              variant="secondary"
-              size="md"
-              data-testid="open-engineering-proofs-btn"
-              icon={<Terminal className="w-3.5 h-3.5" />}
-              onClick={() => {
-                setShowcaseTab('proofs');
-                setShowcaseOpen(true);
-              }}
-            >
-              Prove Engineering
-            </Button>
-          </div>
+          {isDemoMode && (
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <Button
+                variant="primary"
+                size="md"
+                data-testid="open-harbour-rush-btn"
+                icon={<Zap className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  setShowcaseTab('rush');
+                  setShowcaseOpen(true);
+                }}
+              >
+                Run 5:00 AM Auction Rush
+              </Button>
+              <Button
+                variant="secondary"
+                size="md"
+                data-testid="open-engineering-proofs-btn"
+                icon={<Terminal className="w-3.5 h-3.5" />}
+                onClick={() => {
+                  setShowcaseTab('proofs');
+                  setShowcaseOpen(true);
+                }}
+              >
+                Prove Engineering
+              </Button>
+            </div>
+          )}
         </div>
 
         {/* Hairline-Divided Secondary Clearing Metrics Strip */}
@@ -1466,11 +1506,13 @@ export const HarbourWorkspace: React.FC<{
 
       {activeTab === 'accounting' && (
         <div className="flex flex-col gap-5">
+            <BeneficiaryBankAccountsPanel data={data} token={token} onRefresh={onRefresh} />
+
             <HarbourCollectionsCard data={data} token={token} onRefresh={onRefresh} />
 
             <Card
               title={t('harbour.payoutBatchesTitle')}
-              subtitle="Close the harbour day: export corporate bank upload file, apply bank UTR, confirm zero variance"
+              subtitle="Close the harbour day: generate multi-beneficiary batch, export verified server-side bank file, track lifecycle & item returns"
               actions={
                 batchSelection.archivedInDatasetCount > 0 ? (
                   <Button
@@ -1497,23 +1539,60 @@ export const HarbourWorkspace: React.FC<{
               }
             >
               <div className="flex flex-col gap-4">
-                <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
-                  <Input
-                    label={t('harbour.bankUtrReference')}
-                    mono
-                    value={utrInput}
-                    onChange={(e) => setUtrInput(e.target.value)}
-                  />
-                  <Select
-                    label="Bank Upload CSV Format"
-                    value={bankExportFormat}
-                    onChange={(e) => setBankExportFormat(e.target.value as BankPayoutFormat)}
-                    options={[
-                      { value: 'FEDERAL_BANK', label: 'Federal Bank Corporate NEFT (.csv)' },
-                      { value: 'SBI_CINB', label: 'SBI Corporate CINB IMPS (.csv)' },
-                      { value: 'RAZORPAYX', label: 'RazorpayX Bulk Payouts (.csv)' },
-                    ]}
-                  />
+                <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] flex flex-col gap-3">
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-3 items-end">
+                    <Input
+                      label={t('harbour.bankUtrReference')}
+                      mono
+                      value={utrInput}
+                      onChange={(e) => setUtrInput(e.target.value)}
+                    />
+                    <Select
+                      label="Server Bank Upload CSV Format"
+                      value={bankExportFormat}
+                      onChange={(e) => setBankExportFormat(e.target.value as BankPayoutFormat)}
+                      options={[
+                        { value: 'FEDERAL_BANK', label: 'Federal Bank Corporate NEFT (.csv)' },
+                        { value: 'SBI_CINB', label: 'SBI Corporate CINB IMPS (.csv)' },
+                        { value: 'RAZORPAYX', label: 'RazorpayX Bulk Payouts (.csv)' },
+                      ]}
+                    />
+                  </div>
+                  <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-[var(--border-hair)]">
+                    <div className="flex flex-wrap items-center gap-3 text-xs text-[var(--text-secondary)]">
+                      <span className="font-semibold text-[var(--text-primary)]">
+                        Include verified beneficiaries:
+                      </span>
+                      {(['FISHERMAN', 'AUCTIONEER', 'HMS', 'COOP'] as const).map((kind) => {
+                        const checked = selectedBeneficiaryTypes.includes(kind);
+                        return (
+                          <label key={kind} className="inline-flex items-center gap-1.5 cursor-pointer">
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() =>
+                                setSelectedBeneficiaryTypes((prev) =>
+                                  prev.includes(kind)
+                                    ? prev.filter((k) => k !== kind)
+                                    : [...prev, kind]
+                                )
+                              }
+                            />
+                            <span>{humanizeCode(kind)}</span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                    <Button
+                      variant="primary"
+                      size="sm"
+                      loading={mutating}
+                      icon={<Landmark className="w-3.5 h-3.5" />}
+                      onClick={() => void handleGenerateBatch()}
+                    >
+                      Generate Verified Batch
+                    </Button>
+                  </div>
                 </div>
                 <DataTable
                   caption="Payout Batches and UTR Reconciliation"
@@ -1755,14 +1834,24 @@ export const HarbourWorkspace: React.FC<{
         data={data}
       />
 
-      <EngineeringShowcaseModal
-        open={showcaseOpen}
-        initialTab={showcaseTab}
+      <PayoutBatchLifecycleModal
+        open={Boolean(lifecycleBatch)}
+        batch={lifecycleBatch}
         token={token}
-        data={data}
-        onClose={() => setShowcaseOpen(false)}
+        onClose={() => setLifecycleBatch(null)}
         onRefresh={onRefresh}
       />
+
+      {isDemoMode && (
+        <EngineeringShowcaseModal
+          open={showcaseOpen}
+          initialTab={showcaseTab}
+          token={token}
+          data={data}
+          onClose={() => setShowcaseOpen(false)}
+          onRefresh={onRefresh}
+        />
+      )}
     </div>
   );
 };

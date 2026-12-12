@@ -4,13 +4,14 @@ dist
 .aistudio
 .playwright-cli
 .data
-.env
-.env.*
-!.env.example
+.env*
+*.map
 *.log
 *.png
 coverage
 docs/internal
 docs/screens
 tests
+playwright-report
+test-results
 bun.lock

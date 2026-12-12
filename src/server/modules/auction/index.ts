@@ -1,6 +1,11 @@
 export {
   listAllocationsKeyset,
   executeLotAllocation,
+  listTenantAuctionFloors,
+  createTenantAuctionFloor,
+  getPersistedAuctionFloorState,
+  startServerDutchClock,
+  stopServerDutchClockAtomically,
 } from './service.ts';
 export {
   getTenantAuctionFloorState,

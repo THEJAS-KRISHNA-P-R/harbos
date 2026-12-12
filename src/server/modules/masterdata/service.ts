@@ -376,6 +376,7 @@ export async function createOrUpdateSession(
   claims: AuthSessionClaims,
   input: {
     sessionId?: string | undefined;
+    floorId?: string | undefined;
     sessionCode: string;
     auctionMode?: AuctionMode | undefined;
     leaderDeviceId?: string | undefined;
@@ -386,6 +387,7 @@ export async function createOrUpdateSession(
   }
 ) {
   const sessionId = input.sessionId?.trim() || `SES-${crypto.randomUUID().slice(0, 8).toUpperCase()}`;
+  const floorId = input.floorId?.trim() || `FLR-${claims.tenantId}-01`;
   const auctionMode = input.auctionMode ?? 'PHYSICAL_SHOUT';
   const leaderDeviceId = input.leaderDeviceId?.trim() || 'PIT-PAD-01';
   const fencingToken = input.fencingToken ?? 1;
@@ -394,10 +396,12 @@ export async function createOrUpdateSession(
   const dutchFloorPricePaise = BigInt(input.dutchFloorPricePaise ?? 60000).toString();
   const status = input.status ?? 'OPEN';
 
+  let carriedOverLotsCount = 0;
   await db.transaction(async (tx) => {
-    await upsertAuctionSessionInTx(tx, {
+    const out = await upsertAuctionSessionInTx(tx, {
       sessionId,
       tenantId: claims.tenantId,
+      floorId,
       sessionCode: input.sessionCode.trim(),
       auctionMode,
       leaderDeviceId,
@@ -407,6 +411,7 @@ export async function createOrUpdateSession(
       dutchFloorPricePaise,
       status,
     });
+    carriedOverLotsCount = out.carriedOverLotsCount;
     await auditInTx(tx, {
       tenantId: claims.tenantId,
       actorUserId: claims.sub,
@@ -414,11 +419,28 @@ export async function createOrUpdateSession(
       actionCode: 'MASTERDATA_SESSION_UPSERTED',
       targetType: 'SESSION',
       targetId: sessionId,
-      details: { sessionCode: input.sessionCode, auctionMode, fencingToken, status },
+      details: {
+        floorId,
+        sessionCode: input.sessionCode,
+        auctionMode,
+        fencingToken,
+        status,
+        carriedOverLotsCount,
+      },
     });
   });
 
-  return { sessionId, tenantId: claims.tenantId, sessionCode: input.sessionCode.trim(), auctionMode, leaderDeviceId, fencingToken, status };
+  return {
+    sessionId,
+    tenantId: claims.tenantId,
+    floorId,
+    sessionCode: input.sessionCode.trim(),
+    auctionMode,
+    leaderDeviceId,
+    fencingToken,
+    status,
+    carriedOverLotsCount,
+  };
 }
 
 export async function deactivateMasterdataEntity(

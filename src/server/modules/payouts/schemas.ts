@@ -1,5 +1,18 @@
 import { z } from 'zod';
 
+export const BeneficiaryTypeSchema = z.enum(['FISHERMAN', 'AUCTIONEER', 'HMS', 'COOP']);
+
+export const CreatePayoutBatchBodySchema = z
+  .object({
+    beneficiaryTypes: z.array(BeneficiaryTypeSchema).min(1).max(4).optional(),
+  })
+  .optional()
+  .default({});
+
+export const PayoutFileQuerySchema = z.object({
+  format: z.enum(['FEDERAL_BANK', 'SBI_CINB', 'RAZORPAYX']).default('FEDERAL_BANK'),
+});
+
 export const ReconcileBatchParamsSchema = z.object({
   batchId: z.string().min(1),
 });
@@ -7,6 +20,20 @@ export const ReconcileBatchParamsSchema = z.object({
 export const ReconcileBatchBodySchema = z.object({
   bankUtr: z.unknown(),
   confirmTotalPaise: z.unknown().optional(),
+});
+
+export const ReconcileBatchItemsBodySchema = z.object({
+  items: z
+    .array(
+      z.object({
+        itemId: z.string().min(2).max(80),
+        status: z.enum(['PAID', 'FAILED', 'RETURNED']),
+        bankUtr: z.string().max(64).optional(),
+        reason: z.string().max(300).optional(),
+      })
+    )
+    .min(1)
+    .max(500),
 });
 
 export const BuyerReceiptParamsSchema = z.object({
@@ -56,4 +83,3 @@ export const CreateTripSettlementBodySchema = z.object({
   crewCount: z.number().int().min(1).max(60),
   notes: z.string().max(400).optional(),
 });
-

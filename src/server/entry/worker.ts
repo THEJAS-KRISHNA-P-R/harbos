@@ -6,6 +6,7 @@ import { createDefaultSmsAdapter } from '@server/adapters/sms-msg91.ts';
 import { createDefaultWhatsAppAdapter } from '@server/adapters/whatsapp-meta.ts';
 import { logger } from '@server/platform/logger.ts';
 import { processOutboxBatchOnce } from '@server/modules/notifications/index.ts';
+import { reconcileStuckPaymentIntents } from '@server/modules/payments/index.ts';
 
 export async function startOutboxWorker(options?: {
   pollIntervalMs?: number;
@@ -33,6 +34,11 @@ export async function startOutboxWorker(options?: {
     pollIntervalMs,
   });
 
+  const appDbUrl = config.DATABASE_URL || dbUrl;
+  const appDb =
+    appDbUrl && appDbUrl !== dbUrl ? new PgPoolAdapter(appDbUrl) : platformDb;
+  let lastPaymentReconcileAt = 0;
+
   try {
     while (!stopping) {
       const stats = await processOutboxBatchOnce(platformDb, smsAdapter, {
@@ -41,12 +47,28 @@ export async function startOutboxWorker(options?: {
       if (stats.claimed > 0) {
         logger.info('Processed outbox batch', stats);
       }
+      if (Date.now() - lastPaymentReconcileAt >= 60_000) {
+        lastPaymentReconcileAt = Date.now();
+        try {
+          const payStats = await reconcileStuckPaymentIntents(platformDb, appDb);
+          if (payStats.checked > 0) {
+            logger.info('Reconciled pending payment intents', payStats);
+          }
+        } catch (payErr) {
+          logger.warn('Pending payment intent reconciliation poll failed', {
+            error: payErr instanceof Error ? payErr.message : String(payErr),
+          });
+        }
+      }
       if (options?.once) {
         break;
       }
       await new Promise((resolve) => setTimeout(resolve, pollIntervalMs));
     }
   } finally {
+    if (appDb !== platformDb && appDb.close) {
+      await appDb.close();
+    }
     if (platformDb.close) {
       await platformDb.close();
     }

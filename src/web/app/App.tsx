@@ -1329,7 +1329,7 @@ export const App: React.FC = () => {
             });
           }
         }}
-        aria-label={locale === 'en' ? 'Switch interface language to Malayalam' : 'Switch interface language to English'}
+        aria-label={locale === 'en' ? 'Switch to Malayalam' : 'Switch to English'}
         title={locale === 'en' ? 'Switch to Malayalam (മലയാളം)' : 'Switch to English'}
         className="h-8 px-2.5 rounded-[var(--radius-control)] bg-transparent hover:bg-[var(--tint-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 text-[12.5px] font-medium cursor-pointer shrink-0 transition-colors"
       >
@@ -1757,6 +1757,7 @@ export const App: React.FC = () => {
         onClose={() => setProfileDrawerOpen(false)}
         token={token}
         user={user}
+        demoMode={Boolean(bootstrap?.demoMode)}
         profileTab={profileTab}
         onChangeTab={setProfileTab}
         profileData={profileData}
