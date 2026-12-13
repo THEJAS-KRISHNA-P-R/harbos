@@ -11,14 +11,15 @@ This guide is the technical map of HarbourOS for engineers, auditors, and operat
 ├── server.ts                       # Local dev / preview entrypoint (Express + Vite middleware on port 3000)
 ├── Dockerfile                      # Production multi-stage Node 22 container image
 ├── deploy/
-│   ├── cloud-run-web.yaml          # Cloud Run Service manifest for HTTP API + SPA (`src/server/entry/web.ts`)
-│   └── cloud-run-worker.yaml       # Cloud Run Service manifest for outbox worker (`src/server/entry/worker.ts`)
+│   ├── cloud-run-web.yaml          # Cloud Run Service manifest for HTTP API + SPA (`dist/server/web.js`)
+│   ├── cloud-run-worker.yaml       # Cloud Run Service manifest for outbox worker (`dist/server/worker.js`)
+│   └── prometheus-alerts.yaml      # Example Prometheus alert rules (ledger verify, outbox lag/DLQ, 5xx, SSE, DB pool)
 ├── db/
-│   └── migrations/                 # 15 immutable SQL migrations (001..015) — never edit shipped files <= 014
+│   └── migrations/                 # 20 immutable SQL migrations (001..020) — never edit shipped files <= 020
 ├── src/
 │   ├── shared/                     # Pure isomorphic code (zero server/web imports)
 │   │   ├── contracts/              # Statutory citations (Act 16 of 2021), default-deny RBAC matrix, Zod DTOs
-│   │   ├── domain/                 # Integer-paise BigInt arithmetic, Modes A/B/C split, allocation rules, SHA-256 ledger hash, UTR validation
+│   │   ├── domain/                 # Integer-paise BigInt arithmetic, Modes A/B/C split, allocation rules, IST business date, GST/PDF, SHA-256 ledger hash, UTR validation
 │   │   ├── ids.ts                  # Typed prefixed ID generators
 │   │   ├── sdk/                    # Typed client SDK / error helpers
 │   │   └── types/                  # Shared domain & API response types
@@ -26,11 +27,11 @@ This guide is the technical map of HarbourOS for engineers, auditors, and operat
 │   │   ├── app.ts                  # Thin route mounting & security header shell (<= 150 lines)
 │   │   ├── config.ts               # SOLE file permitted to read `process.env`; fail-closed production schema
 │   │   ├── main.ts                 # Shared server bootstrap helper
-│   │   ├── entry/                  # Runtime entrypoints: `web.ts`, `worker.ts`, `jobs.ts`
-│   │   ├── ports/                  # Port interfaces: `db.ts`, `sms.ts`, `whatsapp.ts`
-│   │   ├── adapters/               # Concrete infrastructure: `db-pg.ts`, `db-pglite.ts`, `sms-msg91.ts`, `whatsapp-meta.ts`, `llm-gemini.ts`
-│   │   ├── platform/               # Cross-cutting infrastructure (auth, route wrapper, idempotency, ledger, SSE hub, observability, seed)
-│   │   └── modules/                # 11 isolated domain modules (`index.ts`, `routes.ts`, `service.ts`, `repo.ts`)
+│   │   ├── entry/                  # Runtime entrypoints bundled via esbuild: `web.ts`, `worker.ts`, `jobs.ts`
+│   │   ├── ports/                  # Port interfaces: `db.ts`, `sms.ts`, `whatsapp.ts`, `payments.ts`, `bank-verification.ts`, `error-reporter.ts`
+│   │   ├── adapters/               # Concrete infrastructure: `db-pg.ts`, `db-pglite.ts`, `sms-msg91.ts`, `whatsapp-meta.ts`, `payments-razorpay.ts`, `bank-verification-razorpayx.ts`, `bank-nodal-iso20022.ts`, `error-reporter-sentry.ts`, `llm-gemini.ts`
+│   │   ├── platform/               # Cross-cutting infrastructure (auth, route wrapper, idempotency, ledger, crypto envelope, SSE hub, observability, seed)
+│   │   └── modules/                # 17 isolated domain modules (`index.ts`, `routes.ts`, `service.ts`, `repo.ts`)
 │   └── web/                        # React 19 + TypeScript + Tailwind v4 SPA
 │       ├── main.tsx                # SPA bootstrap (Plus Jakarta Sans + JetBrains Mono + Noto Sans Malayalam)
 │       ├── app/                    # App shell, router, RBAC workspace guard, auth modal, command palette, drawers
@@ -53,8 +54,8 @@ This guide is the technical map of HarbourOS for engineers, auditors, and operat
 ### Runtime Entrypoints (`src/server/entry/`)
 | Entrypoint | Role | Command |
 | :--- | :--- | :--- |
-| `src/server/entry/web.ts` | Serves Express API (`/api/v1/*`, `/healthz`, `/readyz`) + built Vite SPA (`dist/`). | `node --import tsx src/server/entry/web.ts` |
-| `src/server/entry/worker.ts` | Drains transactional SMS/notification outbox (`sync.outbox_events`) with exponential backoff + runs an `unref()`'d HTTP `/healthz` & `/readyz` probe listener on `config.PORT` for Cloud Run readiness. | `node --import tsx src/server/entry/worker.ts` |
+| `src/server/entry/web.ts` | Serves Express API (`/api/v1/*`, `/healthz`, `/readyz`) + built Vite SPA (`dist/`). | `node dist/server/web.js` (`npm start`) |
+| `src/server/entry/worker.ts` | Drains transactional SMS/WhatsApp outbox (`sync.outbox_events`) with exponential backoff, reconciles stuck payment intents, + runs `/healthz` & `/readyz` probe listener on `config.PORT`. | `node dist/server/worker.js` |
 | `src/server/entry/jobs.ts` | Scheduled/CLI operational jobs (daily ledger head anchoring, verification). | `npx tsx src/server/entry/jobs.ts` |
 | `server.ts` (repo root) | Local development wrapper running Express + Vite dev middleware on port `3000`. | `npm run dev` |
 
@@ -100,7 +101,7 @@ Every commit is verified against static structural invariants:
 
 ## 3. Database Schema, RLS & PgBouncer (`db/migrations/`)
 
-HarbourOS ships 15 immutable migrations (`001` through `015`) across five PostgreSQL schemas: `core`, `harbour`, `auction`, `ledger`, and `sync`. **Never edit shipped migrations `<= 014`; always add a new numbered migration.**
+HarbourOS ships 20 immutable migrations (`001` through `020`) across six PostgreSQL schemas: `core`, `harbour`, `auction`, `ledger`, `sync`, and `payments`. **Never edit shipped migrations `<= 020`; always add a new numbered migration.**
 
 | Migration | Summary |
 | :--- | :--- |
@@ -118,11 +119,16 @@ HarbourOS ships 15 immutable migrations (`001` through `015`) across five Postgr
 | `012_scale_and_pilot.sql` | `fillfactor=50` HOT-update tuning, `core.auth_rate_limits`, and pilot reporting tables. |
 | `013_tenant_short_codes_and_lot_counter.sql` | Per-tenant atomic lot sequence counter (`harbour.lot_counters`) and short codes. |
 | `014_rls_lot_counter_and_scale_indexes.sql` | Enables permissive RLS on `harbour.lot_counters` and adds scale-tested covering indexes. |
-| `015_trip_ledger_and_trawl_ban.sql` | Adds `harbour.trip_settlements` and `harbour.trawl_ban_windows` with `ENABLE + FORCE ROW LEVEL SECURITY` (**35 tenant-scoped RLS tables total**). |
+| `015_trip_ledger_and_trawl_ban.sql` | Adds `harbour.trip_settlements` and `harbour.trawl_ban_windows` with `ENABLE + FORCE ROW LEVEL SECURITY`. |
+| `016_distributed_floor_holds_and_realtime.sql` | Adds `auction.live_floor_state`, `auction.live_floor_bids`, and `core.realtime_events` (`LISTEN/NOTIFY` + SSE `Last-Event-ID`). |
+| `017_beneficiary_bank_and_payments.sql` | Adds encrypted `harbour.beneficiary_bank_accounts`, server-side payout lifecycle columns, `payments.payment_intents`, and `payments.webhook_events`. |
+| `018_business_day_lot_lifecycle_and_floors.sql` | Adds tenant `timezone`, multi-floor `auction.floors`, server-clock Dutch clock columns, and lot lifecycle (`VOIDED`/`WITHDRAWN`/`UNSOLD`). |
+| `019_bonus_escrow_release.sql` | Adds `harbour.bonus_release_runs` and `harbour.bonus_release_items` for annual §16(3)(c) Fisher Bonus Escrow releases. |
+| `020_phase4_ops_templates_gst_saas.sql` | Adds `core.notification_templates`, `ledger.invoice_sequences`, `ledger.gst_documents`, `ledger.gst_document_lines`, `core.saas_subscriptions`, and `ledger.saas_invoices` (**50 tenant-scoped RLS tables total**). |
 
 ### PgBouncer Transaction-Mode Safety
 - All tenant queries execute inside `db.transaction()` via `src/server/platform/http-route.ts` using `SELECT set_config('app.tenant_id', $1, true)` (transaction-local GUC). No session-level `SET` or advisory session state is used.
-- `scripts/ci-pgbouncer.sh` validates the entire 88-test suite and `scripts/verify-rls.ts` through real PgBouncer in `pool_mode = transaction` (`ignore_startup_parameters = extra_float_digits`, `server_reset_query = DISCARD ALL`).
+- `scripts/ci-pgbouncer.sh` validates the entire 224-test suite and `scripts/verify-rls.ts` (all 50 tenant-scoped RLS tables) through real PgBouncer in strict `pool_mode = transaction` (`server_reset_query = DISCARD ALL`, zero `ignore_startup_parameters`).
 
 ---
 
@@ -178,16 +184,18 @@ All monetary calculations live in pure, dependency-free TypeScript modules under
 | `npm run check:fast` | Fast (~10–20s) gate: lockfile sync, `tsc --noEmit`, i18n parity, boundaries, WCAG contrast, Cloud Run manifest-config parity (`check:deploy`), and unit tests. |
 | `npm run check:deploy` | Validate `deploy/cloud-run-{web,worker}.yaml` against Cloud Run constraints and `src/server/config.ts` (including negative secret test). |
 | `npm run check:actions` | Verify every `.github/workflows/*.yml` `uses:` pin matches a real 40-char peeled tag SHA. |
-| `npm test` | Run full `node:test` suite (`characterization`, `unit`, `db`, `api`, `multi-instance` — 88 tests). |
+| `npm test` | Run full `node:test` suite (`characterization`, `unit`, `db`, `api`, `multi-instance` — 224 tests). |
 | `npm run test:api` | Run API & compliance test suite (`tests/api/*.test.ts`). |
-| `npx playwright test` | Run Playwright browser E2E suite (`tests/e2e/smoke.spec.ts` — mobile zero-scroll + RBAC gating). |
-| `npm run build && npm run check:budget` | Build Vite production SPA and assert bundle size budget (`<= 1500 KB`). |
-| `npm run migrate` | Apply migrations `001`–`014` idempotently (supports `RLS_PLATFORM_MODE=bypassrls\|owner`). |
-| `npx tsx scripts/verify-rls.ts` | Live database verification of all 33 tenant tables, role privileges, and ledger immutability. |
+| `npx playwright test` | Run Playwright browser E2E suite (13 specs: mobile zero-scroll, RBAC gating, offline reload/weighing, full auction/clearing flow). |
+| `npm run build && npm run check:budget` | Build Vite SPA + esbuild server bundles (`dist/server/web.js`, `dist/server/worker.js`) and assert bundle budget (`<= 1500 KB`). |
+| `npm run migrate` | Apply migrations `001`–`020` idempotently (supports `RLS_PLATFORM_MODE=bypassrls\|owner` across all 6 schemas). |
+| `npm run admin:bootstrap -- --phone +91... --name "..."` | Bootstrap the first `SUPER_ADMIN` on a fresh production database (idempotent, `--force-additional` guard, audited). |
+| `npm run tenant:export -- --tenant-id <id> --out <file.json>` | Export secret-redacted tenant dataset for offboarding/compliance. |
+| `npx tsx scripts/verify-rls.ts` | Live database verification of all 50 tenant-scoped RLS tables across 6 schemas, role privileges, and ledger immutability. |
 | `npm run verify:ledger` | Recompute SHA-256 ledger chain from genesis and verify integrity. |
 | `npm run anchor:ledger` | Anchor daily ledger head hash to configured sink (`ANCHOR_SINK_DIR` / `ANCHOR_WEBHOOK_URL`). |
-| `npm run gen:openapi` / `npm run check:openapi` | Regenerate or drift-check `docs/openapi.json`. |
-| `npm run check` | Full local verification pipeline (all static gates + 88 tests + build + bundle budget). |
+| `npm run gen:openapi` / `npm run check:openapi` | Regenerate or drift-check `docs/openapi.json` (124 routes). |
+| `npm run check` | Full local verification pipeline (all static gates + 224 tests + build + bundle budget). |
 
 ---
 

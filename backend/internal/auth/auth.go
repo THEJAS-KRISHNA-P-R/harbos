@@ -1,0 +1,178 @@
+package auth
+
+import (
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math/big"
+	"strings"
+	"time"
+
+	"golang.org/x/crypto/scrypt"
+)
+
+const (
+	JWTIssuer   = "harbouros"
+	JWTAudience = "harbouros-api"
+	AccessTTL   = 15 * time.Minute
+)
+
+type SessionClaims struct {
+	Sub         string `json:"sub"`
+	TenantID    string `json:"tenantId"`
+	Role        string `json:"role"`
+	FullName    string `json:"fullName"`
+	PhoneE164   string `json:"phoneE164"`
+	EntityRefID string `json:"entityRefId,omitempty"`
+	Iss         string `json:"iss"`
+	Aud         string `json:"aud"`
+	Jti         string `json:"jti"`
+	Iat         int64  `json:"iat"`
+	IatMs       int64  `json:"iatMs"`
+	Exp         int64  `json:"exp"`
+}
+
+func GenerateNumericOTP() (string, error) {
+	n, err := rand.Int(rand.Reader, big.NewInt(900000))
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("%06d", n.Int64()+100000), nil
+}
+
+func HashOTPChallenge(otp, salt string) string {
+	mac := hmac.New(sha256.New, []byte(salt))
+	mac.Write([]byte("otp:v1:" + strings.TrimSpace(otp)))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func VerifyOTPChallenge(otp, salt, expectedHash string) bool {
+	actual := HashOTPChallenge(otp, salt)
+	return subtle.ConstantTimeCompare([]byte(actual), []byte(expectedHash)) == 1
+}
+
+// HashSupervisorPIN hashes a 6-digit supervisor PIN with per-user CSPRNG salt using scrypt.
+func HashSupervisorPIN(pin string) (string, error) {
+	if len(strings.TrimSpace(pin)) < 4 {
+		return "", errors.New("supervisor PIN must be at least 4 characters")
+	}
+	salt := make([]byte, 16)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	dk, err := scrypt.Key([]byte(pin), salt, 16384, 8, 1, 32)
+	if err != nil {
+		return "", err
+	}
+	return fmt.Sprintf("scrypt$16384$8$1$%s$%s", hex.EncodeToString(salt), hex.EncodeToString(dk)), nil
+}
+
+func VerifySupervisorPIN(pin, encoded string) bool {
+	parts := strings.Split(encoded, "$")
+	if len(parts) != 6 || parts[0] != "scrypt" {
+		return false
+	}
+	salt, err := hex.DecodeString(parts[4])
+	if err != nil {
+		return false
+	}
+	expected, err := hex.DecodeString(parts[5])
+	if err != nil {
+		return false
+	}
+	dk, err := scrypt.Key([]byte(pin), salt, 16384, 8, 1, len(expected))
+	if err != nil {
+		return false
+	}
+	return subtle.ConstantTimeCompare(dk, expected) == 1
+}
+
+func SignAccessJWT(claims SessionClaims, secret string, now time.Time) (string, error) {
+	if len(secret) < 16 {
+		return "", errors.New("JWT secret too short")
+	}
+	if claims.Jti == "" {
+		b := make([]byte, 16)
+		_, _ = rand.Read(b)
+		claims.Jti = hex.EncodeToString(b)
+	}
+	claims.Iss = JWTIssuer
+	claims.Aud = JWTAudience
+	claims.Iat = now.Unix()
+	claims.IatMs = now.UnixMilli()
+	claims.Exp = now.Add(AccessTTL).Unix()
+
+	headerBytes, _ := json.Marshal(map[string]string{"alg": "HS256", "typ": "JWT"})
+	payloadBytes, err := json.Marshal(claims)
+	if err != nil {
+		return "", err
+	}
+	enc := base64.RawURLEncoding
+	signingInput := enc.EncodeToString(headerBytes) + "." + enc.EncodeToString(payloadBytes)
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(signingInput))
+	sig := enc.EncodeToString(mac.Sum(nil))
+	return signingInput + "." + sig, nil
+}
+
+func VerifyAccessJWT(token, secret string, now time.Time, revokedBefore *time.Time) (SessionClaims, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return SessionClaims{}, errors.New("malformed JWT")
+	}
+	enc := base64.RawURLEncoding
+	headerJSON, err := enc.DecodeString(parts[0])
+	if err != nil {
+		return SessionClaims{}, errors.New("invalid JWT header encoding")
+	}
+	var hdr struct {
+		Alg string `json:"alg"`
+	}
+	if err := json.Unmarshal(headerJSON, &hdr); err != nil || hdr.Alg != "HS256" {
+		return SessionClaims{}, errors.New("unsupported JWT algorithm")
+	}
+
+	signingInput := parts[0] + "." + parts[1]
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(signingInput))
+	expectedSig := enc.EncodeToString(mac.Sum(nil))
+	if subtle.ConstantTimeCompare([]byte(parts[2]), []byte(expectedSig)) != 1 {
+		return SessionClaims{}, errors.New("invalid JWT signature")
+	}
+
+	payloadJSON, err := enc.DecodeString(parts[1])
+	if err != nil {
+		return SessionClaims{}, errors.New("invalid JWT payload encoding")
+	}
+	var claims SessionClaims
+	if err := json.Unmarshal(payloadJSON, &claims); err != nil {
+		return SessionClaims{}, errors.New("invalid JWT payload JSON")
+	}
+	if claims.Iss != JWTIssuer || claims.Aud != JWTAudience {
+		return SessionClaims{}, errors.New("invalid JWT issuer or audience")
+	}
+	if now.Unix() >= claims.Exp {
+		return SessionClaims{}, errors.New("JWT expired")
+	}
+	if revokedBefore != nil && claims.IatMs < revokedBefore.UnixMilli() {
+		return SessionClaims{}, errors.New("session revoked")
+	}
+	return claims, nil
+}
+
+// VerifyHMACSHA256Hex validates webhook signatures in constant time.
+func VerifyHMACSHA256Hex(rawBody []byte, secret, providedHex string) bool {
+	if secret == "" || providedHex == "" {
+		return false
+	}
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write(rawBody)
+	expected := hex.EncodeToString(mac.Sum(nil))
+	return subtle.ConstantTimeCompare([]byte(strings.ToLower(strings.TrimSpace(providedHex))), []byte(expected)) == 1
+}

@@ -68,14 +68,14 @@ async function ensurePostgresRoles(
 }
 
 async function applyOwnerRlsMode(db: PgPoolAdapter): Promise<void> {
-  const schemas = ['core', 'harbour', 'auction', 'ledger', 'sync'];
+  const schemas = ['core', 'harbour', 'auction', 'ledger', 'sync', 'payments'];
   for (const s of schemas) {
     await db.query(`GRANT ALL ON SCHEMA ${s} TO harbour_platform`);
   }
   const tables = await db.query<{ schemaname: string; tablename: string }>(
     `SELECT schemaname, tablename
      FROM pg_tables
-     WHERE schemaname IN ('core', 'harbour', 'auction', 'ledger', 'sync')`
+     WHERE schemaname IN ('core', 'harbour', 'auction', 'ledger', 'sync', 'payments')`
   );
   for (const t of tables.rows) {
     const fq = `${t.schemaname}.${t.tablename}`;

@@ -33,7 +33,7 @@ flowchart LR
     IDB["Offline IndexedDB Queue\n& Versioned Masterdata Cache\nStaleness Banner + SW Reload"]
   end
 
-  subgraph API["Express 4 Bundled Monolith (dist/server/web.js · 13 Modules)"]
+  subgraph API["Express 4 Bundled Monolith (dist/server/web.js · 17 Modules)"]
     AUTH["OTP + Rotating HttpOnly Refresh\nDefault-Deny RBAC Matrix"]
     SVC["Single-Tx Services\nInteger-Paise BigInt Engine\nHMAC Webhook Verifiers"]
     SSE["Live Floor SSE Hub\n/api/v1/events/stream (15s Heartbeat)"]
@@ -105,7 +105,7 @@ Additional statutory controls enforced at the database and domain boundary:
 | **Fast Static & Unit Gate** | `npm run check:fast` | Lockfile sync, strict `tsc --noEmit`, EN/ML i18n parity, module/SQL/`process.env`/zero-hex architectural boundaries, 22 WCAG 2.1 AA/AAA token contrast checks, Cloud Run manifest-config parity, and **124+ unit tests**. |
 | **Full Backend Suite** | `npm test` | Characterization, unit, PostgreSQL/PGlite DB, API compliance, multi-tenant RLS isolation, peak-rush 25-buyer + 12-way concurrency load, multi-instance idempotency, GST/SaaS billing, and Phase 5 observability tests. |
 | **Real-Browser Playwright E2E** | `npx playwright test` | Mobile 390px zero-horizontal-scroll, RBAC workspace isolation, end-to-end dock-to-ledger clearing, offline IndexedDB reload + weighing + staleness banner, live 5:00 AM rush, and live PostgreSQL invariant proofs. |
-| **PostgreSQL + PgBouncer** | `scripts/ci-pgbouncer.sh` | Full test suite + live verification of **37 tenant-scoped RLS tables** behind real PgBouncer in `pool_mode = transaction`. |
+| **PostgreSQL + PgBouncer** | `scripts/ci-pgbouncer.sh` | Full test suite + live verification of **50 tenant-scoped RLS tables** across 6 schemas behind real PgBouncer in `pool_mode = transaction`. |
 | **Scale & Contention Baseline** | `scripts/scale-fixture.ts` | 126k ledger rows: 13/13 `EXPLAIN` plans p95 `< 8 ms`; 60s two-instance mixed load p95 `131 ms` with `0` 5xx and `0` oversell. |
 | **Supply-Chain & Security** | `npm run check:actions` | 40-char SHA-pinned GitHub Actions, Gitleaks secret scanning, strict zero-inline-script production CSP, and nightly OWASP ZAP baseline scan. |
 
@@ -149,7 +149,7 @@ npx playwright test         # Browser E2E suite (desktop + 390px mobile)
 | :--- | :--- |
 | **[`docs/END_TO_END_GUIDE.md`](docs/END_TO_END_GUIDE.md)** | **Complete end-to-end engineering handbook**: domain math, architecture, all 20 migrations, all 7 workspaces, hardware/offline/realtime flows, security model, and operations. |
 | **[`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md)** | Architectural Decision Records (ADR-014 through ADR-019): modular monolith, single-tx idempotency, dual-role RLS, realtime PG `LISTEN/NOTIFY` + `Last-Event-ID` replay, atomic escrow holds, and leader leases. |
-| **[`docs/CODEBASE.md`](docs/CODEBASE.md)** | File-by-file repository map, 13 backend modules, boundary rules, script inventory, and launch criteria. |
+| **[`docs/CODEBASE.md`](docs/CODEBASE.md)** | File-by-file repository map, 17 backend modules, boundary rules, script inventory, and launch criteria. |
 | **[`docs/LEGAL_REVIEW.md`](docs/LEGAL_REVIEW.md)** | Statutory sign-off memo for Kerala Act 16 of 2021 Modes A/B/C and DPDP Act 2023 compliance. |
 | **[`docs/RUNBOOK.md`](docs/RUNBOOK.md)** | Fresh deploy, migration, admin bootstrap, provider setup, failed payouts, end-of-day close, PITR restore drill, Prometheus/Sentry alerting, and 3-column launch checklist. |
 | **[`docs/I18N_MALAYALAM_REVIEW.md`](docs/I18N_MALAYALAM_REVIEW.md)** | Native Malayalam reviewer sign-off sheet covering workspace titles, Act 16 statutory notices, dockside/pit terminology, and DLT Unicode SMS templates. |

@@ -66,7 +66,7 @@ Static boundary checks (`scripts/check-boundaries.ts`) enforce that modules comm
 
 ## 3. Database Schema, Migrations & Invariants (`db/migrations/`)
 
-HarbourOS ships **15 immutable SQL migrations (`001`–`015`)** across 5 schemas (`core`, `harbour`, `auction`, `ledger`, `sync`):
+HarbourOS ships **20 immutable SQL migrations (`001`–`020`)** across 6 schemas (`core`, `harbour`, `auction`, `ledger`, `sync`, `payments`) with **50 tenant-scoped RLS tables**:
 
 | # | Migration File | Purpose |
 | :--- | :--- | :--- |
@@ -85,7 +85,11 @@ HarbourOS ships **15 immutable SQL migrations (`001`–`015`)** across 5 schemas
 | `013` | `013_tenant_short_codes_and_lot_counter.sql` | Atomic per-tenant lot code counter (`harbour.lot_counters`) and harbour short codes (`MUN`, `BEY`, etc.). |
 | `014` | `014_rls_lot_counter_and_scale_indexes.sql` | Permissive RLS on `harbour.lot_counters` and scale-tested composite covering indexes. |
 | `015` | `015_trip_ledger_and_trawl_ban.sql` | `harbour.trip_settlements` (persisted boat crew "panku" splits) and `harbour.trawl_ban_windows` (seasonal trawl-ban governance), both protected with `ENABLE + FORCE ROW LEVEL SECURITY`. |
-| `016` | `016_distributed_floor_holds_and_realtime.sql` | `auction.live_floor_state`, `auction.live_floor_bids` (atomic buyer `active_holds_paise` reservation & release), and `core.realtime_events` (PostgreSQL `LISTEN/NOTIFY` cross-replica fanout + SSE `Last-Event-ID` replay), all protected with `ENABLE + FORCE ROW LEVEL SECURITY` (**38 tenant-scoped RLS tables total**). |
+| `016` | `016_distributed_floor_holds_and_realtime.sql` | `auction.live_floor_state`, `auction.live_floor_bids` (atomic buyer `active_holds_paise` reservation & release), and `core.realtime_events` (PostgreSQL `LISTEN/NOTIFY` cross-replica fanout + SSE `Last-Event-ID` replay), all protected with `ENABLE + FORCE ROW LEVEL SECURITY`. |
+| `017` | `017_beneficiary_bank_and_payments.sql` | `harbour.beneficiary_bank_accounts` (AES-256-GCM envelope encryption + KYC), server-side payout batch lifecycle columns, `payments.payment_intents`, and `payments.webhook_events` (`ENABLE + FORCE ROW LEVEL SECURITY`). |
+| `018` | `018_business_day_lot_lifecycle_and_floors.sql` | Tenant `timezone` (default `Asia/Kolkata`), `auction.floors` multi-floor pits & server-clock Dutch clock state, and lot lifecycle (`VOIDED`, `WITHDRAWN`, `UNSOLD`, pre-allocation weight correction). |
+| `019` | `019_bonus_escrow_release.sql` | Configurable annual §16(3)(c) Fisher Bonus Escrow release runs (`harbour.bonus_release_runs`, `harbour.bonus_release_items`) with two-operator approval (`ENABLE + FORCE ROW LEVEL SECURITY`). |
+| `020` | `020_phase4_ops_templates_gst_saas.sql` | `core.notification_templates` (DLT EN/ML Unicode registry), `ledger.invoice_sequences`, `ledger.gst_documents`, `ledger.gst_document_lines`, `core.saas_subscriptions`, and `ledger.saas_invoices` (**50 tenant-scoped RLS tables total**). |
 
 ### Dual-Role Pool & PgBouncer Transaction-Mode Contract
 - Every tenant HTTP request runs inside `withTenant(db, tenantId, fn)` which executes `SELECT set_config('app.tenant_id', $1, true)` strictly scoped to the current transaction—100% compatible with PgBouncer `pool_mode = transaction`.

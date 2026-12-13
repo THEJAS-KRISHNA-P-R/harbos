@@ -468,7 +468,7 @@ describe('Phase A1–A7, B1–B2, C2 & D — Tenant Isolation, Section 21 Gate, 
     });
   });
 
-  it('B2: Enumerates all tables in pg_class across core, harbour, auction, ledger, sync and asserts relrowsecurity and relforcerowsecurity are true (except allowlisted platform-only tables)', async () => {
+  it('B2: Enumerates all tables in pg_class across core, harbour, auction, ledger, sync, payments and asserts relrowsecurity and relforcerowsecurity are true (except allowlisted platform-only tables)', async () => {
     const tableRes = await db.query<{
       schema_name: string;
       table_name: string;
@@ -481,7 +481,7 @@ describe('Phase A1–A7, B1–B2, C2 & D — Tenant Isolation, Section 21 Gate, 
               c.relforcerowsecurity AS force_row_security
        FROM pg_class c
        JOIN pg_namespace n ON n.oid = c.relnamespace
-       WHERE n.nspname IN ('core', 'harbour', 'auction', 'ledger', 'sync')
+       WHERE n.nspname IN ('core', 'harbour', 'auction', 'ledger', 'sync', 'payments')
          AND c.relkind = 'r'
        ORDER BY n.nspname, c.relname`
     );
@@ -494,8 +494,8 @@ describe('Phase A1–A7, B1–B2, C2 & D — Tenant Isolation, Section 21 Gate, 
     ]);
 
     assert.ok(
-      tableRes.rows.length >= 25,
-      `Expected at least 25 domain tables, got ${tableRes.rows.length}`
+      tableRes.rows.length >= 50,
+      `Expected at least 50 domain tables across all 6 schemas, got ${tableRes.rows.length}`
     );
 
     for (const row of tableRes.rows) {

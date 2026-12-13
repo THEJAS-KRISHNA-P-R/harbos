@@ -24,13 +24,13 @@ describe('Phase A1 & C2 — Strict Fail-Closed PostgreSQL Row-Level Security (01
     const policiesRes = await db.query<{ schemaname: string; tablename: string }>(
       `SELECT DISTINCT schemaname, tablename
        FROM pg_policies
-       WHERE schemaname IN ('core', 'harbour', 'auction', 'ledger', 'sync')
+       WHERE schemaname IN ('core', 'harbour', 'auction', 'ledger', 'sync', 'payments')
        ORDER BY schemaname, tablename`
     );
 
     assert.ok(
-      policiesRes.rows.length >= 27,
-      `Expected >= 27 RLS tables, got ${policiesRes.rows.length}`
+      policiesRes.rows.length >= 50,
+      `Expected >= 50 RLS tables across all 6 schemas, got ${policiesRes.rows.length}`
     );
 
     await db.transaction(async (tx) => {

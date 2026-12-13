@@ -39,6 +39,8 @@ const TENANT_TABLES_FALLBACK: ReadonlyArray<string> = [
   'sync.client_commands',
   'sync.outbox_events',
   'sync.webhook_deliveries',
+  'payments.payment_intents',
+  'payments.webhook_events',
 ];
 
 async function discoverTenantTables(db: DbPort): Promise<string[]> {
@@ -50,7 +52,7 @@ async function discoverTenantTables(db: DbPort): Promise<string[]> {
          ON c.table_schema = t.table_schema AND c.table_name = t.table_name
        WHERE c.column_name = 'tenant_id'
          AND t.table_type = 'BASE TABLE'
-         AND c.table_schema IN ('core', 'harbour', 'auction', 'ledger', 'sync')
+         AND c.table_schema IN ('core', 'harbour', 'auction', 'ledger', 'sync', 'payments')
          AND c.table_name NOT IN ('refresh_tokens', 'otp_challenges', 'schema_migrations', 'auth_rate_limits')
        ORDER BY c.table_schema, c.table_name`
     );
