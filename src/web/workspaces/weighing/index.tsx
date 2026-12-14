@@ -674,7 +674,7 @@ export const WeighingWorkspace: React.FC<{
                 {vesselTally.regNo ? ` (${vesselTally.regNo})` : ''}
               </span>
             </div>
-            <div className="font-mono-code tabular-nums text-[var(--text-primary)] font-semibold shrink-0">
+            <div className="font-mono-code tabular-nums text-[var(--text-primary)] font-semibold min-w-0 break-words leading-snug">
               {vesselTally.lotCount} {vesselTally.lotCount === 1 ? 'lot' : 'lots'} · {vesselTally.boxes}{' '}
               boxes · {formatKgFromGrams(vesselTally.netGrams)} weighed today
             </div>

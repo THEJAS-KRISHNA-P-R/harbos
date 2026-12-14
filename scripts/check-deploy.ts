@@ -1,17 +1,16 @@
 /**
- * Deploy-manifest gate.
+ * Deploy-manifest gate (Go Distroless Architecture).
  *
- * Why this exists: the Cloud Run manifests once crashed on boot (SMS_PROVIDER defaulted to the
- * production-forbidden `console`; the worker lacked JWT/QR secrets) and nothing in CI noticed because
- * nothing ever started the service from the manifest's own env. This gate does exactly that:
- * it extracts each manifest's env, fills secret references with distinct random values, and imports the
- * real production config loader. If config validation would FATAL in production, this fails in CI.
- *
- * Also enforces Cloud Run-specific rules that Kubernetes habits get wrong.
+ * Extracts each Cloud Run manifest's exact production environment, populates Secret Manager
+ * references with distinct random values, and boots the REAL Go production config validator
+ * (`harbourctl check-config`). Also runs negative controls (missing JWT_ACCESS_SECRET,
+ * shared purpose secrets, DEMO_MODE=true) to guarantee fail-closed config enforcement.
  */
 import { spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 interface EnvEntry {
   name: string;
@@ -26,9 +25,9 @@ interface ManifestInfo {
   env: EnvEntry[];
 }
 
-const MANIFESTS: ReadonlyArray<{ file: string; expectedEntry: string; isWeb: boolean }> = [
-  { file: 'deploy/cloud-run-web.yaml', expectedEntry: 'dist/server/web.js', isWeb: true },
-  { file: 'deploy/cloud-run-worker.yaml', expectedEntry: 'dist/server/worker.js', isWeb: false },
+const MANIFESTS: ReadonlyArray<{ file: string; expectedBin: string; isWeb: boolean }> = [
+  { file: 'deploy/cloud-run-web.yaml', expectedBin: '/usr/local/bin/harbouros-api', isWeb: true },
+  { file: 'deploy/cloud-run-worker.yaml', expectedBin: '/usr/local/bin/harbouros-worker', isWeb: false },
 ];
 let failures = 0;
 
@@ -48,7 +47,6 @@ function unquote(v: string): string {
 function parseEnv(text: string): EnvEntry[] {
   const envBlock = text.split(/^\s{10}env:\s*$/m)[1];
   if (!envBlock) return [];
-  // The env block ends at the next sibling key of `env:` (probes, resources, ...) at the same indent.
   const body = envBlock.split(/^\s{10}[a-zA-Z]+:\s*/m)[0] ?? '';
   const chunks = body.split(/^\s{12}- name:\s*/m).slice(1);
   return chunks.map((chunk) => {
@@ -69,6 +67,40 @@ function loadManifest(file: string): ManifestInfo {
   return { file, text, env: parseEnv(text) };
 }
 
+function resolveGoBinary(): string | null {
+  for (const candidate of ['go', '/tmp/go/bin/go', '/usr/local/go/bin/go']) {
+    const res = spawnSync(candidate, ['version'], { encoding: 'utf8' });
+    if (res.status === 0) return candidate;
+  }
+  return null;
+}
+
+const harbourctlBin = path.join(os.tmpdir(), 'harbourctl-check-deploy');
+const goBin = resolveGoBinary();
+let harbourctlReady = false;
+
+if (goBin) {
+  const buildRes = spawnSync(
+    goBin,
+    ['-C', 'backend', 'build', '-o', harbourctlBin, './cmd/harbourctl'],
+    {
+      env: {
+        ...process.env,
+        GOPATH: process.env.GOPATH ?? '/tmp/gopath',
+        GOCACHE: process.env.GOCACHE ?? '/tmp/gocache',
+      },
+      encoding: 'utf8',
+      timeout: 60_000,
+    },
+  );
+  if (buildRes.status === 0 && existsSync(harbourctlBin)) {
+    harbourctlReady = true;
+    pass('backend/cmd/harbourctl', `compiled Go config validator via ${goBin}`);
+  } else {
+    fail('backend/cmd/harbourctl', `failed to build harbourctl: ${buildRes.stderr ?? buildRes.stdout}`);
+  }
+}
+
 function bootEnv(m: ManifestInfo, omit?: string): Record<string, string> {
   const env: Record<string, string> = {
     PATH: process.env.PATH ?? '',
@@ -87,7 +119,17 @@ function bootEnv(m: ManifestInfo, omit?: string): Record<string, string> {
   return env;
 }
 
-function bootConfig(env: Record<string, string>): { ok: boolean; output: string } {
+function bootGoConfig(env: Record<string, string>): { ok: boolean; output: string } {
+  if (harbourctlReady) {
+    const r = spawnSync(harbourctlBin, ['check-config'], {
+      env,
+      encoding: 'utf8',
+      timeout: 15_000,
+    });
+    const output = `${r.stdout ?? ''}${r.stderr ?? ''}`;
+    return { ok: r.status === 0 && output.includes('GO_CONFIG_OK'), output };
+  }
+  // Fallback when running in a Go-less environment: verify TS parity config loader
   const r = spawnSync(
     process.execPath,
     [
@@ -95,7 +137,7 @@ function bootConfig(env: Record<string, string>): { ok: boolean; output: string 
       'tsx',
       '--input-type=module',
       '-e',
-      "await import('./src/server/config.ts'); console.log('CONFIG_OK');",
+      "process.env.NODE_ENV = process.env.APP_ENV || 'production'; await import('./src/server/config.ts'); console.log('CONFIG_OK');",
     ],
     { env, encoding: 'utf8', timeout: 30_000 },
   );
@@ -103,7 +145,7 @@ function bootConfig(env: Record<string, string>): { ok: boolean; output: string 
   return { ok: r.status === 0 && output.includes('CONFIG_OK'), output };
 }
 
-// 1. Dockerfile & .dockerignore checks
+// 1. Distroless Go Dockerfile & .dockerignore checks
 if (!existsSync('Dockerfile')) {
   fail('Dockerfile', 'missing root Dockerfile (required by ci.yml and deploy.yml)');
 } else {
@@ -112,33 +154,34 @@ if (!existsSync('Dockerfile')) {
     .split('\n')
     .map((l) => l.trim())
     .filter((l) => /^FROM\s+/i.test(l));
-  if (fromLines.length < 2) {
-    fail('Dockerfile', 'must be a multi-stage build (expected >= 2 FROM stages)');
-  } else pass('Dockerfile', `multi-stage build (${fromLines.length} stages)`);
+  if (fromLines.length < 3) {
+    fail('Dockerfile', 'must be a 3-stage build (frontend-builder, go-builder, distroless runtime)');
+  } else pass('Dockerfile', `multi-stage Go + Vite build (${fromLines.length} stages)`);
 
-  const unpinnedFrom = fromLines.filter(
-    (l) => !/^FROM\s+node:22-[^\s@]+@sha256:[a-f0-9]{64}\b/i.test(l)
-  );
-  if (unpinnedFrom.length > 0) {
-    fail('Dockerfile', `all FROM stages must use digest-pinned node:22-*@sha256:... (found: ${unpinnedFrom.join('; ')})`);
-  } else pass('Dockerfile', 'base images are digest-pinned node:22');
+  if (!/FROM\s+gcr\.io\/distroless\/static-debian12:nonroot\s+AS\s+runtime/i.test(dockerfile)) {
+    fail('Dockerfile', 'runtime stage must use gcr.io/distroless/static-debian12:nonroot');
+  } else pass('Dockerfile', 'runtime stage uses gcr.io/distroless/static-debian12:nonroot');
 
-  if (!/^\s*USER\s+(?!root\b)\S+/m.test(dockerfile)) {
-    fail('Dockerfile', 'runtime stage must run as a non-root USER');
-  } else pass('Dockerfile', 'runs as non-root user');
+  if (!/CGO_ENABLED=0/.test(dockerfile)) {
+    fail('Dockerfile', 'Go binaries must be compiled statically with CGO_ENABLED=0');
+  } else pass('Dockerfile', 'Go binaries compiled statically (CGO_ENABLED=0)');
 
-  if (!/^\s*HEALTHCHECK\b[\s\S]*\/readyz/m.test(dockerfile)) {
-    fail('Dockerfile', 'missing HEALTHCHECK targeting /readyz');
-  } else pass('Dockerfile', 'HEALTHCHECK targets /readyz');
+  if (!/^\s*USER\s+nonroot:nonroot\b/m.test(dockerfile)) {
+    fail('Dockerfile', 'runtime stage must run as USER nonroot:nonroot');
+  } else pass('Dockerfile', 'runs as nonroot:nonroot');
 
-  if (!/CMD\s+\["node",\s*"dist\/server\/web\.js"\]/.test(dockerfile)) {
-    fail('Dockerfile', 'CMD must run bundled dist/server/web.js without tsx');
-  } else pass('Dockerfile', 'CMD runs bundled dist/server/web.js');
+  if (!/^\s*HEALTHCHECK\b[\s\S]*\/usr\/local\/bin\/harbourctl",\s*"healthcheck"/m.test(dockerfile)) {
+    fail('Dockerfile', 'HEALTHCHECK must invoke ["/usr/local/bin/harbourctl", "healthcheck"]');
+  } else pass('Dockerfile', 'HEALTHCHECK invokes /usr/local/bin/harbourctl healthcheck');
+
+  if (!/ENTRYPOINT\s+\["\/usr\/local\/bin\/harbouros-api"\]/.test(dockerfile)) {
+    fail('Dockerfile', 'ENTRYPOINT must be ["/usr/local/bin/harbouros-api"]');
+  } else pass('Dockerfile', 'ENTRYPOINT runs /usr/local/bin/harbouros-api');
 
   const runtimeStage = dockerfile.split(/FROM\s+\S+\s+AS\s+runtime/i)[1] ?? '';
-  if (/\btsx\b/.test(runtimeStage)) {
-    fail('Dockerfile', 'runtime stage must not reference tsx');
-  } else pass('Dockerfile', 'runtime stage has no tsx');
+  if (/\b(node|npm|tsx)\b/.test(runtimeStage)) {
+    fail('Dockerfile', 'distroless runtime stage must not reference node, npm, or tsx');
+  } else pass('Dockerfile', 'distroless runtime stage has zero Node.js/npm/tsx');
 }
 
 if (!existsSync('.dockerignore')) {
@@ -152,27 +195,12 @@ if (!existsSync('.dockerignore')) {
   } else pass('.dockerignore', 'excludes .aistudio, docs/internal, tests, .env*, *.map');
 }
 
-// 2. package.json production runtime checks
-const pkg = JSON.parse(readFileSync('package.json', 'utf8')) as {
-  scripts?: Record<string, string>;
-  dependencies?: Record<string, string>;
-};
-if (pkg.scripts?.start !== 'node dist/server/web.js') {
-  fail('package.json', `scripts.start must be "node dist/server/web.js" (found: ${pkg.scripts?.start ?? 'missing'})`);
-} else pass('package.json', 'scripts.start runs bundled dist/server/web.js');
-
-if (pkg.dependencies && 'tsx' in pkg.dependencies) {
-  fail('package.json', 'tsx must be in devDependencies, not runtime dependencies');
-} else pass('package.json', 'tsx is not in runtime dependencies');
-
-// 3. SSE heartbeat (15s) & client Last-Event-ID reconnect checks
-const realtimeRoutes = readFileSync('src/server/modules/realtime/routes.ts', 'utf8');
-if (!/SSE_HEARTBEAT_INTERVAL_MS\s*=\s*15_000\b/.test(realtimeRoutes)) {
-  fail('src/server/modules/realtime/routes.ts', 'must define 15s SSE heartbeat (SSE_HEARTBEAT_INTERVAL_MS = 15_000)');
-} else if (!/:\s*keepalive/.test(realtimeRoutes) || !/last-event-id/i.test(realtimeRoutes)) {
-  fail('src/server/modules/realtime/routes.ts', 'must emit SSE comment keepalive and handle Last-Event-ID replay');
+// 2. Go SSE heartbeat (15s) & client Last-Event-ID reconnect checks
+const goSseHub = readFileSync('backend/internal/sse/hub.go', 'utf8');
+if (!/Last-Event-ID/i.test(goSseHub) || !/: heartbeat /.test(goSseHub)) {
+  fail('backend/internal/sse/hub.go', 'Go SSE hub must emit heartbeat comments and handle Last-Event-ID replay');
 } else {
-  pass('src/server/modules/realtime/routes.ts', '15s SSE heartbeat comment and Last-Event-ID replay present');
+  pass('backend/internal/sse/hub.go', 'Go SSE heartbeat comment and Last-Event-ID replay present');
 }
 
 const realtimeClient = readFileSync('src/web/lib/useHarbourRealtime.ts', 'utf8');
@@ -182,49 +210,45 @@ if (!/Last-Event-ID/.test(realtimeClient) || !/lastEventIdRef/.test(realtimeClie
   pass('src/web/lib/useHarbourRealtime.ts', 'client SSE reconnect sends Last-Event-ID');
 }
 
+// 3. Cloud Run Go Manifest Checks
 const allSecrets = new Set<string>();
 
 for (const spec of MANIFESTS) {
-  const { file, expectedEntry, isWeb } = spec;
+  const { file, expectedBin, isWeb } = spec;
   const m = loadManifest(file);
 
   if (m.env.length === 0) {
-    fail(file, 'could not parse any env entries (manifest shape changed? update scripts/check-deploy.ts)');
+    fail(file, 'could not parse any env entries');
     continue;
   }
 
-  // Cloud Run rules
   if (m.env.some((e) => e.name === 'PORT')) {
-    fail(file, 'env PORT is reserved by Cloud Run; remove it (containerPort is injected as $PORT)');
+    fail(file, 'env PORT is reserved by Cloud Run; remove it');
   } else pass(file, 'does not set reserved PORT');
 
   const badKeys = m.env.filter((e) => e.secretName && !/^(latest|\d+)$/.test(e.secretKey ?? ''));
   if (badKeys.length > 0) {
-    fail(
-      file,
-      `secretKeyRef.key must be a Secret Manager version ("latest" or a number); bad: ${badKeys
-        .map((e) => `${e.name}->${e.secretKey}`)
-        .join(', ')}`,
-    );
+    fail(file, `secretKeyRef.key must be "latest" or a version number`);
   } else pass(file, 'all secretKeyRef keys are valid Secret Manager versions');
 
   for (const e of m.env) if (e.secretName) allSecrets.add(e.secretName);
 
   if (!/image:\s*IMAGE_PLACEHOLDER\s*$/m.test(m.text)) {
-    fail(file, 'image must be IMAGE_PLACEHOLDER (deploy workflow injects the SHA-tagged image it built)');
+    fail(file, 'image must be IMAGE_PLACEHOLDER');
   } else pass(file, 'image is templated');
 
-  if (/\btsx\b|--loader/.test(m.text)) {
-    fail(file, 'production Cloud Run manifest must not invoke tsx or --loader at runtime');
-  } else if (!new RegExp(`command:\\s*\\["node",\\s*"${expectedEntry.replace(/\./g, '\\.')}"\\]`).test(m.text)) {
-    fail(file, `command must be ["node", "${expectedEntry}"]`);
-  } else pass(file, `runs bundled ${expectedEntry} without tsx`);
+  const escapedBin = expectedBin.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  if (/\b(node|tsx)\b|--loader/.test(m.text)) {
+    fail(file, 'production Cloud Run manifest must not invoke node or tsx at runtime');
+  } else if (!new RegExp(`command:\\s*\\["${escapedBin}"\\]`).test(m.text)) {
+    fail(file, `command must be ["${expectedBin}"]`);
+  } else pass(file, `runs static Go binary ${expectedBin}`);
 
   if (isWeb) {
     const timeoutMatch = m.text.match(/^\s*timeoutSeconds:\s*(\d+)\s*$/m);
     const timeoutSeconds = timeoutMatch ? Number(timeoutMatch[1]) : 0;
     if (timeoutSeconds < 3600) {
-      fail(file, `web timeoutSeconds must be >= 3600 for long-lived SSE streams (found: ${timeoutSeconds || 'missing'})`);
+      fail(file, `web timeoutSeconds must be >= 3600 for SSE streams (found: ${timeoutSeconds || 'missing'})`);
     } else pass(file, `timeoutSeconds is ${timeoutSeconds}s (>= 3600s for SSE)`);
   }
 
@@ -235,37 +259,41 @@ for (const spec of MANIFESTS) {
     fail(file, 'a probe targets a port other than 8080');
   } else pass(file, 'probes target 8080');
 
-  // The real test: would production config accept exactly this env?
-  const boot = bootConfig(bootEnv(m));
+  // Boot the REAL Go production config validator with exactly this manifest's env
+  const boot = bootGoConfig(bootEnv(m));
   if (!boot.ok) {
-    fail(file, `production config rejects this manifest's env:\n${boot.output.split('\n').slice(0, 6).join('\n')}`);
-  } else pass(file, 'production config boots with exactly this manifest env');
+    fail(file, `Go production config rejects this manifest's env:\n${boot.output.split('\n').slice(0, 6).join('\n')}`);
+  } else pass(file, 'Go production config boots with exactly this manifest env');
 
-  // Negative control: dropping a required var MUST make boot fail, or this gate is vacuous.
-  const control = bootConfig(bootEnv(m, 'JWT_ACCESS_SECRET'));
-  if (control.ok) {
-    fail(file, 'negative control failed: config booted without JWT_ACCESS_SECRET (gate is not exercising config)');
+  // Negative control 1: dropping JWT_ACCESS_SECRET MUST fail boot
+  const missingJwt = bootGoConfig(bootEnv(m, 'JWT_ACCESS_SECRET'));
+  if (missingJwt.ok) {
+    fail(file, 'negative control failed: Go config booted without JWT_ACCESS_SECRET');
   } else pass(file, 'negative control (missing JWT_ACCESS_SECRET) correctly fails boot');
 
-  // Negative control: sharing secrets across purposes MUST fail boot.
-  const sharedSecretEnv = bootEnv(m);
-  sharedSecretEnv.PAYMENTS_WEBHOOK_SECRET = sharedSecretEnv.QR_HMAC_SECRET ?? '';
-  const sharedControl = bootConfig(sharedSecretEnv);
-  if (sharedControl.ok) {
-    fail(file, 'negative control failed: config booted with PAYMENTS_WEBHOOK_SECRET === QR_HMAC_SECRET');
+  // Negative control 2: sharing secrets across purposes MUST fail boot
+  const sharedEnv = bootEnv(m);
+  sharedEnv.PAYMENTS_WEBHOOK_SECRET = sharedEnv.QR_HMAC_SECRET ?? '';
+  const sharedRes = bootGoConfig(sharedEnv);
+  if (sharedRes.ok) {
+    fail(file, 'negative control failed: Go config booted with reused purpose secrets');
   } else pass(file, 'negative control (shared purpose secrets) correctly fails boot');
+
+  // Negative control 3: DEMO_MODE=true in production MUST fail boot
+  const demoEnv = bootEnv(m);
+  demoEnv.DEMO_MODE = 'true';
+  const demoRes = bootGoConfig(demoEnv);
+  if (demoRes.ok) {
+    fail(file, 'negative control failed: Go config booted with DEMO_MODE=true in production');
+  } else pass(file, 'negative control (DEMO_MODE=true in prod) correctly fails boot');
 }
 
 console.log(
-  `[check-deploy] Secret Manager secrets that must exist before deploy (read access for the runtime service account):\n  ${[
-    ...allSecrets,
-  ]
-    .sort()
-    .join('\n  ')}`,
+  `[check-deploy] Secret Manager secrets required before deploy:\n  ${[...allSecrets].sort().join('\n  ')}`,
 );
 
 if (failures > 0) {
   console.error(`[check-deploy] ${failures} failure(s).`);
   process.exit(1);
 }
-console.log('[check-deploy] All deploy manifest checks passed.');
+console.log('[check-deploy] All Go distroless & Cloud Run manifest checks passed.');

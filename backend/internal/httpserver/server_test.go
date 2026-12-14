@@ -6,6 +6,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -159,5 +161,46 @@ func TestSSEReplayAndHeartbeatAndSentryRedaction(t *testing.T) {
 	defer mu.Unlock()
 	if strings.Contains(capturedBody, "998877") || strings.Contains(capturedBody, "14500100998877") || !strings.Contains(capturedBody, "[REDACTED]") {
 		t.Fatalf("Sentry secret redaction failed:\n%s", capturedBody)
+	}
+}
+
+func TestStaticSPAServingAndAPI404(t *testing.T) {
+	tmp := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(tmp, "assets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "index.html"), []byte("<!doctype html><title>HarbourOS</title>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(tmp, "assets", "app.js"), []byte("console.log('ok');"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := testProdConfig()
+	cfg.StaticDir = tmp
+	srv := New(cfg, nil, nil)
+	h := srv.Handler()
+
+	// Root & SPA fallback route serve index.html with no-cache and strict CSP
+	for _, route := range []string{"/", "/w/weighing", "/w/pit"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, route, nil))
+		if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "HarbourOS") || rec.Header().Get("Cache-Control") != "no-cache" {
+			t.Fatalf("SPA fallback failed on %s: code=%d cc=%s body=%s", route, rec.Code, rec.Header().Get("Cache-Control"), rec.Body.String())
+		}
+	}
+
+	// Hashed asset receives immutable cache header
+	assetRec := httptest.NewRecorder()
+	h.ServeHTTP(assetRec, httptest.NewRequest(http.MethodGet, "/assets/app.js", nil))
+	if assetRec.Code != http.StatusOK || !strings.Contains(assetRec.Header().Get("Cache-Control"), "immutable") {
+		t.Fatalf("asset cache failed: code=%d cc=%s", assetRec.Code, assetRec.Header().Get("Cache-Control"))
+	}
+
+	// Unmapped /api/ route MUST return JSON 404, never HTML
+	apiRec := httptest.NewRecorder()
+	h.ServeHTTP(apiRec, httptest.NewRequest(http.MethodGet, "/api/v1/does-not-exist", nil))
+	if apiRec.Code != http.StatusNotFound || !strings.Contains(apiRec.Header().Get("Content-Type"), "application/json") || strings.Contains(apiRec.Body.String(), "<title>") {
+		t.Fatalf("expected JSON 404 for unknown API route, got code=%d ct=%s body=%s", apiRec.Code, apiRec.Header().Get("Content-Type"), apiRec.Body.String())
 	}
 }

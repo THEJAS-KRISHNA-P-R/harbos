@@ -27,7 +27,7 @@ spec:
       timeoutSeconds: 3600
       containers:
         - image: IMAGE_PLACEHOLDER
-          command: ["node", "dist/server/web.js"]
+          command: ["/usr/local/bin/harbouros-api"]
           resources:
             limits:
               cpu: "2000m"
@@ -36,8 +36,10 @@ spec:
             - name: http1
               containerPort: 8080
           env:
-            - name: NODE_ENV
+            - name: APP_ENV
               value: "production"
+            - name: STATIC_DIR
+              value: "/app/dist"
             - name: DEMO_MODE
               value: "false"
             - name: OTP_DEV_ECHO

@@ -166,10 +166,38 @@ func DefaultMatrix() *Matrix {
 		{Method: "GET", Pattern: "/api/v1/ledger/journals", Roles: finance},
 		{Method: "POST", Pattern: "/api/v1/ledger/reversals", Roles: finance},
 
-		// Phase G3 stubs registered for RBAC matrix completeness
+		// Beneficiary Bank Accounts & Payouts
+		{Method: "POST", Pattern: "/api/v1/beneficiaries/bank-accounts", Roles: finance},
+		{Method: "POST", Pattern: "/api/v1/beneficiaries/bank-accounts/{bankAccountId}/verify", Roles: finance},
 		{Method: "POST", Pattern: "/api/v1/payout-batches", Roles: finance},
 		{Method: "GET", Pattern: "/api/v1/payout-batches/{batchId}/file", Roles: finance},
+		{Method: "POST", Pattern: "/api/v1/payout-batches/{batchId}/reconcile-items", Roles: finance},
+
+		// Payment Intents
+		{Method: "POST", Pattern: "/api/v1/payments/intents", Roles: []Role{RoleSuperAdmin, RoleHarbourAdmin, RoleAccountant, RoleWholesaleBuyer}},
+
+		// Fisher Bonus Escrow Annual Release
+		{Method: "POST", Pattern: "/api/v1/bonus-releases", Roles: finance},
+		{Method: "POST", Pattern: "/api/v1/bonus-releases/{releaseId}/approve", Roles: finance},
+		{Method: "GET", Pattern: "/api/v1/bonus-releases/{releaseId}/report", Roles: finance},
+
+		// Notification DLT Templates & Outbox
+		{Method: "GET", Pattern: "/api/v1/notification-templates", Roles: admins},
+		{Method: "POST", Pattern: "/api/v1/notification-templates", Roles: admins},
+
+		// GST Tax Invoices, Bills of Supply, PDF & GSTR-1
 		{Method: "POST", Pattern: "/api/v1/gst-documents/from-allocation/{allocationId}", Roles: finance},
+		{Method: "GET", Pattern: "/api/v1/gst-documents/{documentId}/pdf", Roles: AllRoles},
 		{Method: "GET", Pattern: "/api/v1/gst-documents/gstr1", Roles: finance},
+
+		// Mode A SaaS Billing (SUPER_ADMIN managed)
+		{Method: "PATCH", Pattern: "/api/v1/saas/tenants/{tenantId}/subscription", Roles: []Role{RoleSuperAdmin}},
+		{Method: "POST", Pattern: "/api/v1/saas/tenants/{tenantId}/invoices", Roles: []Role{RoleSuperAdmin}},
+		{Method: "POST", Pattern: "/api/v1/saas/invoices/{saasInvoiceId}/mark-paid", Roles: []Role{RoleSuperAdmin}},
+		{Method: "POST", Pattern: "/api/v1/saas/tenants/{tenantId}/enforce-grace", Roles: []Role{RoleSuperAdmin}},
+
+		// Business-Day Reports (<=92 days, paginated JSON + streaming CSV)
+		{Method: "GET", Pattern: "/api/v1/reports/sales", Roles: AllRoles},
+		{Method: "GET", Pattern: "/api/v1/reports/sales.csv", Roles: AllRoles},
 	})
 }

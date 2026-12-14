@@ -4,7 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -13,11 +16,17 @@ import (
 	"github.com/harbouros/backend/internal/config"
 	"github.com/harbouros/backend/internal/db"
 	"github.com/harbouros/backend/internal/modules/auction"
+	"github.com/harbouros/backend/internal/modules/billing"
+	"github.com/harbouros/backend/internal/modules/bonuses"
 	"github.com/harbouros/backend/internal/modules/common"
 	"github.com/harbouros/backend/internal/modules/identity"
 	"github.com/harbouros/backend/internal/modules/ledger"
 	"github.com/harbouros/backend/internal/modules/lots"
 	"github.com/harbouros/backend/internal/modules/masterdata"
+	"github.com/harbouros/backend/internal/modules/notifications"
+	"github.com/harbouros/backend/internal/modules/payments"
+	"github.com/harbouros/backend/internal/modules/payouts"
+	"github.com/harbouros/backend/internal/modules/reports"
 	"github.com/harbouros/backend/internal/modules/tenancy"
 	"github.com/harbouros/backend/internal/observability"
 	"github.com/harbouros/backend/internal/rbac"
@@ -25,20 +34,26 @@ import (
 )
 
 type Server struct {
-	Cfg        config.Config
-	Pools      *db.Pools
-	Matrix     *rbac.Matrix
-	Metrics    *observability.MetricsRegistry
-	Reporter   observability.ErrorReporter
-	Hub        *sse.Hub
-	Identity   *identity.Service
-	Tenancy    *tenancy.Service
-	Masterdata *masterdata.Service
-	Lots       *lots.Service
-	Ledger     *ledger.Service
-	Auction    *auction.Service
-	Now        func() time.Time
-	mux        *http.ServeMux
+	Cfg           config.Config
+	Pools         *db.Pools
+	Matrix        *rbac.Matrix
+	Metrics       *observability.MetricsRegistry
+	Reporter      observability.ErrorReporter
+	Hub           *sse.Hub
+	Identity      *identity.Service
+	Tenancy       *tenancy.Service
+	Masterdata    *masterdata.Service
+	Lots          *lots.Service
+	Ledger        *ledger.Service
+	Auction       *auction.Service
+	Payouts       *payouts.Service
+	Payments      *payments.Service
+	Bonuses       *bonuses.Service
+	Notifications *notifications.Service
+	Billing       *billing.Service
+	Reports       *reports.Service
+	Now           func() time.Time
+	mux           *http.ServeMux
 }
 
 func New(cfg config.Config, pools *db.Pools, reporter observability.ErrorReporter) *Server {
@@ -47,26 +62,32 @@ func New(cfg config.Config, pools *db.Pools, reporter observability.ErrorReporte
 	}
 	hub := sse.NewHub(time.Duration(cfg.SSEHeartbeatSeconds)*time.Second, 256)
 	s := &Server{
-		Cfg:        cfg,
-		Pools:      pools,
-		Matrix:     rbac.DefaultMatrix(),
-		Metrics:    observability.NewMetricsRegistry(),
-		Reporter:   reporter,
-		Hub:        hub,
-		Identity:   identity.NewService(pools, cfg),
-		Tenancy:    tenancy.NewService(pools),
-		Masterdata: masterdata.NewService(pools),
-		Lots:       lots.NewService(pools, cfg.QRSigningSecret),
-		Ledger:     ledger.NewService(pools),
-		Auction:    auction.NewService(pools, hub),
-		Now:        time.Now,
-		mux:        http.NewServeMux(),
+		Cfg:           cfg,
+		Pools:         pools,
+		Matrix:        rbac.DefaultMatrix(),
+		Metrics:       observability.NewMetricsRegistry(),
+		Reporter:      reporter,
+		Hub:           hub,
+		Identity:      identity.NewService(pools, cfg),
+		Tenancy:       tenancy.NewService(pools),
+		Masterdata:    masterdata.NewService(pools),
+		Lots:          lots.NewService(pools, cfg.QRSigningSecret),
+		Ledger:        ledger.NewService(pools),
+		Auction:       auction.NewService(pools, hub),
+		Payouts:       payouts.NewService(pools, cfg.AppEncryptionKey),
+		Payments:      payments.NewService(pools, cfg),
+		Bonuses:       bonuses.NewService(pools),
+		Notifications: notifications.NewService(pools, cfg, nil),
+		Billing:       billing.NewService(pools),
+		Reports:       reports.NewService(pools),
+		Now:           time.Now,
+		mux:           http.NewServeMux(),
 	}
 	s.registerRoutes()
 	return s
 }
 
-// SetClock allows deterministic clock injection across all services (e.g. Dutch clock skew tests).
+// SetClock allows deterministic clock injection across all services (e.g. Dutch clock skew & grace period tests).
 func (s *Server) SetClock(fn func() time.Time) {
 	s.Now = fn
 	s.Identity.Now = fn
@@ -75,6 +96,12 @@ func (s *Server) SetClock(fn func() time.Time) {
 	s.Lots.Now = fn
 	s.Ledger.Now = fn
 	s.Auction.Now = fn
+	s.Payouts.Now = fn
+	s.Payments.Now = fn
+	s.Bonuses.Now = fn
+	s.Notifications.Now = fn
+	s.Billing.Now = fn
+	s.Reports.Now = fn
 }
 
 func (s *Server) Handler() http.Handler {
@@ -489,12 +516,283 @@ func (s *Server) registerRoutes() {
 		s.respond(w, r, http.StatusCreated, map[string]any{"compensatingJournalId": jid}, err)
 	}))
 
-	// Default-deny catch-all for any unmapped API route
+	// --- Beneficiary Bank Accounts (AES-256-GCM + Two-Person KYC) & Payouts ---
+	s.mux.HandleFunc("POST /api/v1/beneficiaries/bank-accounts", s.guarded("POST", "/api/v1/beneficiaries/bank-accounts", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in payouts.RegisterBankAccountInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Payouts.RegisterBankAccount(r.Context(), *claims, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/beneficiaries/bank-accounts/{bankAccountId}/verify", s.guarded("POST", "/api/v1/beneficiaries/bank-accounts/{bankAccountId}/verify", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			Method                string `json:"method"`
+			ProviderValidationRef string `json:"providerValidationRef"`
+			Notes                 string `json:"notes"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Payouts.VerifyBankAccount(r.Context(), *claims, r.PathValue("bankAccountId"), body.Method, body.ProviderValidationRef, body.Notes)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/payout-batches", s.guarded("POST", "/api/v1/payout-batches", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			BeneficiaryKind string `json:"beneficiaryKind"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Payouts.GeneratePayoutBatch(r.Context(), *claims, body.BeneficiaryKind)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("GET /api/v1/payout-batches/{batchId}/file", s.guarded("GET", "/api/v1/payout-batches/{batchId}/file", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		filename, ct, body, err := s.Payouts.ExportPayoutFile(r.Context(), *claims, r.PathValue("batchId"), r.URL.Query().Get("format"))
+		if err != nil {
+			s.respond(w, r, http.StatusOK, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", ct)
+		w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(body))
+	}))
+	s.mux.HandleFunc("POST /api/v1/payout-batches/{batchId}/reconcile-items", s.guarded("POST", "/api/v1/payout-batches/{batchId}/reconcile-items", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			Items []payouts.ReconcileItemInput `json:"items"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Payouts.ReconcileItems(r.Context(), *claims, r.PathValue("batchId"), body.Items)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+
+	// --- Payments & HMAC-Verified Webhooks ---
+	s.mux.HandleFunc("POST /api/v1/payments/intents", s.guarded("POST", "/api/v1/payments/intents", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in payments.CreateIntentInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Payments.CreatePaymentIntent(r.Context(), *claims, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/webhooks/payments/razorpay", s.guarded("POST", "/api/v1/webhooks/payments/razorpay", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "READ_ERROR", "message": "Unable to read webhook body"}})
+			return
+		}
+		res, err := s.Payments.HandleRazorpayWebhook(r.Context(), raw, r.Header.Get("X-Razorpay-Signature"))
+		status := http.StatusCreated
+		if err == nil && res.Idempotent {
+			status = http.StatusOK
+		}
+		s.respond(w, r, status, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/webhooks/bank-nodal", s.guarded("POST", "/api/v1/webhooks/bank-nodal", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
+		raw, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "READ_ERROR", "message": "Unable to read webhook body"}})
+			return
+		}
+		res, err := s.Payments.HandleBankNodalWebhook(r.Context(), raw, r.Header.Get("X-HarbourOS-Signature"))
+		status := http.StatusCreated
+		if err == nil && res.Idempotent {
+			status = http.StatusOK
+		}
+		s.respond(w, r, status, res, err)
+	}))
+
+	// --- Fisher Bonus Escrow Annual Release ---
+	s.mux.HandleFunc("POST /api/v1/bonus-releases", s.guarded("POST", "/api/v1/bonus-releases", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			ReleaseLabel string `json:"releaseLabel"`
+			ReleaseYear  int    `json:"releaseYear"`
+			ReleaseMonth int    `json:"releaseMonth"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Bonuses.InitiateRelease(r.Context(), *claims, body.ReleaseLabel, body.ReleaseYear, body.ReleaseMonth)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/bonus-releases/{releaseId}/approve", s.guarded("POST", "/api/v1/bonus-releases/{releaseId}/approve", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			ApprovalNote string `json:"approvalNote"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Bonuses.ApproveRelease(r.Context(), *claims, r.PathValue("releaseId"), body.ApprovalNote)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("GET /api/v1/bonus-releases/{releaseId}/report", s.guarded("GET", "/api/v1/bonus-releases/{releaseId}/report", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		res, err := s.Bonuses.GetStatutoryReport(r.Context(), claims.TenantID, r.PathValue("releaseId"))
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+
+	// --- DLT Notification Templates ---
+	s.mux.HandleFunc("GET /api/v1/notification-templates", s.guarded("GET", "/api/v1/notification-templates", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		res, err := s.Notifications.ListTemplates(r.Context(), claims.TenantID)
+		s.respond(w, r, http.StatusOK, map[string]any{"templates": res}, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/notification-templates", s.guarded("POST", "/api/v1/notification-templates", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in notifications.UpsertTemplateInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Notifications.UpsertTemplate(r.Context(), *claims, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+
+	// --- GST Documents, PDF & GSTR-1 ---
+	s.mux.HandleFunc("POST /api/v1/gst-documents/from-allocation/{allocationId}", s.guarded("POST", "/api/v1/gst-documents/from-allocation/{allocationId}", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		res, err := s.Billing.IssueFromAllocation(r.Context(), *claims, r.PathValue("allocationId"))
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("GET /api/v1/gst-documents/{documentId}/pdf", s.guarded("GET", "/api/v1/gst-documents/{documentId}/pdf", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		filename, pdfBytes, err := s.Billing.RenderDocumentPDF(r.Context(), claims.TenantID, r.PathValue("documentId"))
+		if err != nil {
+			s.respond(w, r, http.StatusOK, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", "application/pdf")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(pdfBytes)
+	}))
+	s.mux.HandleFunc("GET /api/v1/gst-documents/gstr1", s.guarded("GET", "/api/v1/gst-documents/gstr1", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		month := r.URL.Query().Get("billingMonth")
+		csvBody, err := s.Billing.ExportGSTR1CSV(r.Context(), claims.TenantID, month)
+		if err != nil {
+			s.respond(w, r, http.StatusOK, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="GSTR1_`+month+`.csv"`)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(csvBody))
+	}))
+
+	// --- Mode A SaaS Billing ---
+	s.mux.HandleFunc("PATCH /api/v1/saas/tenants/{tenantId}/subscription", s.guarded("PATCH", "/api/v1/saas/tenants/{tenantId}/subscription", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in billing.UpdateSubscriptionInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Billing.UpdateSubscription(r.Context(), claims.Sub, r.PathValue("tenantId"), in)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/saas/tenants/{tenantId}/invoices", s.guarded("POST", "/api/v1/saas/tenants/{tenantId}/invoices", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			BillingMonth string `json:"billingMonth"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Billing.GenerateMonthlySaaSInvoice(r.Context(), claims.Sub, r.PathValue("tenantId"), body.BillingMonth)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/saas/invoices/{saasInvoiceId}/mark-paid", s.guarded("POST", "/api/v1/saas/invoices/{saasInvoiceId}/mark-paid", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			PaymentRef string `json:"paymentRef"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		tid, err := s.Billing.MarkSaaSInvoicePaid(r.Context(), claims.Sub, r.PathValue("saasInvoiceId"), body.PaymentRef)
+		s.respond(w, r, http.StatusOK, map[string]any{"paid": true, "tenantId": tid}, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/saas/tenants/{tenantId}/enforce-grace", s.guarded("POST", "/api/v1/saas/tenants/{tenantId}/enforce-grace", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
+		st, err := s.Billing.EnforceGracePeriod(r.Context(), r.PathValue("tenantId"))
+		s.respond(w, r, http.StatusOK, map[string]any{"status": st}, err)
+	}))
+
+	// --- Business-Day Reports (<=92 days, paginated JSON + streaming CSV) ---
+	s.mux.HandleFunc("GET /api/v1/reports/sales", s.guarded("GET", "/api/v1/reports/sales", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		q := r.URL.Query()
+		lim, _ := strconv.Atoi(q.Get("limit"))
+		res, err := s.Reports.GetSalesReport(r.Context(), *claims, q.Get("from"), q.Get("to"), q.Get("cursor"), lim)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("GET /api/v1/reports/sales.csv", s.guarded("GET", "/api/v1/reports/sales.csv", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		q := r.URL.Query()
+		// Validate date range first before streaming headers
+		if _, err := s.Reports.GetSalesReport(r.Context(), *claims, q.Get("from"), q.Get("to"), "", 1); err != nil {
+			s.respond(w, r, http.StatusOK, nil, err)
+			return
+		}
+		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
+		w.Header().Set("Content-Disposition", `attachment; filename="sales_`+q.Get("from")+`_`+q.Get("to")+`.csv"`)
+		w.WriteHeader(http.StatusOK)
+		_ = s.Reports.StreamSalesReportCSV(r.Context(), *claims, q.Get("from"), q.Get("to"), w)
+	}))
+
+	// Default-deny catch-all for any unmapped API route (never falls through to SPA HTML)
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {
 		writeJSON(w, http.StatusNotFound, map[string]any{
 			"error": map[string]string{"code": "NOT_FOUND", "message": "API route not found"},
 		})
 	})
+
+	// Static React + Vite PWA serving (distroless production single-binary mode)
+	s.mux.HandleFunc("/", s.serveStaticSPA)
+}
+
+func (s *Server) serveStaticSPA(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/api/") {
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"error": map[string]string{"code": "NOT_FOUND", "message": "API route not found"},
+		})
+		return
+	}
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{
+			"error": map[string]string{"code": "METHOD_NOT_ALLOWED", "message": "Method not allowed"},
+		})
+		return
+	}
+	staticDir := strings.TrimSpace(s.Cfg.StaticDir)
+	if staticDir == "" {
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"error": map[string]string{"code": "NOT_FOUND", "message": "Not found"},
+		})
+		return
+	}
+	absRoot, err := filepath.Abs(staticDir)
+	if err != nil {
+		http.NotFound(w, r)
+		return
+	}
+	indexPath := filepath.Join(absRoot, "index.html")
+	if _, err := os.Stat(indexPath); err != nil {
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"error": map[string]string{"code": "NOT_FOUND", "message": "Not found"},
+		})
+		return
+	}
+
+	cleaned := filepath.Clean("/" + r.URL.Path)
+	rel := strings.TrimPrefix(cleaned, "/")
+	if rel != "" {
+		candidate := filepath.Join(absRoot, filepath.FromSlash(rel))
+		if strings.HasPrefix(candidate, absRoot+string(filepath.Separator)) {
+			if info, statErr := os.Stat(candidate); statErr == nil && !info.IsDir() {
+				if strings.HasPrefix(cleaned, "/assets/") {
+					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+				} else if cleaned == "/sw.js" || cleaned == "/manifest.webmanifest" {
+					w.Header().Set("Cache-Control", "no-cache")
+				}
+				http.ServeFile(w, r, candidate)
+				return
+			}
+		}
+	}
+
+	w.Header().Set("Cache-Control", "no-cache")
+	http.ServeFile(w, r, indexPath)
 }
 
 func (s *Server) guarded(method, pattern string, next func(http.ResponseWriter, *http.Request, *auth.SessionClaims)) http.HandlerFunc {

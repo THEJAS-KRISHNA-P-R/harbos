@@ -251,10 +251,17 @@ if [ "$MODE" = "--start-only" ]; then
   exit 0
 fi
 
-# 5. Execute full test suite + RLS verification through PgBouncer
+# 5. Execute Go race test suite + full test suite + RLS verification through PgBouncer
 export DATABASE_URL="postgresql://${APP_USER}:${APP_PASS}@127.0.0.1:${BOUNCER_PORT}/${DB_NAME}"
 export DATABASE_PLATFORM_URL="postgresql://${PLATFORM_USER}:${PLATFORM_PASS}@${DB_HOST}:${DB_PORT}/${DB_NAME}"
+export DATABASE_URL_TEST="${DATABASE_URL}"
 export NODE_OPTIONS="--throw-deprecation"
+
+if command -v go >/dev/null 2>&1; then
+  echo "[pgbouncer] Running Go backend race test suite through PgBouncer (port ${BOUNCER_PORT})..."
+  go -C backend vet ./...
+  go -C backend test -race -count=1 ./...
+fi
 
 echo "[pgbouncer] Running full test suite (npm test) through PgBouncer..."
 npm test

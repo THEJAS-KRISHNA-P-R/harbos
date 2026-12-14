@@ -44,6 +44,12 @@ jobs:
           node-version-file: '.nvmrc'
           cache: npm
 
+      - name: Setup Go 1.24.4
+        uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b # v5.4.0
+        with:
+          go-version: '1.24.4'
+          cache-dependency-path: backend/go.sum
+
       - name: Verify GitHub Action Pins
         run: npx tsx scripts/check-actions.ts
 
@@ -60,6 +66,12 @@ jobs:
 
       - name: Production Dependency Vulnerability Audit
         run: npm audit --omit=dev --audit-level=high
+
+      - name: Go Backend Vet, Build & Race Tests
+        run: |
+          go -C backend vet ./...
+          go -C backend build ./...
+          go -C backend test -race -count=1 ./...
 
       - name: Typecheck, i18n, Empty-Catch Gate, Boundaries, WCAG Contrast & Deploy Manifests
         run: |

@@ -97,13 +97,21 @@ jobs:
           node-version-file: '.nvmrc'
           cache: 'npm'
 
+      - name: Set up Go 1.24.4
+        uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b # v5.4.0
+        with:
+          go-version: '1.24.4'
+          cache-dependency-path: backend/go.sum
+
       - name: Install dependencies
         run: npm ci
 
       # The full test suite already passed for this exact SHA (verify-ci-green). Re-run only the cheap,
       # DB-free gates here so the deploy cannot drift from what CI approved.
-      - name: Static gates (typecheck, action pins, deploy manifests)
+      - name: Static gates (Go build, typecheck, action pins, deploy manifests)
         run: |
+          go -C backend vet ./...
+          go -C backend build ./...
           npm run lint
           npm run check:actions
           npm run check:deploy

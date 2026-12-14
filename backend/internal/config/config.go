@@ -39,6 +39,8 @@ type Config struct {
 	SentryRelease            string
 	SSEHeartbeatSeconds      int
 	DefaultTimezone          string
+	StaticDir                string
+	BankVerificationProvider string
 }
 
 func randomHex(n int) string {
@@ -92,8 +94,8 @@ func Parse(getenv func(string) string) (Config, error) {
 		return Config{}, errors.New("OTP_DEV_ECHO=true is forbidden in production")
 	}
 
-	jwtSecret := get("JWT_SECRET", "")
-	qrSecret := get("QR_SIGNING_SECRET", "")
+	jwtSecret := get("JWT_ACCESS_SECRET", get("JWT_SECRET", ""))
+	qrSecret := get("QR_HMAC_SECRET", get("QR_SIGNING_SECRET", ""))
 	paySecret := get("PAYMENTS_WEBHOOK_SECRET", "")
 	nodalSecret := get("BANK_NODAL_WEBHOOK_SECRET", "")
 	encKey := get("APP_ENCRYPTION_KEY", "")
@@ -122,35 +124,38 @@ func Parse(getenv func(string) string) (Config, error) {
 
 	paymentsProvider := strings.ToLower(get("PAYMENTS_PROVIDER", "local_test"))
 	smsProvider := strings.ToLower(get("SMS_PROVIDER", "console"))
+	bankVerifProvider := strings.ToLower(get("BANK_VERIFICATION_PROVIDER", "manual_only"))
 
 	cfg := Config{
-		AppEnv:                 env,
-		Port:                   port,
-		DatabaseURL:            dbURL,
-		PlatformDatabaseURL:    platURL,
-		ReadDatabaseURL:        readURL,
-		RLSPlatformMode:        rlsMode,
-		DemoMode:               demoMode,
-		OTPDevEcho:             otpDevEcho,
-		JWTSecret:              jwtSecret,
-		QRSigningSecret:        qrSecret,
-		PaymentsWebhookSecret:  paySecret,
-		BankNodalWebhookSecret: nodalSecret,
-		AppEncryptionKey:       encKey,
-		PaymentsProvider:       paymentsProvider,
-		RazorpayKeyID:          get("RAZORPAY_KEY_ID", ""),
-		RazorpayKeySecret:      get("RAZORPAY_KEY_SECRET", ""),
-		SMSProvider:            smsProvider,
-		MSG91AuthKey:           get("MSG91_AUTH_KEY", ""),
-		MSG91SenderID:          get("MSG91_SENDER_ID", "HRBROS"),
-		MSG91OTPTemplateID:     get("MSG91_OTP_TEMPLATE_ID", ""),
-		MSG91LotSoldTemplateID: get("MSG91_LOT_SOLD_TEMPLATE_ID", ""),
-		MSG91PayoutTemplateID:  get("MSG91_PAYOUT_READY_TEMPLATE_ID", ""),
-		SentryDSN:              get("SENTRY_DSN", ""),
-		SentryEnvironment:      get("SENTRY_ENVIRONMENT", env),
-		SentryRelease:          get("SENTRY_RELEASE", "harbouros-go@1.0.0"),
-		SSEHeartbeatSeconds:    15,
-		DefaultTimezone:        get("DEFAULT_TIMEZONE", "Asia/Kolkata"),
+		AppEnv:                   env,
+		Port:                     port,
+		DatabaseURL:              dbURL,
+		PlatformDatabaseURL:      platURL,
+		ReadDatabaseURL:          readURL,
+		RLSPlatformMode:          rlsMode,
+		DemoMode:                 demoMode,
+		OTPDevEcho:               otpDevEcho,
+		JWTSecret:                jwtSecret,
+		QRSigningSecret:          qrSecret,
+		PaymentsWebhookSecret:    paySecret,
+		BankNodalWebhookSecret:   nodalSecret,
+		AppEncryptionKey:         encKey,
+		PaymentsProvider:         paymentsProvider,
+		RazorpayKeyID:            get("RAZORPAY_KEY_ID", ""),
+		RazorpayKeySecret:        get("RAZORPAY_KEY_SECRET", ""),
+		SMSProvider:              smsProvider,
+		MSG91AuthKey:             get("MSG91_AUTH_KEY", ""),
+		MSG91SenderID:            get("MSG91_SENDER_ID", "HARBOS"),
+		MSG91OTPTemplateID:       get("MSG91_OTP_TEMPLATE_ID", ""),
+		MSG91LotSoldTemplateID:   get("MSG91_LOT_SOLD_TEMPLATE_ID", ""),
+		MSG91PayoutTemplateID:    get("MSG91_PAYOUT_READY_TEMPLATE_ID", ""),
+		SentryDSN:                get("SENTRY_DSN", ""),
+		SentryEnvironment:        get("SENTRY_ENVIRONMENT", env),
+		SentryRelease:            get("SENTRY_RELEASE", "harbouros-go@1.0.0"),
+		SSEHeartbeatSeconds:      15,
+		DefaultTimezone:          get("DEFAULT_TIMEZONE", "Asia/Kolkata"),
+		StaticDir:                get("STATIC_DIR", "dist"),
+		BankVerificationProvider: bankVerifProvider,
 	}
 
 	if err := validate(cfg); err != nil {
@@ -167,8 +172,8 @@ func validate(cfg Config) error {
 		name string
 		val  string
 	}{
-		{"JWT_SECRET", cfg.JWTSecret},
-		{"QR_SIGNING_SECRET", cfg.QRSigningSecret},
+		{"JWT_ACCESS_SECRET", cfg.JWTSecret},
+		{"QR_HMAC_SECRET", cfg.QRSigningSecret},
 		{"PAYMENTS_WEBHOOK_SECRET", cfg.PaymentsWebhookSecret},
 		{"BANK_NODAL_WEBHOOK_SECRET", cfg.BankNodalWebhookSecret},
 		{"APP_ENCRYPTION_KEY", cfg.AppEncryptionKey},
@@ -197,10 +202,16 @@ func validate(cfg Config) error {
 		if cfg.DatabaseURL == cfg.PlatformDatabaseURL {
 			return errors.New("DATABASE_URL (harbour_app) and DATABASE_PLATFORM_URL (harbour_platform) must be distinct in production")
 		}
+		if cfg.SMSProvider == "console" {
+			return errors.New("SMS_PROVIDER=console is forbidden in production (configure msg91)")
+		}
 		if cfg.SMSProvider == "msg91" {
 			if cfg.MSG91AuthKey == "" || cfg.MSG91OTPTemplateID == "" || cfg.MSG91LotSoldTemplateID == "" || cfg.MSG91PayoutTemplateID == "" {
 				return errors.New("MSG91_AUTH_KEY, MSG91_OTP_TEMPLATE_ID, MSG91_LOT_SOLD_TEMPLATE_ID, and MSG91_PAYOUT_READY_TEMPLATE_ID are required in production when SMS_PROVIDER=msg91")
 			}
+		}
+		if cfg.PaymentsProvider == "local_test" {
+			return errors.New("PAYMENTS_PROVIDER=local_test is forbidden in production (configure razorpay)")
 		}
 		if cfg.PaymentsProvider == "razorpay" && (cfg.RazorpayKeyID == "" || cfg.RazorpayKeySecret == "") {
 			return errors.New("RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are required when PAYMENTS_PROVIDER=razorpay")

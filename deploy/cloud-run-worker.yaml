@@ -23,7 +23,7 @@ spec:
       timeoutSeconds: 30
       containers:
         - image: IMAGE_PLACEHOLDER
-          command: ["node", "dist/server/worker.js"]
+          command: ["/usr/local/bin/harbouros-worker"]
           resources:
             limits:
               cpu: "1000m"
@@ -32,7 +32,7 @@ spec:
             - name: http1
               containerPort: 8080
           env:
-            - name: NODE_ENV
+            - name: APP_ENV
               value: "production"
             - name: DEMO_MODE
               value: "false"

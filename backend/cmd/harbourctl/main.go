@@ -6,7 +6,9 @@ import (
 	"flag"
 	"fmt"
 	"log"
+	"net/http"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/harbouros/backend/internal/config"
@@ -17,15 +19,37 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatalf("usage: harbourctl <migrate|apply-owner-rls|admin-bootstrap|verify-ledger|export-data> [flags]")
+		log.Fatalf("usage: harbourctl <check-config|healthcheck|migrate|apply-owner-rls|admin-bootstrap|verify-ledger|export-data> [flags]")
 	}
 	cmd := os.Args[1]
 	args := os.Args[2:]
+
+	if cmd == "healthcheck" {
+		port := strings.TrimSpace(os.Getenv("PORT"))
+		if port == "" {
+			port = "8080"
+		}
+		client := &http.Client{Timeout: 3 * time.Second}
+		resp, err := client.Get("http://127.0.0.1:" + port + "/readyz")
+		if err != nil {
+			log.Fatalf("healthcheck failed: %v", err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+			log.Fatalf("healthcheck unhealthy: status=%d", resp.StatusCode)
+		}
+		return
+	}
 
 	cfg, err := config.Parse(os.Getenv)
 	if err != nil {
 		log.Fatalf("config error: %v", err)
 	}
+	if cmd == "check-config" {
+		fmt.Printf("GO_CONFIG_OK env=%s rls=%s demo=%v\n", cfg.AppEnv, cfg.RLSPlatformMode, cfg.DemoMode)
+		return
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
