@@ -1,47 +1,54 @@
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 
 const rootDir = process.cwd();
-const esbuildBin = path.join(
-  rootDir,
-  'node_modules',
-  '.bin',
-  process.platform === 'win32' ? 'esbuild.cmd' : 'esbuild'
-);
+const backendDir = path.join(rootDir, 'backend');
+const binDir = path.join(backendDir, 'bin');
+fs.mkdirSync(binDir, { recursive: true });
 
-if (!fs.existsSync(esbuildBin)) {
+function resolveGoBinary() {
+  for (const candidate of ['go', '/tmp/go/bin/go', '/usr/local/go/bin/go']) {
+    const res = spawnSync(candidate, ['version'], { encoding: 'utf8' });
+    if (res.status === 0) {
+      return candidate;
+    }
+  }
+  return null;
+}
+
+const binaries = [
+  { name: 'harbouros-api', pkg: './cmd/harbouros-api' },
+  { name: 'harbouros-worker', pkg: './cmd/harbouros-worker' },
+  { name: 'harbourctl', pkg: './cmd/harbourctl' },
+];
+
+const goBin = resolveGoBinary();
+if (!goBin) {
+  const allPresent = binaries.every((b) => fs.existsSync(path.join(binDir, b.name)));
+  if (allPresent) {
+    console.log('[build:server] Go toolchain not on PATH; using prebuilt Go binaries in backend/bin/.');
+    process.exit(0);
+  }
   throw new Error(
-    `[build:server] esbuild binary not found at ${esbuildBin}. Run npm ci first.`
+    '[build:server] Go toolchain not found (checked go, /tmp/go/bin/go, /usr/local/go/bin/go) and backend/bin/ binaries are missing.'
   );
 }
 
-const outDir = path.join(rootDir, 'dist', 'server');
-fs.mkdirSync(outDir, { recursive: true });
+const env = {
+  ...process.env,
+  CGO_ENABLED: '0',
+  GOPATH: process.env.GOPATH ?? '/tmp/gopath',
+  GOCACHE: process.env.GOCACHE ?? '/tmp/gocache',
+};
 
-execFileSync(
-  esbuildBin,
-  [
-    'src/server/entry/web.ts',
-    'src/server/entry/worker.ts',
-    '--bundle',
-    '--platform=node',
-    '--target=node22',
-    '--format=esm',
-    '--packages=external',
-    '--tsconfig=tsconfig.json',
-    '--define:__HARBOUROS_PROD_BUNDLE__=true',
-    '--minify',
-    `--outdir=${outDir}`,
-  ],
-  { stdio: 'inherit', cwd: rootDir }
-);
-
-for (const name of ['web.js', 'worker.js']) {
-  const full = path.join(outDir, name);
-  if (!fs.existsSync(full)) {
-    throw new Error(`[build:server] Expected server bundle missing: ${full}`);
-  }
-  const kb = (fs.statSync(full).size / 1024).toFixed(1);
-  console.log(`[build:server] Bundled dist/server/${name} (${kb} KB)`);
+for (const bin of binaries) {
+  const outPath = path.join(binDir, bin.name);
+  execFileSync(
+    goBin,
+    ['-C', backendDir, 'build', '-trimpath', '-ldflags=-s -w', '-o', outPath, bin.pkg],
+    { stdio: 'inherit', cwd: rootDir, env }
+  );
+  const mb = (fs.statSync(outPath).size / (1024 * 1024)).toFixed(2);
+  console.log(`[build:server] Compiled Go binary backend/bin/${bin.name} (${mb} MB)`);
 }

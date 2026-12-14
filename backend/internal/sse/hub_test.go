@@ -16,7 +16,8 @@ import (
 func TestHubFloorIsolationRingBufferAndReplay(t *testing.T) {
 	hub := sse.NewHub(50*time.Millisecond, 3)
 
-	// Publish 5 events on floor A (ring buffer max=3 keeps last 3: IDs 3,4,5) + 1 on floor B + 1 on foreign tenant
+	// Publish 5 events on floor A + 1 on floor B + 1 on foreign tenant.
+	// Ring buffer is tenant-scoped (max=3), so ten-a retains {n:4 (FLR-A), n:5 (FLR-A), floor:B (FLR-B)}.
 	for i := 1; i <= 5; i++ {
 		hub.Publish("ten-a", "FLR-A", "BID", fmt.Sprintf(`{"n":%d}`, i))
 	}
@@ -25,16 +26,21 @@ func TestHubFloorIsolationRingBufferAndReplay(t *testing.T) {
 
 	t.Run("ring buffer bounds history and isolates floor+tenant", func(t *testing.T) {
 		replay := hub.ReplaySince("ten-a", "FLR-A", 0)
-		if len(replay) != 3 {
-			t.Fatalf("expected 3 buffered events for FLR-A, got %d", len(replay))
+		if len(replay) != 2 {
+			t.Fatalf("expected 2 buffered FLR-A events (3rd slot is FLR-B), got %d", len(replay))
 		}
-		if replay[0].Payload != `{"n":3}` || replay[2].Payload != `{"n":5}` {
+		if replay[0].Payload != `{"n":4}` || replay[1].Payload != `{"n":5}` {
 			t.Fatalf("unexpected ring buffer contents: %+v", replay)
 		}
-		// Replay strictly after event ID of replay[1]
-		after := hub.ReplaySince("ten-a", "FLR-A", replay[1].ID)
-		if len(after) != 1 || after[0].ID != replay[2].ID {
-			t.Fatalf("expected 1 event after %d, got %+v", replay[1].ID, after)
+		// Replay strictly after event ID of replay[0]
+		after := hub.ReplaySince("ten-a", "FLR-A", replay[0].ID)
+		if len(after) != 1 || after[0].ID != replay[1].ID {
+			t.Fatalf("expected 1 event after %d, got %+v", replay[0].ID, after)
+		}
+		// Floor B sees only its own event
+		floorB := hub.ReplaySince("ten-a", "FLR-B", 0)
+		if len(floorB) != 1 || floorB[0].Payload != `{"floor":"B"}` {
+			t.Fatalf("floor B isolation failed: %+v", floorB)
 		}
 		// Foreign tenant sees only its own event
 		foreign := hub.ReplaySince("ten-b", "FLR-A", 0)

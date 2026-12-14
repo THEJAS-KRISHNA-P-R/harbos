@@ -51,7 +51,7 @@ func TestAuctionMultiFloorBidsDutchRaceAndOversellGuard(t *testing.T) {
 		}
 		// Bid on uninspected/non-active lot rejected
 		_, err = env.Auction.PlaceBid(ctx, h.BuyerKLClaims, auction.PlaceBidInput{
-			FloorID: h.FloorA, LotID: uninspected.LotID, BuyerID: h.BuyerKL.BuyerID, PricePerKgPaise: 50000,
+			FloorID: h.FloorA, LotID: uninspected.LotID, BuyerID: h.BuyerKL.BuyerID, BoxesRequested: 4, PricePerKgPaise: 50000,
 		})
 		if err == nil {
 			t.Fatal("expected error bidding on uninspected non-active lot")
@@ -63,19 +63,19 @@ func TestAuctionMultiFloorBidsDutchRaceAndOversellGuard(t *testing.T) {
 		}
 		// Below floor price (40000) under BLOCK -> rejected
 		_, err = env.Auction.PlaceBid(ctx, h.BuyerKLClaims, auction.PlaceBidInput{
-			FloorID: h.FloorA, LotID: lot.LotID, BuyerID: h.BuyerKL.BuyerID, PricePerKgPaise: 35000,
+			FloorID: h.FloorA, LotID: lot.LotID, BuyerID: h.BuyerKL.BuyerID, BoxesRequested: 5, PricePerKgPaise: 35000,
 		})
 		testkit.AssertAppErr(t, err, http.StatusUnprocessableEntity, "")
 
 		// Valid opening bid
 		if _, err := env.Auction.PlaceBid(ctx, h.BuyerKLClaims, auction.PlaceBidInput{
-			FloorID: h.FloorA, LotID: lot.LotID, BuyerID: h.BuyerKL.BuyerID, PricePerKgPaise: 45000,
+			FloorID: h.FloorA, LotID: lot.LotID, BuyerID: h.BuyerKL.BuyerID, BoxesRequested: 5, PricePerKgPaise: 45000,
 		}); err != nil {
 			t.Fatalf("opening bid failed: %v", err)
 		}
 		// Below minimum increment (45100 < 45000+500) -> rejected
 		_, err = env.Auction.PlaceBid(ctx, h.BuyerKLClaims, auction.PlaceBidInput{
-			FloorID: h.FloorA, LotID: lot.LotID, BuyerID: h.BuyerTN.BuyerID, PricePerKgPaise: 45100,
+			FloorID: h.FloorA, LotID: lot.LotID, BuyerID: h.BuyerTN.BuyerID, BoxesRequested: 5, PricePerKgPaise: 45100,
 		})
 		testkit.AssertAppErr(t, err, http.StatusUnprocessableEntity, "")
 

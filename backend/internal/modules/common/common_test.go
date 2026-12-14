@@ -69,7 +69,7 @@ func TestNewIDAndSHA256Hex(t *testing.T) {
 	seen := map[string]bool{}
 	for i := 0; i < 100; i++ {
 		id := common.NewID("lot")
-		if !strings.HasPrefix(id, "lot_") || seen[id] {
+		if !strings.HasPrefix(id, "lot-") || seen[id] {
 			t.Fatalf("unexpected or duplicate ID: %s", id)
 		}
 		seen[id] = true

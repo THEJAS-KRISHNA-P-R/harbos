@@ -54,12 +54,17 @@ func TestPayoutsKYCVaultFileFormatsAndCompensatingReversal(t *testing.T) {
 			if err != nil || strings.Contains(ba.AccountMasked, acctNo[:6]) {
 				t.Fatalf("RegisterBankAccount failed or leaked plaintext: err=%v ba=%+v", err, ba)
 			}
-			// Self-verification MUST fail with 403
-			_, err = env.Payouts.VerifyBankAccount(ctx, h.Accountant1, ba.BankAccountID, "MANUAL_DUAL_OPERATOR", "REF-SELF", "self check")
-			testkit.AssertAppErr(t, err, http.StatusForbidden, "")
+			// Step 1: Primary verifier advances PENDING -> PENDING_SECOND_APPROVAL
+			step1, err := env.Payouts.VerifyBankAccount(ctx, h.Accountant1, ba.BankAccountID, "DUAL_OPERATOR_MANUAL", "", "Primary passbook check")
+			if err != nil || step1.VerificationStatus != "PENDING_SECOND_APPROVAL" {
+				t.Fatalf("primary VerifyBankAccount failed: err=%v step1=%+v", err, step1)
+			}
+			// Self second-verification MUST fail with 403 TWO_PERSON_KYC_REQUIRED
+			_, err = env.Payouts.VerifyBankAccount(ctx, h.Accountant1, ba.BankAccountID, "DUAL_OPERATOR_MANUAL", "", "self second check")
+			testkit.AssertAppErr(t, err, http.StatusForbidden, "TWO_PERSON_KYC_REQUIRED")
 
-			// Second operator verifies KYC
-			ver, err := env.Payouts.VerifyBankAccount(ctx, h.Accountant2, ba.BankAccountID, "MANUAL_DUAL_OPERATOR", "REF-PASSBOOK", "Verified passbook")
+			// Step 2: Second operator completes KYC -> VERIFIED
+			ver, err := env.Payouts.VerifyBankAccount(ctx, h.Accountant2, ba.BankAccountID, "DUAL_OPERATOR_MANUAL", "", "Verified passbook")
 			if err != nil || ver.VerificationStatus != "VERIFIED" {
 				t.Fatalf("VerifyBankAccount failed: err=%v ver=%+v", err, ver)
 			}

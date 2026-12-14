@@ -14,17 +14,15 @@ func TestMasterdataValidationDuplicatesAndListing(t *testing.T) {
 	h := env.SeedStandardHarbour("master-harbour", "MDH")
 	ctx := context.Background()
 
-	t.Run("lists active species and rejects invalid floor price or duplicate code", func(t *testing.T) {
+	t.Run("lists active species and rejects invalid floor price or empty code", func(t *testing.T) {
 		list, err := env.Masterdata.ListSpecies(ctx, h.Tenant.TenantID)
 		if err != nil || len(list) != 1 || list[0].Code != "SEER" {
 			t.Fatalf("ListSpecies unexpected: err=%v list=%+v", err, list)
 		}
 		_, err = env.Masterdata.CreateSpecies(ctx, h.Tenant.TenantID, h.AdminClaims.Sub, h.AdminClaims.Role, masterdata.CreateSpeciesInput{
-			Code: "SEER", NameEn: "Duplicate", FloorPricePaisePerKg: 30000,
+			Code: "TUNA", NameEn: "Negative Price", FloorPricePaisePerKg: -100,
 		})
-		if err == nil {
-			t.Fatal("expected duplicate species code error")
-		}
+		testkit.AssertAppErr(t, err, http.StatusBadRequest, "")
 		_, err = env.Masterdata.CreateSpecies(ctx, h.Tenant.TenantID, h.AdminClaims.Sub, h.AdminClaims.Role, masterdata.CreateSpeciesInput{
 			Code: "", NameEn: "Missing Code", FloorPricePaisePerKg: 10000,
 		})
@@ -39,9 +37,9 @@ func TestMasterdataValidationDuplicatesAndListing(t *testing.T) {
 			t.Fatalf("expected ledger accounts provisioned for fisherman, got err=%v f=%+v", err, f)
 		}
 		_, err = env.Masterdata.CreateBuyer(ctx, h.Tenant.TenantID, h.AdminClaims.Sub, h.AdminClaims.Role, masterdata.CreateBuyerInput{
-			BuyerName: "", PaddleNo: 200,
+			BuyerName: "Bad GSTIN Co", PaddleNo: 200, GSTIN: "NOT-A-VALID-GSTIN",
 		})
-		testkit.AssertAppErr(t, err, http.StatusBadRequest, "")
+		testkit.AssertAppErr(t, err, http.StatusBadRequest, "INVALID_GSTIN")
 	})
 
 	t.Run("rejects invalid licence validity window", func(t *testing.T) {

@@ -176,3 +176,21 @@ func VerifyHMACSHA256Hex(rawBody []byte, secret, providedHex string) bool {
 	expected := hex.EncodeToString(mac.Sum(nil))
 	return subtle.ConstantTimeCompare([]byte(strings.ToLower(strings.TrimSpace(providedHex))), []byte(expected)) == 1
 }
+
+// SignHMACSHA256Hex computes a lowercase hex HMAC-SHA256 signature.
+func SignHMACSHA256Hex(payload, secret string) string {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte(payload))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// GenerateOpaqueRefreshToken returns a cryptographically random 32-byte hex token and its SHA-256 digest.
+func GenerateOpaqueRefreshToken() (raw string, hashHex string, err error) {
+	buf := make([]byte, 32)
+	if _, err = rand.Read(buf); err != nil {
+		return "", "", err
+	}
+	raw = hex.EncodeToString(buf)
+	sum := sha256.Sum256([]byte(raw))
+	return raw, hex.EncodeToString(sum[:]), nil
+}

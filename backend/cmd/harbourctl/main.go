@@ -115,6 +115,16 @@ func main() {
 			os.Exit(2)
 		}
 
+	case "seed-demo":
+		if cfg.AppEnv == "production" || !cfg.DemoMode {
+			log.Fatal("seed-demo refused: requires DEMO_MODE=true and APP_ENV!=production")
+		}
+		seeded, err := tenancy.SeedDemoHarbour(ctx, pools, cfg.QRSigningSecret, cfg.AppEncryptionKey, time.Now().UTC())
+		if err != nil {
+			log.Fatalf("seed-demo failed: %v", err)
+		}
+		fmt.Printf("seed-demo ok: tenant=%s newlySeeded=%v\n", tenancy.DemoTenantID, seeded)
+
 	case "export-data":
 		fs := flag.NewFlagSet("export-data", flag.ExitOnError)
 		tenantID := fs.String("tenant", "", "Tenant ID to export")

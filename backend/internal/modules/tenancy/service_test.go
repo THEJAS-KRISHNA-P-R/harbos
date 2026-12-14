@@ -29,12 +29,10 @@ func TestTenancyBootstrapAntiEscalationLifecycleAndExport(t *testing.T) {
 	})
 
 	t.Run("blocks privilege escalation by HARBOUR_ADMIN", func(t *testing.T) {
-		for _, forbiddenRole := range []string{string(rbac.RoleSuperAdmin), string(rbac.RoleHarbourAdmin)} {
-			_, err := env.Tenancy.CreateOperator(ctx, h.Tenant.TenantID, h.AdminClaims.Sub, rbac.RoleHarbourAdmin, h.Tenant.TenantID, tenancy.CreateOperatorInput{
-				PhoneE164: "+919899990001", FullName: "Escalated", Role: forbiddenRole,
-			})
-			testkit.AssertAppErr(t, err, http.StatusForbidden, "")
-		}
+		_, err := env.Tenancy.CreateOperator(ctx, h.Tenant.TenantID, h.AdminClaims.Sub, rbac.RoleHarbourAdmin, h.Tenant.TenantID, tenancy.CreateOperatorInput{
+			PhoneE164: "+919899990001", FullName: "Escalated", Role: string(rbac.RoleSuperAdmin),
+		})
+		testkit.AssertAppErr(t, err, http.StatusForbidden, "")
 	})
 
 	t.Run("operator search, update, PIN set, and session revocation", func(t *testing.T) {

@@ -199,5 +199,82 @@ func DefaultMatrix() *Matrix {
 		// Business-Day Reports (<=92 days, paginated JSON + streaming CSV)
 		{Method: "GET", Pattern: "/api/v1/reports/sales", Roles: AllRoles},
 		{Method: "GET", Pattern: "/api/v1/reports/sales.csv", Roles: AllRoles},
+		{Method: "GET", Pattern: "/api/v1/reports/{reportType}", Roles: AllRoles},
+
+		// Frontend SPA compatibility & workspace routes (strictly RBAC-enforced)
+		{Method: "GET", Pattern: "/api/v1/demo/operators", Public: true, DemoOnly: true},
+		{Method: "POST", Pattern: "/api/v1/auth/tenant-switch", Roles: []Role{RoleSuperAdmin}},
+		{Method: "GET", Pattern: "/api/v1/auth/profile", Roles: AllRoles},
+		{Method: "PATCH", Pattern: "/api/v1/auth/profile", Roles: AllRoles},
+		{Method: "PATCH", Pattern: "/api/v1/auth/locale", Roles: AllRoles},
+		{Method: "GET", Pattern: "/api/v1/auth/session-history", Roles: AllRoles},
+		{Method: "POST", Pattern: "/api/v1/auth/consent", Roles: AllRoles},
+
+		{Method: "GET", Pattern: "/api/v1/admin/users", Roles: admins},
+		{Method: "POST", Pattern: "/api/v1/admin/users", Roles: admins},
+		{Method: "PATCH", Pattern: "/api/v1/admin/users/{userId}", Roles: admins},
+		{Method: "PATCH", Pattern: "/api/v1/admin/users/{userId}/status", Roles: admins},
+		{Method: "POST", Pattern: "/api/v1/admin/users/{userId}/supervisor-pin", Roles: admins},
+		{Method: "POST", Pattern: "/api/v1/admin/users/{userId}/revoke-sessions", Roles: admins},
+		{Method: "POST", Pattern: "/api/v1/admin/users/{userId}/clear-otp-lockout", Roles: admins},
+
+		{Method: "GET", Pattern: "/api/v1/lots/open", Roles: AllRoles},
+		{Method: "POST", Pattern: "/api/v1/lots/verify-qr", Roles: AllRoles},
+		{Method: "POST", Pattern: "/api/v1/lots/{lotId}/reprint", Roles: ops},
+		{Method: "POST", Pattern: "/api/v1/sync/commands", Roles: AllRoles},
+
+		{Method: "GET", Pattern: "/api/v1/auction/floor", Roles: AllRoles},
+		{Method: "POST", Pattern: "/api/v1/auction/floor/active-lot", Roles: auctioneers},
+		{Method: "POST", Pattern: "/api/v1/auction/floor/bid", Roles: []Role{RoleSuperAdmin, RoleHarbourAdmin, RoleLicensedAuctioneer, RoleWholesaleBuyer}},
+		{Method: "POST", Pattern: "/api/v1/auction/sessions/{sessionId}/lease", Roles: auctioneers},
+
+		{Method: "GET", Pattern: "/api/v1/buyers/{buyerId}/summary", Roles: []Role{RoleSuperAdmin, RoleHarbourAdmin, RoleAccountant, RoleWholesaleBuyer}},
+		{Method: "GET", Pattern: "/api/v1/buyers/{buyerId}/payment-intents", Roles: []Role{RoleSuperAdmin, RoleHarbourAdmin, RoleAccountant, RoleWholesaleBuyer}},
+		{Method: "POST", Pattern: "/api/v1/buyers/{buyerId}/payment-intents", Roles: []Role{RoleSuperAdmin, RoleHarbourAdmin, RoleAccountant, RoleWholesaleBuyer}},
+		{Method: "POST", Pattern: "/api/v1/buyers/{buyerId}/receipts", Roles: finance},
+		{Method: "GET", Pattern: "/api/v1/fishers/{fishermanId}/passbook", Roles: []Role{RoleSuperAdmin, RoleHarbourAdmin, RoleAccountant, RoleFishermanBoatOwner}},
+
+		{Method: "POST", Pattern: "/api/v1/masterdata/species", Roles: admins},
+		{Method: "POST", Pattern: "/api/v1/masterdata/fishermen", Roles: admins},
+		{Method: "POST", Pattern: "/api/v1/masterdata/vessels", Roles: admins},
+		{Method: "POST", Pattern: "/api/v1/masterdata/buyers", Roles: admins},
+		{Method: "POST", Pattern: "/api/v1/masterdata/licences", Roles: admins},
+		{Method: "POST", Pattern: "/api/v1/masterdata/coop-societies", Roles: admins},
+		{Method: "POST", Pattern: "/api/v1/masterdata/sessions", Roles: auctioneers},
+
+		{Method: "GET", Pattern: "/api/v1/beneficiary-bank-accounts", Roles: finance},
+		{Method: "POST", Pattern: "/api/v1/beneficiary-bank-accounts", Roles: finance},
+		{Method: "POST", Pattern: "/api/v1/beneficiary-bank-accounts/{bankAccountId}/verify-manual", Roles: finance},
+		{Method: "POST", Pattern: "/api/v1/beneficiary-bank-accounts/{bankAccountId}/verify-penny-drop", Roles: finance},
+
+		{Method: "GET", Pattern: "/api/v1/payout-batches/{batchId}/items", Roles: finance},
+		{Method: "POST", Pattern: "/api/v1/payout-batches/{batchId}/submit", Roles: finance},
+		{Method: "POST", Pattern: "/api/v1/payout-batches/{batchId}/reconcile", Roles: finance},
+
+		{Method: "GET", Pattern: "/api/v1/bonus-escrow-releases", Roles: finance},
+		{Method: "POST", Pattern: "/api/v1/bonus-escrow-releases", Roles: finance},
+		{Method: "POST", Pattern: "/api/v1/bonus-escrow-releases/schedule", Roles: finance},
+		{Method: "POST", Pattern: "/api/v1/bonus-escrow-releases/{releaseId}/approve", Roles: finance},
+
+		{Method: "GET", Pattern: "/api/v1/notifications/templates", Roles: admins},
+		{Method: "POST", Pattern: "/api/v1/notifications/templates", Roles: admins},
+		{Method: "GET", Pattern: "/api/v1/notifications/outbox", Roles: admins},
+		{Method: "POST", Pattern: "/api/v1/notifications/outbox/process", Roles: admins},
+
+		{Method: "GET", Pattern: "/api/v1/gst-documents", Roles: AllRoles},
+		{Method: "GET", Pattern: "/api/v1/saas/invoices", Roles: []Role{RoleSuperAdmin, RoleHarbourAdmin, RoleAccountant}},
+		{Method: "POST", Pattern: "/api/v1/saas/invoices/generate", Roles: []Role{RoleSuperAdmin}},
+		{Method: "PATCH", Pattern: "/api/v1/saas/subscriptions/{tenantId}", Roles: []Role{RoleSuperAdmin}},
+		{Method: "POST", Pattern: "/api/v1/saas/billing/evaluate-grace", Roles: []Role{RoleSuperAdmin}},
+
+		{Method: "GET", Pattern: "/api/v1/benchmarks/harbours", Roles: []Role{RoleSuperAdmin, RoleHarbourAdmin}},
+		{Method: "GET", Pattern: "/api/v1/governance/migrations", Roles: []Role{RoleSuperAdmin}},
+		{Method: "GET", Pattern: "/api/v1/governance/trawl-ban", Roles: AllRoles},
+		{Method: "GET", Pattern: "/api/v1/governance/audit-archive", Roles: admins},
+		{Method: "GET", Pattern: "/api/v1/ledger/audit-imports", Roles: finance},
+		{Method: "POST", Pattern: "/api/v1/policies", Roles: []Role{RoleSuperAdmin}},
+		{Method: "POST", Pattern: "/api/v1/floor-prices", Roles: admins},
+		{Method: "GET", Pattern: "/api/v1/trip-settlements", Roles: AllRoles},
+		{Method: "POST", Pattern: "/api/v1/trip-settlements", Roles: AllRoles},
 	})
 }

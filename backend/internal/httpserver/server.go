@@ -145,9 +145,6 @@ func (s *Server) registerRoutes() {
 	})
 
 	// Demo-gated routes strictly return 404 when DemoMode=false
-	s.mux.HandleFunc("POST /api/v1/auth/persona-switch", s.guarded("POST", "/api/v1/auth/persona-switch", func(w http.ResponseWriter, _ *http.Request, _ *auth.SessionClaims) {
-		writeJSON(w, http.StatusNotImplemented, map[string]any{"error": map[string]string{"code": "NOT_IMPLEMENTED", "message": "Demo persona switch disabled"}})
-	}))
 	s.mux.HandleFunc("POST /api/v1/engineering/proofs/{proofKind}", s.guarded("POST", "/api/v1/engineering/proofs/{proofKind}", func(w http.ResponseWriter, _ *http.Request, _ *auth.SessionClaims) {
 		writeJSON(w, http.StatusOK, map[string]any{"rolledBack": true, "mode": "demo-only"})
 	}))
@@ -173,20 +170,31 @@ func (s *Server) registerRoutes() {
 			return
 		}
 		res, err := s.Identity.VerifyOTP(r.Context(), body.PhoneE164, body.ChallengeID, body.OTP)
+		if err == nil {
+			s.setRefreshCookie(w, res.RefreshToken)
+		}
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/auth/refresh", s.guarded("POST", "/api/v1/auth/refresh", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
 		var body struct {
 			RefreshToken string `json:"refreshToken"`
 		}
-		if !decodeJSON(w, r, &body) {
-			return
+		_ = json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(&body)
+		tok := strings.TrimSpace(body.RefreshToken)
+		if tok == "" {
+			if c, err := r.Cookie("harbouros_refresh"); err == nil {
+				tok = strings.TrimSpace(c.Value)
+			}
 		}
-		res, err := s.Identity.RefreshSession(r.Context(), body.RefreshToken)
+		res, err := s.Identity.RefreshSession(r.Context(), tok)
+		if err == nil {
+			s.setRefreshCookie(w, res.RefreshToken)
+		}
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.guarded("POST", "/api/v1/auth/logout", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		err := s.Identity.Logout(r.Context(), claims.Sub)
+		s.clearRefreshCookie(w)
 		s.respond(w, r, http.StatusOK, map[string]any{"loggedOut": true}, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/auth/me", s.guarded("GET", "/api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request, claims *auth.SessionClaims) {
@@ -198,7 +206,7 @@ func (s *Server) registerRoutes() {
 
 	// --- Bootstrap, Metrics & SSE ---
 	s.mux.HandleFunc("GET /api/v1/bootstrap", s.guarded("GET", "/api/v1/bootstrap", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		res, err := s.Tenancy.GetRoleScopedBootstrap(r.Context(), *claims)
+		res, err := s.buildFullBootstrap(r.Context(), *claims)
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/metrics", s.guarded("GET", "/api/v1/metrics", func(w http.ResponseWriter, _ *http.Request, _ *auth.SessionClaims) {
@@ -729,6 +737,9 @@ func (s *Server) registerRoutes() {
 		w.WriteHeader(http.StatusOK)
 		_ = s.Reports.StreamSalesReportCSV(r.Context(), *claims, q.Get("from"), q.Get("to"), w)
 	}))
+
+	// Frontend SPA compatibility routes (strictly RBAC-enforced)
+	s.registerFrontendRoutes()
 
 	// Default-deny catch-all for any unmapped API route (never falls through to SPA HTML)
 	s.mux.HandleFunc("/api/", func(w http.ResponseWriter, _ *http.Request) {

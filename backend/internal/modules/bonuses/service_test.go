@@ -39,9 +39,9 @@ func TestBonusEscrowReleaseTwoPersonApprovalAndStatutoryReport(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Gross = 100kg * 50000 = 5,000,000 paise -> 2% bonus escrow = 100,000 paise
+	// Gross = 100kg * 50000 = 5,000,000 paise -> Act 16 §17(4) 0.75% bonus escrow = 37,500 paise
 	rel, err := env.Bonuses.InitiateRelease(ctx, h.Accountant1, "Annual Onam Bonus 2026", 2026, 8)
-	if err != nil || rel.Status != "PENDING_APPROVAL" || rel.TotalAmountPaise != 100000 {
+	if err != nil || rel.Status != "PENDING_SECOND_APPROVAL" || rel.TotalAmountPaise != 37500 {
 		t.Fatalf("InitiateRelease unexpected: err=%v rel=%+v", err, rel)
 	}
 
@@ -51,12 +51,12 @@ func TestBonusEscrowReleaseTwoPersonApprovalAndStatutoryReport(t *testing.T) {
 
 	// Second approver releases escrow to fisherman payable ledger
 	approved, err := env.Bonuses.ApproveRelease(ctx, h.AdminClaims, rel.ReleaseID, "Board Resolution #12")
-	if err != nil || approved.Status != "APPROVED" || approved.JournalID == nil || *approved.JournalID == "" {
+	if err != nil || approved.Status != "APPROVED_PAID" || approved.JournalID == nil || *approved.JournalID == "" {
 		t.Fatalf("ApproveRelease failed: err=%v approved=%+v", err, approved)
 	}
 
 	rep, err := env.Bonuses.GetStatutoryReport(ctx, h.Tenant.TenantID, rel.ReleaseID)
-	if err != nil || rep.TotalAmountPaise != 100000 || len(rep.Items) != 1 {
+	if err != nil || rep.TotalAmountPaise != 37500 || len(rep.Items) != 1 {
 		t.Fatalf("GetStatutoryReport failed: err=%v rep=%+v", err, rep)
 	}
 	env.AssertLedgerInvariants(h.Tenant.TenantID)

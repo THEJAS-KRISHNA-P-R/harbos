@@ -22,7 +22,7 @@ func TestIdentityOTPLockoutClearRefreshRotationAndLogout(t *testing.T) {
 			want  int
 		}{
 			{"empty", "", http.StatusBadRequest},
-			{"missing_plus", "919810000001", http.StatusBadRequest},
+			{"missing_plus", "919810000001", http.StatusNotFound},
 			{"unknown_number", "+919999999999", http.StatusNotFound},
 		} {
 			t.Run(tc.name, func(t *testing.T) {

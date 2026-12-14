@@ -346,6 +346,20 @@ func (s *Service) ExecuteDualKeyReversal(ctx context.Context, claims auth.Sessio
 			return common.ErrUnauthorized("INVALID_SUPERVISOR_PIN", "Second authorizer supervisor PIN is invalid")
 		}
 
+		// Prevent double-reversal of the same journal
+		var alreadyReversed bool
+		if err := tx.QueryRow(ctx, `
+			SELECT EXISTS(
+				SELECT 1 FROM ledger.journals
+				WHERE tenant_id = $1 AND reverses_journal_id = $2
+			)
+		`, claims.TenantID, originalJournalID).Scan(&alreadyReversed); err != nil {
+			return err
+		}
+		if alreadyReversed {
+			return common.ErrConflict("ALREADY_REVERSED", "Journal has already been reversed")
+		}
+
 		// Load original journal entries and invert every leg
 		rows, err := tx.Query(ctx, `
 			SELECT account_id, direction, amount_paise

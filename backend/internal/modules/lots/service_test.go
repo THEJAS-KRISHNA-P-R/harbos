@@ -53,7 +53,7 @@ func TestLotsLifecycleVoidWithdrawWeightCorrectionAndPagination(t *testing.T) {
 
 		l2 := weigh(4, 40000)
 		rej, err := env.Lots.InspectLot(ctx, h.InspectorClaims, l2.LotID, lots.InspectLotInput{Grade: "REJECTED_UNFIT", Notes: "Temp > 8C"})
-		if err != nil || rej.Status != "REJECTED_UNFIT" {
+		if err != nil || rej.Status != "BLOCKED_UNFIT" {
 			t.Fatalf("InspectLot REJECTED_UNFIT failed: err=%v lot=%+v", err, rej)
 		}
 		_, err = env.Auction.SetActiveLot(ctx, h.AuctioneerClaims, h.FloorA, l2.LotID, "PHYSICAL_SHOUT")

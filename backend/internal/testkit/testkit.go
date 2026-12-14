@@ -334,8 +334,8 @@ func (e *HarbourEnv) AssertLedgerInvariants(tenantID string) {
 				FROM ledger.entries
 				WHERE tenant_id = $1
 				GROUP BY journal_id
-				HAVING SUM(CASE WHEN entry_side = 'DEBIT' THEN amount_paise ELSE 0 END)
-				    <> SUM(CASE WHEN entry_side = 'CREDIT' THEN amount_paise ELSE 0 END)
+				HAVING SUM(CASE WHEN direction = 'DEBIT' THEN amount_paise ELSE 0 END)
+				    <> SUM(CASE WHEN direction = 'CREDIT' THEN amount_paise ELSE 0 END)
 			) bad
 		`, tenantID).Scan(&unbalanced); err != nil {
 			return err
