@@ -58,6 +58,7 @@ func Connect(ctx context.Context, appURL, platformURL, readURL string) (*Pools, 
 			appPool.Close()
 			return nil, fmt.Errorf("parse DATABASE_PLATFORM_URL: %w", err)
 		}
+		platCfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 		platPool, err = pgxpool.NewWithConfig(ctx, platCfg)
 		if err != nil {
 			appPool.Close()

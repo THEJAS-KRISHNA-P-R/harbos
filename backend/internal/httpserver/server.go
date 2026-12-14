@@ -3,43 +3,78 @@ package httpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
 	"github.com/harbouros/backend/internal/auth"
 	"github.com/harbouros/backend/internal/config"
 	"github.com/harbouros/backend/internal/db"
+	"github.com/harbouros/backend/internal/modules/auction"
+	"github.com/harbouros/backend/internal/modules/common"
+	"github.com/harbouros/backend/internal/modules/identity"
+	"github.com/harbouros/backend/internal/modules/ledger"
+	"github.com/harbouros/backend/internal/modules/lots"
+	"github.com/harbouros/backend/internal/modules/masterdata"
+	"github.com/harbouros/backend/internal/modules/tenancy"
 	"github.com/harbouros/backend/internal/observability"
 	"github.com/harbouros/backend/internal/rbac"
 	"github.com/harbouros/backend/internal/sse"
 )
 
 type Server struct {
-	Cfg      config.Config
-	Pools    *db.Pools
-	Matrix   *rbac.Matrix
-	Metrics  *observability.MetricsRegistry
-	Reporter observability.ErrorReporter
-	Hub      *sse.Hub
-	mux      *http.ServeMux
+	Cfg        config.Config
+	Pools      *db.Pools
+	Matrix     *rbac.Matrix
+	Metrics    *observability.MetricsRegistry
+	Reporter   observability.ErrorReporter
+	Hub        *sse.Hub
+	Identity   *identity.Service
+	Tenancy    *tenancy.Service
+	Masterdata *masterdata.Service
+	Lots       *lots.Service
+	Ledger     *ledger.Service
+	Auction    *auction.Service
+	Now        func() time.Time
+	mux        *http.ServeMux
 }
 
 func New(cfg config.Config, pools *db.Pools, reporter observability.ErrorReporter) *Server {
 	if reporter == nil {
 		reporter = observability.NoopErrorReporter{}
 	}
+	hub := sse.NewHub(time.Duration(cfg.SSEHeartbeatSeconds)*time.Second, 256)
 	s := &Server{
-		Cfg:      cfg,
-		Pools:    pools,
-		Matrix:   rbac.DefaultMatrix(),
-		Metrics:  observability.NewMetricsRegistry(),
-		Reporter: reporter,
-		Hub:      sse.NewHub(time.Duration(cfg.SSEHeartbeatSeconds)*time.Second, 256),
-		mux:      http.NewServeMux(),
+		Cfg:        cfg,
+		Pools:      pools,
+		Matrix:     rbac.DefaultMatrix(),
+		Metrics:    observability.NewMetricsRegistry(),
+		Reporter:   reporter,
+		Hub:        hub,
+		Identity:   identity.NewService(pools, cfg),
+		Tenancy:    tenancy.NewService(pools),
+		Masterdata: masterdata.NewService(pools),
+		Lots:       lots.NewService(pools, cfg.QRSigningSecret),
+		Ledger:     ledger.NewService(pools),
+		Auction:    auction.NewService(pools, hub),
+		Now:        time.Now,
+		mux:        http.NewServeMux(),
 	}
 	s.registerRoutes()
 	return s
+}
+
+// SetClock allows deterministic clock injection across all services (e.g. Dutch clock skew tests).
+func (s *Server) SetClock(fn func() time.Time) {
+	s.Now = fn
+	s.Identity.Now = fn
+	s.Tenancy.Now = fn
+	s.Masterdata.Now = fn
+	s.Lots.Now = fn
+	s.Ledger.Now = fn
+	s.Auction.Now = fn
 }
 
 func (s *Server) Handler() http.Handler {
@@ -66,33 +101,23 @@ func (s *Server) applySecurityHeaders(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) registerRoutes() {
+	// Health
 	s.mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]any{
-			"status":  "ok",
-			"service": "harbouros-go-api",
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "harbouros-go-api"})
 	})
-
 	s.mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
 		if s.Pools != nil && s.Pools.App != nil {
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
 			defer cancel()
 			if err := s.Pools.App.Ping(ctx); err != nil {
-				writeJSON(w, http.StatusServiceUnavailable, map[string]any{
-					"status": "degraded",
-					"error":  "database unreachable",
-				})
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "degraded", "error": "database unreachable"})
 				return
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{
-			"status":   "ok",
-			"service":  "harbouros-go-api",
-			"demoMode": s.Cfg.DemoMode,
-		})
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "harbouros-go-api", "demoMode": s.Cfg.DemoMode})
 	})
 
-	// Demo-gated routes strictly return 404 when DemoMode=false (always false in production).
+	// Demo-gated routes strictly return 404 when DemoMode=false
 	s.mux.HandleFunc("POST /api/v1/auth/persona-switch", s.guarded("POST", "/api/v1/auth/persona-switch", func(w http.ResponseWriter, _ *http.Request, _ *auth.SessionClaims) {
 		writeJSON(w, http.StatusNotImplemented, map[string]any{"error": map[string]string{"code": "NOT_IMPLEMENTED", "message": "Demo persona switch disabled"}})
 	}))
@@ -100,6 +125,55 @@ func (s *Server) registerRoutes() {
 		writeJSON(w, http.StatusOK, map[string]any{"rolledBack": true, "mode": "demo-only"})
 	}))
 
+	// --- Identity & Auth ---
+	s.mux.HandleFunc("POST /api/v1/auth/otp/request", s.guarded("POST", "/api/v1/auth/otp/request", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
+		var body struct {
+			PhoneE164 string `json:"phoneE164"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Identity.RequestOTP(r.Context(), body.PhoneE164)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/auth/otp/verify", s.guarded("POST", "/api/v1/auth/otp/verify", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
+		var body struct {
+			PhoneE164   string `json:"phoneE164"`
+			ChallengeID string `json:"challengeId"`
+			OTP         string `json:"otp"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Identity.VerifyOTP(r.Context(), body.PhoneE164, body.ChallengeID, body.OTP)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/auth/refresh", s.guarded("POST", "/api/v1/auth/refresh", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
+		var body struct {
+			RefreshToken string `json:"refreshToken"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Identity.RefreshSession(r.Context(), body.RefreshToken)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/auth/logout", s.guarded("POST", "/api/v1/auth/logout", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		err := s.Identity.Logout(r.Context(), claims.Sub)
+		s.respond(w, r, http.StatusOK, map[string]any{"loggedOut": true}, err)
+	}))
+	s.mux.HandleFunc("GET /api/v1/auth/me", s.guarded("GET", "/api/v1/auth/me", func(w http.ResponseWriter, _ *http.Request, claims *auth.SessionClaims) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"userId": claims.Sub, "tenantId": claims.TenantID, "role": claims.Role,
+			"fullName": claims.FullName, "phoneE164": claims.PhoneE164, "entityRefId": claims.EntityRefID,
+		})
+	}))
+
+	// --- Bootstrap, Metrics & SSE ---
+	s.mux.HandleFunc("GET /api/v1/bootstrap", s.guarded("GET", "/api/v1/bootstrap", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		res, err := s.Tenancy.GetRoleScopedBootstrap(r.Context(), *claims)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
 	s.mux.HandleFunc("GET /api/v1/metrics", s.guarded("GET", "/api/v1/metrics", func(w http.ResponseWriter, _ *http.Request, _ *auth.SessionClaims) {
 		s.Metrics.SetSSEClients(s.Hub.ClientCountsByTenant())
 		if s.Pools != nil {
@@ -110,10 +184,309 @@ func (s *Server) registerRoutes() {
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte(s.Metrics.RenderPrometheus()))
 	}))
-
 	s.mux.HandleFunc("GET /api/v1/events/stream", s.guarded("GET", "/api/v1/events/stream", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		floorID := strings.TrimSpace(r.URL.Query().Get("floorId"))
 		s.Hub.ServeStream(w, r, claims.TenantID, floorID)
+	}))
+
+	// --- Tenants & Operators ---
+	s.mux.HandleFunc("GET /api/v1/tenants", s.guarded("GET", "/api/v1/tenants", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
+		res, err := s.Tenancy.ListTenants(r.Context())
+		s.respond(w, r, http.StatusOK, map[string]any{"tenants": res}, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/tenants", s.guarded("POST", "/api/v1/tenants", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in tenancy.CreateTenantInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Tenancy.CreateTenant(r.Context(), claims.Sub, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenantId}/suspend", s.guarded("POST", "/api/v1/tenants/{tenantId}/suspend", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			Reason string `json:"reason"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Tenancy.SuspendTenant(r.Context(), claims.Sub, r.PathValue("tenantId"), body.Reason)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenantId}/reactivate", s.guarded("POST", "/api/v1/tenants/{tenantId}/reactivate", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		res, err := s.Tenancy.ReactivateTenant(r.Context(), claims.Sub, r.PathValue("tenantId"))
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenantId}/offboard", s.guarded("POST", "/api/v1/tenants/{tenantId}/offboard", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			Reason string `json:"reason"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Tenancy.OffboardTenant(r.Context(), claims.Sub, r.PathValue("tenantId"), body.Reason)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenantId}/export", s.guarded("GET", "/api/v1/tenants/{tenantId}/export", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
+		res, err := s.Tenancy.ExportTenantData(r.Context(), r.PathValue("tenantId"))
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/tenants/{tenantId}/users", s.guarded("POST", "/api/v1/tenants/{tenantId}/users", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in tenancy.CreateOperatorInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Tenancy.CreateOperator(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), r.PathValue("tenantId"), in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("GET /api/v1/operators", s.guarded("GET", "/api/v1/operators", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		res, err := s.Tenancy.ListOperators(r.Context(), claims.TenantID, r.URL.Query().Get("search"))
+		s.respond(w, r, http.StatusOK, map[string]any{"operators": res}, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/operators", s.guarded("POST", "/api/v1/operators", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in tenancy.CreateOperatorInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Tenancy.CreateOperator(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), claims.TenantID, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("PATCH /api/v1/operators/{userId}", s.guarded("PATCH", "/api/v1/operators/{userId}", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in tenancy.UpdateOperatorInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Tenancy.UpdateOperator(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), r.PathValue("userId"), in)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/operators/{userId}/revoke-sessions", s.guarded("POST", "/api/v1/operators/{userId}/revoke-sessions", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		err := s.Tenancy.RevokeOperatorSessions(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), r.PathValue("userId"))
+		s.respond(w, r, http.StatusOK, map[string]any{"revoked": true}, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/operators/{userId}/clear-otp-lockout", s.guarded("POST", "/api/v1/operators/{userId}/clear-otp-lockout", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		err := s.Tenancy.ClearOTPLockout(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), r.PathValue("userId"))
+		s.respond(w, r, http.StatusOK, map[string]any{"cleared": true}, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/operators/{userId}/supervisor-pin", s.guarded("POST", "/api/v1/operators/{userId}/supervisor-pin", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			Pin string `json:"pin"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		err := s.Tenancy.SetSupervisorPIN(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), r.PathValue("userId"), body.Pin)
+		s.respond(w, r, http.StatusOK, map[string]any{"updated": true}, err)
+	}))
+
+	// --- Masterdata ---
+	s.mux.HandleFunc("POST /api/v1/societies", s.guarded("POST", "/api/v1/societies", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			NameEn string `json:"nameEn"`
+			NameMl string `json:"nameMl"`
+			RegNo  string `json:"regNo"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Masterdata.CreateSociety(r.Context(), claims.TenantID, claims.Sub, claims.Role, body.NameEn, body.NameMl, body.RegNo)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("GET /api/v1/species", s.guarded("GET", "/api/v1/species", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		res, err := s.Masterdata.ListSpecies(r.Context(), claims.TenantID)
+		s.respond(w, r, http.StatusOK, map[string]any{"species": res}, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/species", s.guarded("POST", "/api/v1/species", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in masterdata.CreateSpeciesInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Masterdata.CreateSpecies(r.Context(), claims.TenantID, claims.Sub, claims.Role, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/fishermen", s.guarded("POST", "/api/v1/fishermen", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in masterdata.CreateFishermanInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Masterdata.CreateFisherman(r.Context(), claims.TenantID, claims.Sub, claims.Role, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/vessels", s.guarded("POST", "/api/v1/vessels", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in masterdata.CreateVesselInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Masterdata.CreateVessel(r.Context(), claims.TenantID, claims.Sub, claims.Role, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/buyers", s.guarded("POST", "/api/v1/buyers", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in masterdata.CreateBuyerInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Masterdata.CreateBuyer(r.Context(), claims.TenantID, claims.Sub, claims.Role, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/auctioneer-licences", s.guarded("POST", "/api/v1/auctioneer-licences", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in masterdata.CreateLicenceInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Masterdata.CreateAuctioneerLicence(r.Context(), claims.TenantID, claims.Sub, claims.Role, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+
+	// --- Lots & Lifecycle ---
+	s.mux.HandleFunc("GET /api/v1/lots", s.guarded("GET", "/api/v1/lots", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		q := r.URL.Query()
+		lim, _ := strconv.Atoi(q.Get("limit"))
+		res, err := s.Lots.ListLots(r.Context(), *claims, q.Get("status"), q.Get("businessDate"), q.Get("cursor"), lim)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/lots", s.guarded("POST", "/api/v1/lots", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in lots.WeighLotInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Lots.WeighLot(r.Context(), *claims, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/lots/{lotId}/inspect", s.guarded("POST", "/api/v1/lots/{lotId}/inspect", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in lots.InspectLotInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Lots.InspectLot(r.Context(), *claims, r.PathValue("lotId"), in)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/lots/{lotId}/void/request", s.guarded("POST", "/api/v1/lots/{lotId}/void/request", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			Reason string `json:"reason"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Lots.RequestVoidLot(r.Context(), *claims, r.PathValue("lotId"), body.Reason)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/lots/{lotId}/void/approve", s.guarded("POST", "/api/v1/lots/{lotId}/void/approve", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		res, err := s.Lots.ApproveVoidLot(r.Context(), *claims, r.PathValue("lotId"))
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/lots/{lotId}/withdraw", s.guarded("POST", "/api/v1/lots/{lotId}/withdraw", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			Reason string `json:"reason"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Lots.WithdrawLot(r.Context(), *claims, r.PathValue("lotId"), body.Reason)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("PATCH /api/v1/lots/{lotId}/weight", s.guarded("PATCH", "/api/v1/lots/{lotId}/weight", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			NewNetGrams int64  `json:"newNetGrams"`
+			Reason      string `json:"reason"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Lots.CorrectWeight(r.Context(), *claims, r.PathValue("lotId"), body.NewNetGrams, body.Reason)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+
+	// --- Multi-Floor Auction & Allocation ---
+	s.mux.HandleFunc("GET /api/v1/auction/floors", s.guarded("GET", "/api/v1/auction/floors", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		res, err := s.Auction.ListFloors(r.Context(), claims.TenantID)
+		s.respond(w, r, http.StatusOK, map[string]any{"floors": res}, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/auction/floors", s.guarded("POST", "/api/v1/auction/floors", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in auction.CreateFloorInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Auction.CreateFloor(r.Context(), *claims, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/auction/floors/{floorId}/active-lot", s.guarded("POST", "/api/v1/auction/floors/{floorId}/active-lot", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			LotID       string `json:"lotId"`
+			AuctionMode string `json:"auctionMode"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Auction.SetActiveLot(r.Context(), *claims, r.PathValue("floorId"), body.LotID, body.AuctionMode)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/auction/floor/bids", s.guarded("POST", "/api/v1/auction/floor/bids", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in auction.PlaceBidInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Auction.PlaceBid(r.Context(), *claims, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/auction/floor/dutch/start", s.guarded("POST", "/api/v1/auction/floor/dutch/start", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in auction.StartDutchInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Auction.StartDutchClock(r.Context(), *claims, in)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/auction/floor/dutch/stop", s.guarded("POST", "/api/v1/auction/floor/dutch/stop", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in auction.StopDutchInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		res, err := s.Auction.StopDutchClock(r.Context(), *claims, in)
+		s.respond(w, r, http.StatusCreated, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/lots/{lotId}/allocate", s.guarded("POST", "/api/v1/lots/{lotId}/allocate", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var in auction.AllocateLotInput
+		if !decodeJSON(w, r, &in) {
+			return
+		}
+		if in.IdempotencyKey == "" {
+			in.IdempotencyKey = strings.TrimSpace(r.Header.Get("Idempotency-Key"))
+		}
+		res, err := s.Auction.AllocateLot(r.Context(), *claims, r.PathValue("lotId"), in)
+		status := http.StatusCreated
+		if err == nil && res.IdempotentReplay {
+			status = http.StatusOK
+		}
+		s.respond(w, r, status, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/auction/sessions/{sessionId}/close", s.guarded("POST", "/api/v1/auction/sessions/{sessionId}/close", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		res, err := s.Auction.CloseSession(r.Context(), *claims, r.PathValue("sessionId"))
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+
+	// --- Ledger ---
+	s.mux.HandleFunc("GET /api/v1/ledger/verify", s.guarded("GET", "/api/v1/ledger/verify", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		res, err := s.Ledger.VerifyChain(r.Context(), claims.TenantID)
+		if err == nil {
+			s.Metrics.SetLedgerVerify(res.Verified, s.Now().Unix())
+		}
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("GET /api/v1/ledger/journals", s.guarded("GET", "/api/v1/ledger/journals", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		lim, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		res, err := s.Ledger.ListJournals(r.Context(), claims.TenantID, r.URL.Query().Get("cursor"), lim)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/ledger/reversals", s.guarded("POST", "/api/v1/ledger/reversals", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			OriginalJournalID   string `json:"originalJournalId"`
+			SecondAuthorizerID  string `json:"secondAuthorizerId"`
+			SecondAuthorizerPIN string `json:"secondAuthorizerPin"`
+			ReasonNote          string `json:"reasonNote"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		jid, err := s.Ledger.ExecuteDualKeyReversal(r.Context(), *claims, body.OriginalJournalID, body.SecondAuthorizerID, body.SecondAuthorizerPIN, body.ReasonNote)
+		s.respond(w, r, http.StatusCreated, map[string]any{"compensatingJournalId": jid}, err)
 	}))
 
 	// Default-deny catch-all for any unmapped API route
@@ -132,10 +505,24 @@ func (s *Server) guarded(method, pattern string, next func(http.ResponseWriter, 
 
 		if hdr := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(hdr, "Bearer ") {
 			token := strings.TrimSpace(strings.TrimPrefix(hdr, "Bearer "))
-			if parsed, err := auth.VerifyAccessJWT(token, s.Cfg.JWTSecret, time.Now(), nil); err == nil {
-				claims = &parsed
-				role = rbac.Role(parsed.Role)
-				authenticated = true
+			if parsed, err := auth.VerifyAccessJWT(token, s.Cfg.JWTSecret, s.Now(), nil); err == nil {
+				// Validate live session revocation & user active status when DB pools are wired
+				if s.Pools != nil && s.Pools.Platform != nil {
+					live, lErr := s.Identity.CheckLiveSession(r.Context(), parsed.Sub)
+					if lErr == nil && live.Active {
+						if live.RevokedBefore == nil || parsed.IatMs >= live.RevokedBefore.UnixMilli() {
+							parsed.Role = live.LiveRole
+							parsed.EntityRefID = live.LiveEntityRefID
+							claims = &parsed
+							role = rbac.Role(parsed.Role)
+							authenticated = true
+						}
+					}
+				} else {
+					claims = &parsed
+					role = rbac.Role(parsed.Role)
+					authenticated = true
+				}
 			}
 		}
 
@@ -153,6 +540,37 @@ func (s *Server) guarded(method, pattern string, next func(http.ResponseWriter, 
 		}
 		next(w, r, claims)
 	}
+}
+
+func (s *Server) respond(w http.ResponseWriter, r *http.Request, okStatus int, body any, err error) {
+	if err == nil {
+		writeJSON(w, okStatus, body)
+		return
+	}
+	if ae, ok := common.AsAppError(err); ok {
+		writeJSON(w, ae.Status, map[string]any{
+			"error": map[string]any{"code": ae.Code, "message": ae.Message},
+		})
+		return
+	}
+	s.Reporter.CaptureException(r.Context(), err, map[string]string{"path": r.URL.Path, "method": r.Method})
+	writeJSON(w, http.StatusInternalServerError, map[string]any{
+		"error": map[string]string{"code": "INTERNAL_ERROR", "message": "Internal server error"},
+	})
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err := dec.Decode(dst); err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "PAYLOAD_TOO_LARGE", "message": "Request body exceeds 1MB"}})
+			return false
+		}
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "INVALID_JSON", "message": "Invalid JSON body"}})
+		return false
+	}
+	return true
 }
 
 type statusRecorder struct {

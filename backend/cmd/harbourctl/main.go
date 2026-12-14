@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"flag"
 	"fmt"
 	"log"
@@ -10,58 +11,102 @@ import (
 
 	"github.com/harbouros/backend/internal/config"
 	"github.com/harbouros/backend/internal/db"
+	"github.com/harbouros/backend/internal/modules/ledger"
+	"github.com/harbouros/backend/internal/modules/tenancy"
 )
 
 func main() {
 	if len(os.Args) < 2 {
-		fmt.Fprintln(os.Stderr, "Usage: harbourctl <migrate|verify-migrations> [flags]")
-		os.Exit(2)
+		log.Fatalf("usage: harbourctl <migrate|apply-owner-rls|admin-bootstrap|verify-ledger|export-data> [flags]")
 	}
-	sub := os.Args[1]
+	cmd := os.Args[1]
+	args := os.Args[2:]
+
 	cfg, err := config.Parse(os.Getenv)
 	if err != nil {
-		log.Fatalf("[harbourctl] invalid config: %v", err)
+		log.Fatalf("config error: %v", err)
 	}
-
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	switch sub {
+	platURL := cfg.PlatformDatabaseURL
+	if platURL == "" {
+		platURL = cfg.DatabaseURL
+	}
+	pools, err := db.Connect(ctx, cfg.DatabaseURL, platURL, cfg.ReadDatabaseURL)
+	if err != nil {
+		log.Fatalf("db connect: %v", err)
+	}
+	defer pools.Close()
+
+	switch cmd {
 	case "migrate":
 		fs := flag.NewFlagSet("migrate", flag.ExitOnError)
-		dir := fs.String("dir", "db/migrations", "Path to SQL migrations directory")
-		ownerRLS := fs.Bool("owner-rls", cfg.RLSPlatformMode == "owner", "Apply RLS_PLATFORM_MODE=owner table ownership across all 6 schemas")
-		_ = fs.Parse(os.Args[2:])
-
-		pools, err := db.Connect(ctx, cfg.DatabaseURL, cfg.PlatformDatabaseURL, cfg.ReadDatabaseURL)
-		if err != nil {
-			log.Fatalf("[harbourctl] connect failed: %v", err)
-		}
-		defer pools.Close()
-
+		dir := fs.String("dir", "db/migrations", "SQL migrations directory")
+		_ = fs.Parse(args)
 		applied, total, err := db.RunMigrations(ctx, pools.Platform, *dir)
 		if err != nil {
-			log.Fatalf("[harbourctl] migrate failed: %v", err)
+			log.Fatalf("migrate failed: %v", err)
 		}
-		if *ownerRLS {
-			if err := db.ApplyOwnerRLSMode(ctx, pools.Platform); err != nil {
-				log.Fatalf("[harbourctl] apply owner RLS mode failed: %v", err)
-			}
+		fmt.Printf("migrations ok: applied=%d total=%d\n", applied, total)
+
+	case "apply-owner-rls":
+		if err := db.ApplyOwnerRLSMode(ctx, pools.Platform); err != nil {
+			log.Fatalf("apply-owner-rls failed: %v", err)
 		}
-		fmt.Printf("[harbourctl] migrations complete: applied=%d total=%d ownerRLS=%v\n", applied, total, *ownerRLS)
+		fmt.Println("owner RLS mode applied across all 6 domain schemas")
 
-	case "verify-migrations":
-		fs := flag.NewFlagSet("verify-migrations", flag.ExitOnError)
-		dir := fs.String("dir", "db/migrations", "Path to SQL migrations directory")
-		_ = fs.Parse(os.Args[2:])
-
-		migs, err := db.LoadMigrations(*dir)
+	case "admin-bootstrap":
+		fs := flag.NewFlagSet("admin-bootstrap", flag.ExitOnError)
+		phone := fs.String("phone", "", "E.164 phone number for SUPER_ADMIN")
+		name := fs.String("name", "", "Full name")
+		pin := fs.String("pin", "", "Optional supervisor PIN (>=4 chars)")
+		force := fs.Bool("force-additional", false, "Allow creating an additional SUPER_ADMIN")
+		_ = fs.Parse(args)
+		svc := tenancy.NewService(pools)
+		res, err := svc.BootstrapSuperAdmin(ctx, tenancy.BootstrapAdminInput{
+			PhoneE164: *phone, FullName: *name, SupervisorPIN: *pin, ForceAdditional: *force,
+		})
 		if err != nil {
-			log.Fatalf("[harbourctl] load migrations failed: %v", err)
+			log.Fatalf("admin-bootstrap failed: %v", err)
 		}
-		fmt.Printf("[harbourctl] loaded %d immutable SQL migrations from %s\n", len(migs), *dir)
+		enc, _ := json.MarshalIndent(res, "", "  ")
+		fmt.Println(string(enc))
+
+	case "verify-ledger":
+		fs := flag.NewFlagSet("verify-ledger", flag.ExitOnError)
+		tenantID := fs.String("tenant", "", "Tenant ID to verify")
+		_ = fs.Parse(args)
+		if *tenantID == "" {
+			log.Fatal("--tenant is required")
+		}
+		svc := ledger.NewService(pools)
+		res, err := svc.VerifyChain(ctx, *tenantID)
+		if err != nil {
+			log.Fatalf("verify-ledger failed: %v", err)
+		}
+		enc, _ := json.MarshalIndent(res, "", "  ")
+		fmt.Println(string(enc))
+		if !res.Verified {
+			os.Exit(2)
+		}
+
+	case "export-data":
+		fs := flag.NewFlagSet("export-data", flag.ExitOnError)
+		tenantID := fs.String("tenant", "", "Tenant ID to export")
+		_ = fs.Parse(args)
+		if *tenantID == "" {
+			log.Fatal("--tenant is required")
+		}
+		svc := tenancy.NewService(pools)
+		archive, err := svc.ExportTenantData(ctx, *tenantID)
+		if err != nil {
+			log.Fatalf("export-data failed: %v", err)
+		}
+		enc, _ := json.MarshalIndent(archive, "", "  ")
+		fmt.Println(string(enc))
+
 	default:
-		fmt.Fprintf(os.Stderr, "Unknown subcommand %q\n", sub)
-		os.Exit(2)
+		log.Fatalf("unknown command: %s", cmd)
 	}
 }
