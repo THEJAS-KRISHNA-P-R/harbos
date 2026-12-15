@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Bluetooth,
   Cable,
@@ -49,6 +49,15 @@ import {
   type ScaleReading,
 } from '@web/lib/hardware-scale.ts';
 import { CrateTareCalculatorPanel } from './CrateTareCalculatorPanel.tsx';
+import { LiveScaleReadout } from './LiveScaleReadout.tsx';
+import {
+  beginWeightSettle,
+  commitWeightLock,
+  createInitialScaleState,
+  ingestHardwareScalePacket,
+  sanitizeGrams,
+  type ScaleStabilizerState,
+} from '@web/lib/scale-stabilizer.ts';
 
 const getWeighingLotRowId = (r: LotRow): string => r.lot_id;
 
@@ -120,6 +129,10 @@ export const WeighingWorkspace: React.FC<{
   } | null>(null);
   const [scaleDeviceName, setScaleDeviceName] = useState<string | null>(null);
   const [lastScaleReading, setLastScaleReading] = useState<ScaleReading | null>(null);
+  const [scaleState, setScaleState] = useState<ScaleStabilizerState>(() =>
+    createInitialScaleState(150)
+  );
+  const [settleTriggerSeq, setSettleTriggerSeq] = useState(0);
   const [tarePanelOpen, setTarePanelOpen] = useState(true);
   const [activeTrawlBan, setActiveTrawlBan] = useState<{
     season_label: string;
@@ -129,7 +142,7 @@ export const WeighingWorkspace: React.FC<{
     advisory_note: string;
   } | null>(null);
   const scaleDisconnectRef = useRef<(() => void | Promise<void>) | null>(null);
-  const hardwareCaps = detectScaleHardwareCapabilities();
+  const hardwareCaps = useMemo(() => detectScaleHardwareCapabilities(), []);
 
   useEffect(() => {
     let cancelled = false;
@@ -156,11 +169,26 @@ export const WeighingWorkspace: React.FC<{
     };
   }, [token]);
 
+  const vesselById = useMemo(
+    () => new Map(data.vessels.map((v) => [v.vessel_id, v])),
+    [data.vessels]
+  );
+
+  const speciesById = useMemo(
+    () => new Map(data.species.map((s) => [s.species_id, s])),
+    [data.species]
+  );
+
+  const totalLandedGrams = useMemo(
+    () => data.lots.reduce((acc, l) => acc + BigInt(l.net_grams), 0n),
+    [data.lots]
+  );
+
   const vesselTally = useMemo(() => {
     const vesselLots = data.lots.filter((l) => l.vessel_id === selectedVesselId);
     const boxes = vesselLots.reduce((acc, l) => acc + l.total_boxes, 0);
     const netGrams = vesselLots.reduce((acc, l) => acc + BigInt(l.net_grams), 0n);
-    const vessel = data.vessels.find((v) => v.vessel_id === selectedVesselId);
+    const vessel = vesselById.get(selectedVesselId);
     return {
       vesselName: vessel?.vessel_name_en ?? 'Selected Vessel',
       regNo: vessel?.registration_no ?? '',
@@ -168,7 +196,7 @@ export const WeighingWorkspace: React.FC<{
       boxes,
       netGrams,
     };
-  }, [data.lots, data.vessels, selectedVesselId]);
+  }, [data.lots, vesselById, selectedVesselId]);
 
   useEffect(() => {
     return () => {
@@ -177,11 +205,35 @@ export const WeighingWorkspace: React.FC<{
     };
   }, []);
 
-  const handleScaleReading = (reading: ScaleReading): void => {
+  const handleScaleReading = useCallback((reading: ScaleReading): void => {
     setLastScaleReading(reading);
     setNetKgInput(String(reading.weightKg));
     setWeightSource('BLE_SCALE');
-  };
+    setScaleState((prev) => ingestHardwareScalePacket(prev, reading));
+  }, []);
+
+  const handleSettleComplete = useCallback((): void => {
+    setScaleState((prev) => (prev.phase === 'SETTLING' ? commitWeightLock(prev) : prev));
+  }, []);
+
+  const handleZeroScale = useCallback((): void => {
+    setNetKgInput('0');
+    setScaleState((prev) => beginWeightSettle(prev, 0, prev.origin, 'ST,GS,+0000.000kg'));
+  }, []);
+
+  const handleNetKgInputChange = useCallback((rawValue: string): void => {
+    setNetKgInput(rawValue);
+    const parsedGrams = sanitizeGrams(Math.round((Number(rawValue) || 0) * 1000));
+    setScaleState((prev) => ({
+      ...prev,
+      phase: 'IDLE',
+      targetGrams: parsedGrams,
+      stabilityRatio: parsedGrams > 0 ? 1 : 0,
+      origin: 'MANUAL',
+      rawFrame: null,
+      stableStreak: 0,
+    }));
+  }, []);
 
   const handleConnectHardwareScale = async (mode: 'bluetooth' | 'serial'): Promise<void> => {
     try {
@@ -262,12 +314,32 @@ export const WeighingWorkspace: React.FC<{
     }
   };
 
-  const handleSimulateScaleRead = (): void => {
+  const handleSimulateScaleRead = useCallback((): void => {
     const boxes = Math.max(1, Number(totalBoxes) || 6);
     const gramsPerBox = 25_000;
-    setNetKgInput(String((boxes * gramsPerBox) / 1000));
+    const targetGrams = boxes * gramsPerBox;
+    const formattedKg = (targetGrams / 1000).toFixed(3);
+    setNetKgInput(String(targetGrams / 1000));
     setWeightSource('BLE_SCALE');
-  };
+    setSettleTriggerSeq((seq) => seq + 1);
+    setScaleState((prev) =>
+      beginWeightSettle(prev, targetGrams, 'SCALE_CAPTURE', `ST,NT,+${formattedKg}kg`)
+    );
+  }, [totalBoxes]);
+
+  const handleApplyTareNetKg = useCallback((netKg: string, note: string): void => {
+    setNetKgInput(netKg);
+    const targetGrams = sanitizeGrams(Math.round((Number(netKg) || 0) * 1000));
+    setSettleTriggerSeq((seq) => seq + 1);
+    setScaleState((prev) =>
+      beginWeightSettle(prev, targetGrams, 'TARE_CALC', `TARE,NT,+${Number(netKg).toFixed(3)}kg`)
+    );
+    setFeedback({
+      tone: 'info',
+      title: 'Net catch weight updated',
+      msg: note,
+    });
+  }, []);
 
   const handleTagLot = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
@@ -422,7 +494,7 @@ export const WeighingWorkspace: React.FC<{
       key: 'vessel',
       header: t('weighing.vesselAndLoan'),
       render: (r) => {
-        const v = data.vessels.find((x) => x.vessel_id === r.vessel_id);
+        const v = vesselById.get(r.vessel_id);
         return (
           <div className="flex flex-col">
             <span className="font-medium">{v?.vessel_name_en ?? r.vessel_id}</span>
@@ -439,7 +511,7 @@ export const WeighingWorkspace: React.FC<{
       key: 'species',
       header: t('weighing.species'),
       render: (r) => {
-        const s = data.species.find((x) => x.species_id === r.species_id);
+        const s = speciesById.get(r.species_id);
         const manglish = extractManglishName(s?.name_ml, s?.code);
         return (
           <div className="flex items-center gap-2 min-w-0">
@@ -608,9 +680,7 @@ export const WeighingWorkspace: React.FC<{
           borderless
           featured
           label={t('weighing.totalLandedWeight')}
-          value={formatKgFromGrams(
-            data.lots.reduce((acc, l) => acc + BigInt(l.net_grams), 0n)
-          )}
+          value={formatKgFromGrams(totalLandedGrams)}
           sublabel="Exact gram precision"
         />
         <Metric
@@ -715,17 +785,25 @@ export const WeighingWorkspace: React.FC<{
               </button>
             </div>
 
+            <LiveScaleReadout
+              targetGrams={scaleState.targetGrams}
+              boxes={Math.max(1, Number(totalBoxes) || 1)}
+              phase={scaleState.phase}
+              lockSeq={scaleState.lockSeq}
+              stabilityRatio={scaleState.stabilityRatio}
+              origin={scaleState.origin}
+              deviceName={scaleDeviceName}
+              rawFrame={scaleState.rawFrame}
+              settleTriggerSeq={settleTriggerSeq}
+              onSettleComplete={handleSettleComplete}
+              onCaptureWeight={handleSimulateScaleRead}
+              onZeroScale={handleZeroScale}
+            />
+
             {tarePanelOpen && (
               <CrateTareCalculatorPanel
                 boxes={Math.max(1, Number(totalBoxes) || 1)}
-                onApplyNetKg={(netKg, note) => {
-                  setNetKgInput(netKg);
-                  setFeedback({
-                    tone: 'info',
-                    title: 'Net catch weight updated',
-                    msg: note,
-                  });
-                }}
+                onApplyNetKg={handleApplyTareNetKg}
               />
             )}
 
@@ -744,7 +822,7 @@ export const WeighingWorkspace: React.FC<{
                 mono
                 data-testid="weighing-net-kg-input"
                 value={netKgInput}
-                onChange={(e) => setNetKgInput(e.target.value)}
+                onChange={(e) => handleNetKgInputChange(e.target.value)}
                 hint={`Recorded to exact gram: ${Math.round((Number(netKgInput) || 0) * 1000).toLocaleString('en-IN')} g`}
               />
               <div className="col-span-2 sm:col-span-1">

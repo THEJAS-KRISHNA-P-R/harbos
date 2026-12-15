@@ -390,6 +390,98 @@ table th {
   animation: harbouros-top-progress-secondary 1.4s cubic-bezier(0.4, 0, 0.2, 1) 0.55s infinite;
 }
 
+/* Live Digital Scale Readout — Compositor-Only (transform & opacity) Stabilization & Lock-In Pulse */
+.scale-instrument-shell {
+  contain: layout style;
+}
+
+@keyframes harbouros-scale-lock-ring-a {
+  0% { opacity: 0.72; transform: scale(0.985); }
+  100% { opacity: 0; transform: scale(1.032); }
+}
+
+@keyframes harbouros-scale-lock-ring-b {
+  0% { opacity: 0.72; transform: scale(0.985); }
+  100% { opacity: 0; transform: scale(1.032); }
+}
+
+@keyframes harbouros-scale-lock-wash-a {
+  0% { opacity: 0; }
+  28% { opacity: 0.2; }
+  100% { opacity: 0; }
+}
+
+@keyframes harbouros-scale-lock-wash-b {
+  0% { opacity: 0; }
+  28% { opacity: 0.2; }
+  100% { opacity: 0; }
+}
+
+@keyframes harbouros-scale-digit-pop-a {
+  0% { transform: scale(1); }
+  42% { transform: scale(1.024); }
+  100% { transform: scale(1); }
+}
+
+@keyframes harbouros-scale-digit-pop-b {
+  0% { transform: scale(1); }
+  42% { transform: scale(1.024); }
+  100% { transform: scale(1); }
+}
+
+@keyframes harbouros-scale-settling-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(100%); }
+}
+
+.scale-lock-ring-a {
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: harbouros-scale-lock-ring-a 540ms var(--ease) both;
+}
+
+.scale-lock-ring-b {
+  pointer-events: none;
+  will-change: transform, opacity;
+  animation: harbouros-scale-lock-ring-b 540ms var(--ease) both;
+}
+
+.scale-lock-wash-a {
+  pointer-events: none;
+  will-change: opacity;
+  animation: harbouros-scale-lock-wash-a 460ms var(--ease) both;
+}
+
+.scale-lock-wash-b {
+  pointer-events: none;
+  will-change: opacity;
+  animation: harbouros-scale-lock-wash-b 460ms var(--ease) both;
+}
+
+.scale-digit-pop-a {
+  transform-origin: left center;
+  will-change: transform;
+  animation: harbouros-scale-digit-pop-a 240ms var(--ease) both;
+}
+
+.scale-digit-pop-b {
+  transform-origin: left center;
+  will-change: transform;
+  animation: harbouros-scale-digit-pop-b 240ms var(--ease) both;
+}
+
+.scale-settling-sweep {
+  pointer-events: none;
+  will-change: transform;
+  animation: harbouros-scale-settling-sweep 880ms linear infinite;
+}
+
+.scale-stability-bar-fill {
+  transform-origin: left center;
+  will-change: transform;
+  transition: transform 180ms var(--ease), background-color 180ms var(--ease);
+}
+
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
@@ -399,6 +491,19 @@ table th {
   }
   .skeleton-shimmer::after {
     display: none;
+  }
+  .scale-lock-ring-a,
+  .scale-lock-ring-b,
+  .scale-lock-wash-a,
+  .scale-lock-wash-b,
+  .scale-settling-sweep {
+    animation: none !important;
+    opacity: 0 !important;
+  }
+  .scale-digit-pop-a,
+  .scale-digit-pop-b {
+    animation: none !important;
+    transform: none !important;
   }
   .top-progress-bar-primary.is-active {
     animation: none !important;
