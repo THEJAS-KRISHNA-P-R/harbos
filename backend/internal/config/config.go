@@ -77,8 +77,7 @@ func Parse(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("invalid RLS_PLATFORM_MODE %q: must be bypassrls or owner", rlsMode)
 	}
 
-	demoDefault := !isProd
-	demoMode := demoDefault
+	demoMode := false
 	if raw := strings.ToLower(strings.TrimSpace(getenv("DEMO_MODE"))); raw != "" {
 		demoMode = raw == "true" || raw == "1"
 	}

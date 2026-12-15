@@ -30,6 +30,42 @@ interface SaasInvoiceRow {
   payment_ref: string | null;
 }
 
+interface RawTenantApiRow {
+  tenant_id?: string;
+  tenantId?: string;
+  slug?: string;
+  name_en?: string;
+  nameEn?: string;
+  status?: 'ACTIVE' | 'SUSPENDED' | 'OFFBOARDED';
+  suspension_reason?: string | null;
+  suspensionReason?: string | null;
+  active_users_count?: number;
+  activeUsersCount?: number;
+  total_lots_count?: number;
+  totalLotsCount?: number;
+  saas_plan_code?: string | null;
+  saasPlanCode?: string | null;
+  saas_billing_status?: string | null;
+  saasBillingStatus?: string | null;
+  saas_monthly_fee_paise?: string | null;
+  saasMonthlyFeePaise?: string | null;
+}
+
+function normalizeTenantRow(raw: RawTenantApiRow): PlatformTenantRow {
+  return {
+    tenant_id: raw.tenant_id ?? raw.tenantId ?? '',
+    slug: raw.slug ?? '',
+    name_en: raw.name_en ?? raw.nameEn ?? raw.tenantId ?? raw.tenant_id ?? 'Unnamed Harbour',
+    status: raw.status ?? 'ACTIVE',
+    suspension_reason: raw.suspension_reason ?? raw.suspensionReason ?? null,
+    active_users_count: Number(raw.active_users_count ?? raw.activeUsersCount ?? 0),
+    total_lots_count: Number(raw.total_lots_count ?? raw.totalLotsCount ?? 0),
+    saas_plan_code: raw.saas_plan_code ?? raw.saasPlanCode ?? null,
+    saas_billing_status: raw.saas_billing_status ?? raw.saasBillingStatus ?? null,
+    saas_monthly_fee_paise: raw.saas_monthly_fee_paise ?? raw.saasMonthlyFeePaise ?? null,
+  };
+}
+
 export const TenantLifecycleAndSaasPanel: React.FC<{
   token: string;
   onRefresh: () => Promise<void>;
@@ -50,10 +86,10 @@ export const TenantLifecycleAndSaasPanel: React.FC<{
     setLoading(true);
     try {
       const [tRes, iRes] = await Promise.all([
-        apiRequest<{ tenants: PlatformTenantRow[] }>('/api/v1/tenants', { method: 'GET', token }),
+        apiRequest<{ tenants: RawTenantApiRow[] }>('/api/v1/tenants', { method: 'GET', token }),
         apiRequest<{ invoices: SaasInvoiceRow[] }>('/api/v1/saas/invoices', { method: 'GET', token }),
       ]);
-      const tList = tRes.tenants ?? [];
+      const tList = (tRes.tenants ?? []).map(normalizeTenantRow).filter((t) => t.tenant_id !== '');
       setTenants(tList);
       setInvoices(iRes.invoices ?? []);
       if (!selectedTenantId && tList[0]) {
@@ -146,15 +182,15 @@ export const TenantLifecycleAndSaasPanel: React.FC<{
     if (!selectedTenantId) return;
     setBusy(true);
     try {
-      const feePaise = BigInt(Math.round((Number(monthlyFeeRupees) || 0) * 100));
+      const feePaise = Math.round((Number(monthlyFeeRupees) || 0) * 100);
       await apiRequest(`/api/v1/saas/subscriptions/${encodeURIComponent(selectedTenantId)}`, {
-        method: 'PUT',
+        method: 'PATCH',
         token,
         body: {
           planCode,
           planName: `HarbourOS Mode A (${planCode})`,
           commercialMode: 'FIXED_SAAS_ONLY',
-          monthlyFeePaise: feePaise.toString(),
+          monthlyFeePaise: feePaise,
           gracePeriodDays: Number(graceDays) || 15,
         },
       });

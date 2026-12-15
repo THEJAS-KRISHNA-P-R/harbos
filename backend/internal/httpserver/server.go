@@ -1,6 +1,7 @@
 package httpserver
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/harbouros/backend/internal/auth"
@@ -54,6 +56,9 @@ type Server struct {
 	Reports       *reports.Service
 	Now           func() time.Time
 	mux           *http.ServeMux
+	cache         *ttlSingleflightCache
+	apiLimiter    *ipRateLimiter
+	authLimiter   *ipRateLimiter
 }
 
 func New(cfg config.Config, pools *db.Pools, reporter observability.ErrorReporter) *Server {
@@ -82,6 +87,9 @@ func New(cfg config.Config, pools *db.Pools, reporter observability.ErrorReporte
 		Reports:       reports.NewService(pools),
 		Now:           time.Now,
 		mux:           http.NewServeMux(),
+		cache:         newTTLCache(time.Now),
+		apiLimiter:    newIPRateLimiter(600, 150, time.Now),
+		authLimiter:   newIPRateLimiter(120, 60, time.Now),
 	}
 	s.registerRoutes()
 	return s
@@ -102,17 +110,41 @@ func (s *Server) SetClock(fn func() time.Time) {
 	s.Notifications.Now = fn
 	s.Billing.Now = fn
 	s.Reports.Now = fn
+	if s.cache != nil {
+		s.cache.now = fn
+	}
+	if s.apiLimiter != nil {
+		s.apiLimiter.now = fn
+	}
+	if s.authLimiter != nil {
+		s.authLimiter.now = fn
+	}
+}
+
+func (s *Server) invalidateTenantCache(tenantID string) {
+	if s.cache != nil && tenantID != "" {
+		s.cache.InvalidatePrefix("tenant:" + tenantID + ":")
+	}
+}
+
+func (s *Server) invalidatePlatformTenantsCache() {
+	if s.cache != nil {
+		s.cache.InvalidateKey("platform:tenants")
+	}
+}
+
+func (s *Server) invalidateSessionCache(userID string) {
+	if s.cache != nil && userID != "" {
+		s.cache.InvalidateKey("session:" + userID)
+	}
 }
 
 func (s *Server) Handler() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		s.applySecurityHeaders(w, r)
-		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
-		s.mux.ServeHTTP(rec, r)
-		if strings.HasPrefix(r.URL.Path, "/api/") {
-			s.Metrics.RecordHTTPStatus(rec.status)
-		}
-	})
+	return s.hardeningAndObservabilityMiddleware(
+		s.rateLimitMiddleware(
+			gzipMiddleware(s.mux),
+		),
+	)
 }
 
 func (s *Server) applySecurityHeaders(w http.ResponseWriter, r *http.Request) {
@@ -141,13 +173,8 @@ func (s *Server) registerRoutes() {
 				return
 			}
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "harbouros-go-api", "demoMode": s.Cfg.DemoMode})
+		writeJSON(w, http.StatusOK, map[string]any{"status": "ok", "service": "harbouros-go-api"})
 	})
-
-	// Demo-gated routes strictly return 404 when DemoMode=false
-	s.mux.HandleFunc("POST /api/v1/engineering/proofs/{proofKind}", s.guarded("POST", "/api/v1/engineering/proofs/{proofKind}", func(w http.ResponseWriter, _ *http.Request, _ *auth.SessionClaims) {
-		writeJSON(w, http.StatusOK, map[string]any{"rolledBack": true, "mode": "demo-only"})
-	}))
 
 	// --- Identity & Auth ---
 	s.mux.HandleFunc("POST /api/v1/auth/otp/request", s.guarded("POST", "/api/v1/auth/otp/request", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
@@ -194,6 +221,7 @@ func (s *Server) registerRoutes() {
 	}))
 	s.mux.HandleFunc("POST /api/v1/auth/logout", s.guarded("POST", "/api/v1/auth/logout", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		err := s.Identity.Logout(r.Context(), claims.Sub)
+		s.invalidateSessionCache(claims.Sub)
 		s.clearRefreshCookie(w)
 		s.respond(w, r, http.StatusOK, map[string]any{"loggedOut": true}, err)
 	}))
@@ -206,8 +234,23 @@ func (s *Server) registerRoutes() {
 
 	// --- Bootstrap, Metrics & SSE ---
 	s.mux.HandleFunc("GET /api/v1/bootstrap", s.guarded("GET", "/api/v1/bootstrap", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		res, err := s.buildFullBootstrap(r.Context(), *claims)
-		s.respond(w, r, http.StatusOK, res, err)
+		cacheKey := "tenant:" + claims.TenantID + ":boot:" + claims.Role + ":" + claims.EntityRefID
+		val, err := s.cache.GetOrLoad(r.Context(), cacheKey, 2*time.Second, func(ctx context.Context) (any, error) {
+			return s.buildFullBootstrapCached(ctx, *claims)
+		})
+		if err != nil {
+			s.respond(w, r, http.StatusOK, nil, err)
+			return
+		}
+		snap := val.(bootstrapSnapshot)
+		w.Header().Set("Cache-Control", "private, no-cache")
+		w.Header().Set("Vary", "Authorization, Accept-Encoding")
+		w.Header().Set("ETag", snap.ETag)
+		if ifNoneMatchMatches(r.Header.Get("If-None-Match"), snap.ETag) {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+		writeRawJSON(w, http.StatusOK, snap.JSONBytes)
 	}))
 	s.mux.HandleFunc("GET /api/v1/metrics", s.guarded("GET", "/api/v1/metrics", func(w http.ResponseWriter, _ *http.Request, _ *auth.SessionClaims) {
 		s.Metrics.SetSSEClients(s.Hub.ClientCountsByTenant())
@@ -226,8 +269,10 @@ func (s *Server) registerRoutes() {
 
 	// --- Tenants & Operators ---
 	s.mux.HandleFunc("GET /api/v1/tenants", s.guarded("GET", "/api/v1/tenants", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
-		res, err := s.Tenancy.ListTenants(r.Context())
-		s.respond(w, r, http.StatusOK, map[string]any{"tenants": res}, err)
+		val, err := s.cache.GetOrLoad(r.Context(), "platform:tenants", 15*time.Second, func(ctx context.Context) (any, error) {
+			return s.Tenancy.ListTenants(ctx)
+		})
+		s.respond(w, r, http.StatusOK, map[string]any{"tenants": val}, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/tenants", s.guarded("POST", "/api/v1/tenants", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var in tenancy.CreateTenantInput
@@ -290,11 +335,19 @@ func (s *Server) registerRoutes() {
 		if !decodeJSON(w, r, &in) {
 			return
 		}
-		res, err := s.Tenancy.UpdateOperator(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), r.PathValue("userId"), in)
+		targetID := r.PathValue("userId")
+		res, err := s.Tenancy.UpdateOperator(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), targetID, in)
+		if err == nil {
+			s.invalidateSessionCache(targetID)
+		}
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/operators/{userId}/revoke-sessions", s.guarded("POST", "/api/v1/operators/{userId}/revoke-sessions", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		err := s.Tenancy.RevokeOperatorSessions(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), r.PathValue("userId"))
+		targetID := r.PathValue("userId")
+		err := s.Tenancy.RevokeOperatorSessions(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), targetID)
+		if err == nil {
+			s.invalidateSessionCache(targetID)
+		}
 		s.respond(w, r, http.StatusOK, map[string]any{"revoked": true}, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/operators/{userId}/clear-otp-lockout", s.guarded("POST", "/api/v1/operators/{userId}/clear-otp-lockout", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -326,8 +379,10 @@ func (s *Server) registerRoutes() {
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/species", s.guarded("GET", "/api/v1/species", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		res, err := s.Masterdata.ListSpecies(r.Context(), claims.TenantID)
-		s.respond(w, r, http.StatusOK, map[string]any{"species": res}, err)
+		val, err := s.cache.GetOrLoad(r.Context(), "tenant:"+claims.TenantID+":species", 5*time.Second, func(ctx context.Context) (any, error) {
+			return s.Masterdata.ListSpecies(ctx, claims.TenantID)
+		})
+		s.respond(w, r, http.StatusOK, map[string]any{"species": val}, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/species", s.guarded("POST", "/api/v1/species", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var in masterdata.CreateSpeciesInput
@@ -335,6 +390,9 @@ func (s *Server) registerRoutes() {
 			return
 		}
 		res, err := s.Masterdata.CreateSpecies(r.Context(), claims.TenantID, claims.Sub, claims.Role, in)
+		if err == nil {
+			s.invalidateTenantCache(claims.TenantID)
+		}
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/fishermen", s.guarded("POST", "/api/v1/fishermen", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -431,8 +489,10 @@ func (s *Server) registerRoutes() {
 
 	// --- Multi-Floor Auction & Allocation ---
 	s.mux.HandleFunc("GET /api/v1/auction/floors", s.guarded("GET", "/api/v1/auction/floors", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		res, err := s.Auction.ListFloors(r.Context(), claims.TenantID)
-		s.respond(w, r, http.StatusOK, map[string]any{"floors": res}, err)
+		val, err := s.cache.GetOrLoad(r.Context(), "tenant:"+claims.TenantID+":floors", 3*time.Second, func(ctx context.Context) (any, error) {
+			return s.Auction.ListFloors(ctx, claims.TenantID)
+		})
+		s.respond(w, r, http.StatusOK, map[string]any{"floors": val}, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/auction/floors", s.guarded("POST", "/api/v1/auction/floors", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var in auction.CreateFloorInput
@@ -440,6 +500,9 @@ func (s *Server) registerRoutes() {
 			return
 		}
 		res, err := s.Auction.CreateFloor(r.Context(), *claims, in)
+		if err == nil {
+			s.invalidateTenantCache(claims.TenantID)
+		}
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/auction/floors/{floorId}/active-lot", s.guarded("POST", "/api/v1/auction/floors/{floorId}/active-lot", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -451,6 +514,9 @@ func (s *Server) registerRoutes() {
 			return
 		}
 		res, err := s.Auction.SetActiveLot(r.Context(), *claims, r.PathValue("floorId"), body.LotID, body.AuctionMode)
+		if err == nil {
+			s.invalidateTenantCache(claims.TenantID)
+		}
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/auction/floor/bids", s.guarded("POST", "/api/v1/auction/floor/bids", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -467,6 +533,9 @@ func (s *Server) registerRoutes() {
 			return
 		}
 		res, err := s.Auction.StartDutchClock(r.Context(), *claims, in)
+		if err == nil {
+			s.invalidateTenantCache(claims.TenantID)
+		}
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/auction/floor/dutch/stop", s.guarded("POST", "/api/v1/auction/floor/dutch/stop", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -475,6 +544,9 @@ func (s *Server) registerRoutes() {
 			return
 		}
 		res, err := s.Auction.StopDutchClock(r.Context(), *claims, in)
+		if err == nil {
+			s.invalidateTenantCache(claims.TenantID)
+		}
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/lots/{lotId}/allocate", s.guarded("POST", "/api/v1/lots/{lotId}/allocate", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -593,6 +665,9 @@ func (s *Server) registerRoutes() {
 			return
 		}
 		res, err := s.Payments.HandleRazorpayWebhook(r.Context(), raw, r.Header.Get("X-Razorpay-Signature"))
+		if err == nil && s.cache != nil {
+			s.cache.InvalidatePrefix("tenant:")
+		}
 		status := http.StatusCreated
 		if err == nil && res.Idempotent {
 			status = http.StatusOK
@@ -606,6 +681,9 @@ func (s *Server) registerRoutes() {
 			return
 		}
 		res, err := s.Payments.HandleBankNodalWebhook(r.Context(), raw, r.Header.Get("X-HarbourOS-Signature"))
+		if err == nil && s.cache != nil {
+			s.cache.InvalidatePrefix("tenant:")
+		}
 		status := http.StatusCreated
 		if err == nil && res.Idempotent {
 			status = http.StatusOK
@@ -643,8 +721,10 @@ func (s *Server) registerRoutes() {
 
 	// --- DLT Notification Templates ---
 	s.mux.HandleFunc("GET /api/v1/notification-templates", s.guarded("GET", "/api/v1/notification-templates", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		res, err := s.Notifications.ListTemplates(r.Context(), claims.TenantID)
-		s.respond(w, r, http.StatusOK, map[string]any{"templates": res}, err)
+		val, err := s.cache.GetOrLoad(r.Context(), "tenant:"+claims.TenantID+":notif_templates", 30*time.Second, func(ctx context.Context) (any, error) {
+			return s.Notifications.ListTemplates(ctx, claims.TenantID)
+		})
+		s.respond(w, r, http.StatusOK, map[string]any{"templates": val}, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/notification-templates", s.guarded("POST", "/api/v1/notification-templates", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var in notifications.UpsertTemplateInput
@@ -727,8 +807,8 @@ func (s *Server) registerRoutes() {
 	}))
 	s.mux.HandleFunc("GET /api/v1/reports/sales.csv", s.guarded("GET", "/api/v1/reports/sales.csv", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		q := r.URL.Query()
-		// Validate date range first before streaming headers
-		if _, err := s.Reports.GetSalesReport(r.Context(), *claims, q.Get("from"), q.Get("to"), "", 1); err != nil {
+		// Validate date range in memory before streaming headers (no extra DB query).
+		if err := s.Reports.ValidateDateRange(q.Get("from"), q.Get("to")); err != nil {
 			s.respond(w, r, http.StatusOK, nil, err)
 			return
 		}
@@ -815,11 +895,15 @@ func (s *Server) guarded(method, pattern string, next func(http.ResponseWriter, 
 		if hdr := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(hdr, "Bearer ") {
 			token := strings.TrimSpace(strings.TrimPrefix(hdr, "Bearer "))
 			if parsed, err := auth.VerifyAccessJWT(token, s.Cfg.JWTSecret, s.Now(), nil); err == nil {
-				// Validate live session revocation & user active status when DB pools are wired
+				// Validate live session revocation & user active status (short 2s singleflight cache,
+				// immediately invalidated on logout, role change, deactivation, or session revoke).
 				if s.Pools != nil && s.Pools.Platform != nil {
-					live, lErr := s.Identity.CheckLiveSession(r.Context(), parsed.Sub)
-					if lErr == nil && live.Active {
-						if live.RevokedBefore == nil || parsed.IatMs >= live.RevokedBefore.UnixMilli() {
+					val, lErr := s.cache.GetOrLoad(r.Context(), "session:"+parsed.Sub, 2*time.Second, func(ctx context.Context) (any, error) {
+						return s.Identity.CheckLiveSession(ctx, parsed.Sub)
+					})
+					if lErr == nil {
+						live := val.(identity.LiveSessionState)
+						if live.Active && (live.RevokedBefore == nil || parsed.IatMs >= live.RevokedBefore.UnixMilli()) {
 							parsed.Role = live.LiveRole
 							parsed.EntityRefID = live.LiveEntityRefID
 							claims = &parsed
@@ -848,6 +932,15 @@ func (s *Server) guarded(method, pattern string, next func(http.ResponseWriter, 
 			return
 		}
 		next(w, r, claims)
+		// Airtight cache coherency: any mutating API call automatically invalidates tenant/platform read caches.
+		if method != http.MethodGet && method != http.MethodHead {
+			if claims != nil && claims.TenantID != "" {
+				s.invalidateTenantCache(claims.TenantID)
+			}
+			if strings.HasPrefix(pattern, "/api/v1/tenants") || strings.HasPrefix(pattern, "/api/v1/saas") || pattern == "/api/v1/setup/bootstrap" {
+				s.invalidatePlatformTenantsCache()
+			}
+		}
 	}
 }
 
@@ -884,12 +977,23 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
 
 type statusRecorder struct {
 	http.ResponseWriter
-	status int
+	status      int
+	wroteHeader bool
 }
 
 func (r *statusRecorder) WriteHeader(code int) {
-	r.status = code
+	if !r.wroteHeader {
+		r.status = code
+		r.wroteHeader = true
+	}
 	r.ResponseWriter.WriteHeader(code)
+}
+
+func (r *statusRecorder) Write(p []byte) (int, error) {
+	if !r.wroteHeader {
+		r.wroteHeader = true
+	}
+	return r.ResponseWriter.Write(p)
 }
 
 func (r *statusRecorder) Flush() {
@@ -898,8 +1002,56 @@ func (r *statusRecorder) Flush() {
 	}
 }
 
+func (r *statusRecorder) Unwrap() http.ResponseWriter {
+	return r.ResponseWriter
+}
+
+var jsonBufPool = sync.Pool{
+	New: func() any {
+		b := new(bytes.Buffer)
+		b.Grow(1024)
+		return b
+	},
+}
+
 func writeJSON(w http.ResponseWriter, status int, body any) {
+	buf := jsonBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	defer func() {
+		if buf.Cap() <= 1<<20 { // avoid retaining giant buffers in pool
+			buf.Reset()
+			jsonBufPool.Put(buf)
+		}
+	}()
+	enc := json.NewEncoder(buf)
+	enc.SetEscapeHTML(false)
+	_ = enc.Encode(body)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
 	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(body)
+	_, _ = w.Write(buf.Bytes())
+}
+
+func writeRawJSON(w http.ResponseWriter, status int, raw []byte) {
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
+	w.WriteHeader(status)
+	_, _ = w.Write(raw)
+}
+
+func ifNoneMatchMatches(headerVal, etag string) bool {
+	if headerVal == "" || etag == "" {
+		return false
+	}
+	if strings.TrimSpace(headerVal) == "*" {
+		return true
+	}
+	normTarget := strings.TrimPrefix(strings.TrimSpace(etag), "W/")
+	for _, part := range strings.Split(headerVal, ",") {
+		cand := strings.TrimPrefix(strings.TrimSpace(part), "W/")
+		if cand == normTarget {
+			return true
+		}
+	}
+	return false
 }

@@ -1,12 +1,25 @@
 package sse
 
 import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	pgNotifyChannel  = "harbouros_sse_events"
+	maxNotifyPayload = 7400
 )
 
 type Event struct {
@@ -17,6 +30,14 @@ type Event struct {
 	Payload  string
 }
 
+type bridgeMessage struct {
+	Origin   string `json:"o"`
+	TenantID string `json:"t"`
+	FloorID  string `json:"f,omitempty"`
+	Type     string `json:"y"`
+	Payload  string `json:"p"`
+}
+
 type subscriber struct {
 	tenantID string
 	floorID  string
@@ -24,14 +45,27 @@ type subscriber struct {
 }
 
 // Hub fans out real-time auction floor events per tenant/floor with monotonic IDs,
-// Last-Event-ID replay buffer, and 15s SSE heartbeats for Cloud Run compatibility.
+// Last-Event-ID replay buffer, 15s Cloud Run heartbeats, optional PostgreSQL
+// LISTEN/NOTIFY cross-instance pub/sub, and clean stream draining on shutdown.
 type Hub struct {
+	instanceID  string
 	seq         atomic.Int64
 	heartbeat   time.Duration
 	maxHistory  int
 	mu          sync.RWMutex
 	subscribers map[*subscriber]struct{}
 	history     map[string][]Event // keyed by tenantID
+
+	closed    chan struct{}
+	closeOnce sync.Once
+
+	pgNotifyCh chan string
+}
+
+func randomInstanceID() string {
+	var b [8]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
 }
 
 func NewHub(heartbeat time.Duration, maxHistory int) *Hub {
@@ -42,14 +76,154 @@ func NewHub(heartbeat time.Duration, maxHistory int) *Hub {
 		maxHistory = 256
 	}
 	return &Hub{
+		instanceID:  randomInstanceID(),
 		heartbeat:   heartbeat,
 		maxHistory:  maxHistory,
 		subscribers: make(map[*subscriber]struct{}),
 		history:     make(map[string][]Event),
+		closed:      make(chan struct{}),
+	}
+}
+
+// Close immediately drains all open SSE connections so http.Server.Shutdown
+// completes cleanly on SIGTERM without waiting for idle timeout.
+func (h *Hub) Close() {
+	h.closeOnce.Do(func() {
+		close(h.closed)
+	})
+}
+
+// StartPGBridge enables multi-instance SSE fan-out over PostgreSQL LISTEN/NOTIFY.
+// If the backend database does not support LISTEN (e.g. embedded dev bridges),
+// it degrades gracefully to local-only fan-out without failing the server.
+func (h *Hub) StartPGBridge(ctx context.Context, connStr string) {
+	connStr = strings.TrimSpace(connStr)
+	if connStr == "" {
+		return
+	}
+	notifyCh := make(chan string, 256)
+	h.mu.Lock()
+	h.pgNotifyCh = notifyCh
+	h.mu.Unlock()
+
+	// Outbound NOTIFY dispatcher
+	go h.runNotifier(ctx, connStr, notifyCh)
+	// Inbound LISTEN receiver
+	go h.runListener(ctx, connStr)
+}
+
+func (h *Hub) runNotifier(ctx context.Context, connStr string, notifyCh <-chan string) {
+	var conn *pgx.Conn
+	defer func() {
+		if conn != nil {
+			_ = conn.Close(context.Background())
+		}
+	}()
+
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-h.closed:
+			return
+		case raw := <-notifyCh:
+			if conn == nil || conn.IsClosed() {
+				dialCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
+				c, err := pgx.Connect(dialCtx, connStr)
+				cancel()
+				if err != nil {
+					continue
+				}
+				conn = c
+			}
+			execCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
+			if _, err := conn.Exec(execCtx, `SELECT pg_notify($1, $2)`, pgNotifyChannel, raw); err != nil {
+				_ = conn.Close(context.Background())
+				conn = nil
+			}
+			cancel()
+		}
+	}
+}
+
+func (h *Hub) runListener(ctx context.Context, connStr string) {
+	backoff := time.Second
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-h.closed:
+			return
+		default:
+		}
+
+		dialCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+		conn, err := pgx.Connect(dialCtx, connStr)
+		cancel()
+		if err != nil {
+			select {
+			case <-ctx.Done():
+				return
+			case <-h.closed:
+				return
+			case <-time.After(backoff):
+				if backoff < 15*time.Second {
+					backoff *= 2
+				}
+				continue
+			}
+		}
+
+		if _, err := conn.Exec(ctx, "LISTEN "+pgNotifyChannel); err != nil {
+			_ = conn.Close(context.Background())
+			slog.Info("sse_pg_bridge_disabled", "reason", err.Error())
+			return
+		}
+		backoff = time.Second
+
+		for {
+			n, err := conn.WaitForNotification(ctx)
+			if err != nil {
+				_ = conn.Close(context.Background())
+				break
+			}
+			var msg bridgeMessage
+			if err := json.Unmarshal([]byte(n.Payload), &msg); err != nil {
+				continue
+			}
+			if msg.Origin == h.instanceID || msg.TenantID == "" {
+				continue
+			}
+			h.broadcastLocal(msg.TenantID, msg.FloorID, msg.Type, msg.Payload)
+		}
 	}
 }
 
 func (h *Hub) Publish(tenantID, floorID, eventType, payload string) Event {
+	ev := h.broadcastLocal(tenantID, floorID, eventType, payload)
+
+	h.mu.RLock()
+	ch := h.pgNotifyCh
+	h.mu.RUnlock()
+	if ch != nil {
+		if raw, err := json.Marshal(bridgeMessage{
+			Origin:   h.instanceID,
+			TenantID: tenantID,
+			FloorID:  floorID,
+			Type:     eventType,
+			Payload:  payload,
+		}); err == nil && len(raw) <= maxNotifyPayload {
+			select {
+			case ch <- string(raw):
+			default:
+				// Drop cross-instance notify if saturated rather than blocking auction pit
+			}
+		}
+	}
+	return ev
+}
+
+func (h *Hub) broadcastLocal(tenantID, floorID, eventType, payload string) Event {
 	id := h.seq.Add(1)
 	ev := Event{
 		ID:       id,
@@ -161,6 +335,10 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, tenantID, floo
 	for {
 		select {
 		case <-r.Context().Done():
+			return
+		case <-h.closed:
+			_, _ = fmt.Fprintf(w, ": shutdown\n\n")
+			flusher.Flush()
 			return
 		case ev := <-sub.ch:
 			_, _ = fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", ev.ID, ev.Type, ev.Payload)

@@ -23,7 +23,6 @@
     "verbatimModuleSyntax": true,
     "paths": {
       "@shared/*": ["./src/shared/*"],
-      "@server/*": ["./src/server/*"],
       "@web/*": ["./src/web/*"],
       "@/*": ["./*"]
     },

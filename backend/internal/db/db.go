@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -36,6 +37,34 @@ type PoolStatsSnapshot struct {
 	SaturationPct  float64
 }
 
+func configurePool(cfg *pgxpool.Config, defaultMaxConns int32, statementTimeoutMs int) {
+	// QueryExecModeExec uses the PostgreSQL extended binary protocol without
+	// creating named prepared statements, so it is 100% PgBouncer pool_mode=transaction
+	// safe while avoiding text encoding/decoding overhead on bigint paise & timestamps.
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+	if cfg.MaxConns == 0 || cfg.MaxConns == 4 {
+		// pgxpool defaults MaxConns to max(4, NumCPU); honor explicit URL pool_max_conns if set.
+		if !strings.Contains(cfg.ConnString(), "pool_max_conns=") {
+			cfg.MaxConns = defaultMaxConns
+		}
+	}
+	cfg.MaxConnLifetime = 30 * time.Minute
+	cfg.MaxConnIdleTime = 5 * time.Minute
+	cfg.HealthCheckPeriod = 30 * time.Second
+	if cfg.ConnConfig.RuntimeParams == nil {
+		cfg.ConnConfig.RuntimeParams = map[string]string{}
+	}
+	if _, ok := cfg.ConnConfig.RuntimeParams["lock_timeout"]; !ok {
+		cfg.ConnConfig.RuntimeParams["lock_timeout"] = "3000"
+	}
+	if _, ok := cfg.ConnConfig.RuntimeParams["statement_timeout"]; !ok && statementTimeoutMs > 0 {
+		cfg.ConnConfig.RuntimeParams["statement_timeout"] = fmt.Sprintf("%d", statementTimeoutMs)
+	}
+	if _, ok := cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"]; !ok {
+		cfg.ConnConfig.RuntimeParams["idle_in_transaction_session_timeout"] = "15000"
+	}
+}
+
 func Connect(ctx context.Context, appURL, platformURL, readURL string) (*Pools, error) {
 	if appURL == "" {
 		return nil, errors.New("DATABASE_URL is required")
@@ -44,8 +73,7 @@ func Connect(ctx context.Context, appURL, platformURL, readURL string) (*Pools, 
 	if err != nil {
 		return nil, fmt.Errorf("parse DATABASE_URL: %w", err)
 	}
-	// Transaction-mode PgBouncer requires simple protocol or statement cache disabled.
-	appCfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+	configurePool(appCfg, 20, 15000)
 	appPool, err := pgxpool.NewWithConfig(ctx, appCfg)
 	if err != nil {
 		return nil, fmt.Errorf("connect app pool: %w", err)
@@ -58,7 +86,7 @@ func Connect(ctx context.Context, appURL, platformURL, readURL string) (*Pools, 
 			appPool.Close()
 			return nil, fmt.Errorf("parse DATABASE_PLATFORM_URL: %w", err)
 		}
-		platCfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+		configurePool(platCfg, 6, 60000)
 		platPool, err = pgxpool.NewWithConfig(ctx, platCfg)
 		if err != nil {
 			appPool.Close()
@@ -76,7 +104,7 @@ func Connect(ctx context.Context, appURL, platformURL, readURL string) (*Pools, 
 			}
 			return nil, fmt.Errorf("parse DATABASE_READ_URL: %w", err)
 		}
-		readCfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
+		configurePool(readCfg, 20, 15000)
 		readPool, err = pgxpool.NewWithConfig(ctx, readCfg)
 		if err != nil {
 			appPool.Close()

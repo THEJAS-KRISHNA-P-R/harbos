@@ -77,7 +77,7 @@ func (s *Service) InitiateRelease(ctx context.Context, claims auth.SessionClaims
 			releaseYear = now.Year()
 		}
 		if releaseMonth == 0 {
-			_ = tx.QueryRow(ctx, `SELECT bonus_release_month FROM core.tenants WHERE tenant_id = $1`, claims.TenantID).Scan(&releaseMonth)
+			releaseMonth = tr.BonusReleaseMonth
 			if releaseMonth < 1 || releaseMonth > 12 {
 				releaseMonth = 8
 			}
@@ -130,15 +130,29 @@ func (s *Service) InitiateRelease(ctx context.Context, claims auth.SessionClaims
 			bDate, total, len(items), claims.Sub, claims.FullName, nowISO); err != nil {
 			return err
 		}
-		for _, it := range items {
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO harbour.bonus_release_items (
-					item_id, release_id, tenant_id, fisherman_id, bonus_escrow_account_id,
-					payable_account_id, amount_paise, created_at
-				) VALUES ($1,$2,$3,$4,$5,$6,$7,$8)
-			`, it.ItemID, releaseID, claims.TenantID, it.FishermanID, it.BonusEscrowAccountID, it.PayableAccountID, it.AmountPaise, nowISO); err != nil {
-				return err
-			}
+		n := len(items)
+		itemIDs := make([]string, n)
+		fisherIDs := make([]string, n)
+		escrowAccs := make([]string, n)
+		payAccs := make([]string, n)
+		amounts := make([]int64, n)
+		for i, it := range items {
+			itemIDs[i] = it.ItemID
+			fisherIDs[i] = it.FishermanID
+			escrowAccs[i] = it.BonusEscrowAccountID
+			payAccs[i] = it.PayableAccountID
+			amounts[i] = it.AmountPaise
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO harbour.bonus_release_items (
+				item_id, release_id, tenant_id, fisherman_id, bonus_escrow_account_id,
+				payable_account_id, amount_paise, created_at
+			)
+			SELECT u.item_id, $1, $2, u.fisherman_id, u.escrow_acc, u.pay_acc, u.amt, $3
+			FROM unnest($4::text[], $5::text[], $6::text[], $7::text[], $8::bigint[])
+			  AS u(item_id, fisherman_id, escrow_acc, pay_acc, amt)
+		`, releaseID, claims.TenantID, nowISO, itemIDs, fisherIDs, escrowAccs, payAccs, amounts); err != nil {
+			return err
 		}
 		if err := common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "BONUS_RELEASE_INITIATED", "BONUS_RELEASE", releaseID, map[string]any{
 			"releaseCode": code, "totalAmountPaise": total, "fishermanCount": len(items),

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, statSync } from 'node:fs';
+import { chmodSync, existsSync, readFileSync, statSync } from 'node:fs';
 import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
@@ -16,7 +16,6 @@ const PUBLIC_PORT = Number(process.env.PORT ?? '3000');
 const GO_API_PORT = Number(process.env.GO_API_PORT ?? '18080');
 const APP_ENV = (process.env.APP_ENV ?? process.env.NODE_ENV ?? 'development').toLowerCase();
 const IS_PROD = APP_ENV === 'production';
-const DEMO_MODE = !IS_PROD && (process.env.DEMO_MODE ?? 'true').toLowerCase() !== 'false';
 const OTP_DEV_ECHO = !IS_PROD && (process.env.OTP_DEV_ECHO ?? 'true').toLowerCase() !== 'false';
 
 const children: ChildProcess[] = [];
@@ -39,18 +38,19 @@ process.on('SIGTERM', () => {
 });
 
 function ensureGoBinaries(): void {
-  if (existsSync(API_BIN) && existsSync(CTL_BIN)) {
-    return;
+  if (!existsSync(API_BIN) || !existsSync(CTL_BIN)) {
+    console.log('[harbouros] Go backend binaries not found; compiling via scripts/build-server.mjs...');
+    const build = spawnSync(process.execPath, [path.join(ROOT_DIR, 'scripts', 'build-server.mjs')], {
+      cwd: ROOT_DIR,
+      stdio: 'inherit',
+      env: process.env,
+    });
+    if (build.status !== 0) {
+      throw new Error(`Go backend build failed with exit code ${build.status ?? -1}`);
+    }
   }
-  console.log('[harbouros] Go backend binaries not found; compiling via scripts/build-server.mjs...');
-  const build = spawnSync(process.execPath, [path.join(ROOT_DIR, 'scripts', 'build-server.mjs')], {
-    cwd: ROOT_DIR,
-    stdio: 'inherit',
-    env: process.env,
-  });
-  if (build.status !== 0) {
-    throw new Error(`Go backend build failed with exit code ${build.status ?? -1}`);
-  }
+  chmodSync(API_BIN, 0o755);
+  chmodSync(CTL_BIN, 0o755);
 }
 
 async function startLocalPGliteWire(): Promise<{ appUrl: string; platformUrl: string }> {
@@ -196,14 +196,14 @@ async function main(): Promise<void> {
     platformDatabaseUrl = databaseUrl;
   }
 
-  // Generate consistent per-boot dev secrets shared between harbourctl seed-demo and harbouros-api
+  // Generate consistent per-boot dev secrets shared between harbourctl migrate and harbouros-api
   const sharedEnv: Record<string, string> = {
     ...Object.fromEntries(
       Object.entries(process.env).filter((entry): entry is [string, string] => typeof entry[1] === 'string')
     ),
     APP_ENV,
     NODE_ENV: APP_ENV,
-    DEMO_MODE: DEMO_MODE ? 'true' : 'false',
+    DEMO_MODE: 'false',
     OTP_DEV_ECHO: OTP_DEV_ECHO ? 'true' : 'false',
     JWT_ACCESS_SECRET: process.env.JWT_ACCESS_SECRET ?? `dev-jwt-${randomBytes(24).toString('hex')}`,
     QR_HMAC_SECRET: process.env.QR_HMAC_SECRET ?? `dev-qr-${randomBytes(24).toString('hex')}`,
@@ -226,23 +226,7 @@ async function main(): Promise<void> {
     throw new Error(`harbourctl migrate failed with exit code ${migrateRes.status ?? -1}`);
   }
 
-  // 2. Seed Munambam Fishing Harbour demo data via Go harbourctl when DEMO_MODE=true (non-prod only)
-  if (DEMO_MODE) {
-    const seedRes = spawnSync(CTL_BIN, ['seed-demo'], {
-      cwd: ROOT_DIR,
-      stdio: 'inherit',
-      env: {
-        ...sharedEnv,
-        DATABASE_URL: databaseUrl,
-        DATABASE_PLATFORM_URL: platformDatabaseUrl,
-      },
-    });
-    if (seedRes.status !== 0) {
-      throw new Error(`harbourctl seed-demo failed with exit code ${seedRes.status ?? -1}`);
-    }
-  }
-
-  // 3. Start compiled Go harbouros-api backend on internal port 8080
+  // 2. Start compiled Go harbouros-api backend on internal port
   const goApi = spawn(API_BIN, [], {
     cwd: ROOT_DIR,
     stdio: 'inherit',
@@ -292,7 +276,7 @@ async function main(): Promise<void> {
 
   gateway.listen(PUBLIC_PORT, '0.0.0.0', () => {
     console.log(
-      `[harbouros] Port ${PUBLIC_PORT} ready -> Go backend (harbouros-go-api :${GO_API_PORT}) + ${IS_PROD ? 'static dist/' : 'Vite SPA dev'} (demoMode=${DEMO_MODE})`
+      `[harbouros] Port ${PUBLIC_PORT} ready -> Go backend (harbouros-go-api :${GO_API_PORT}) + ${IS_PROD ? 'static dist/' : 'Vite SPA dev'}`
     );
   });
 }

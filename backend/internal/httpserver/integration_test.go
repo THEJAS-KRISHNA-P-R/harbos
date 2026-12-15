@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -569,29 +568,29 @@ func TestPhaseG2_600LotsMorning_KeysetPagination_And_RoleFiltering(t *testing.T)
 	_, v1 := doJSON(t, handler, http.MethodPost, "/api/v1/vessels", adminTok, map[string]any{"registrationNo": "V-01", "vesselNameEn": "Boat 1", "ownerFishermanId": f1["fishermanId"]})
 	_, v2 := doJSON(t, handler, http.MethodPost, "/api/v1/vessels", adminTok, map[string]any{"registrationNo": "V-02", "vesselNameEn": "Boat 2", "ownerFishermanId": f2["fishermanId"]})
 
-	// Bulk seed 600 lots in a single morning (300 for Fisher 1, 300 for Fisher 2) via SQL in 1 tx
+	// Bulk seed 600 lots in a single morning (300 for Fisher 1, 300 for Fisher 2) via single SQL statement
 	err = h.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
-		base := time.Date(2026, 6, 15, 0, 30, 0, 0, time.UTC)
-		for i := 1; i <= 600; i++ {
-			fID := f1["fishermanId"].(string)
-			vID := v1["vesselId"].(string)
-			if i > 300 {
-				fID = f2["fishermanId"].(string)
-				vID = v2["vesselId"].(string)
-			}
-			ts := base.Add(time.Duration(i) * time.Second).Format("2006-01-02T15:04:05.000Z")
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO auction.lots (
-					lot_id, tenant_id, lot_code, vessel_id, fisherman_id, species_id,
-					sale_unit_type, total_boxes, available_boxes, net_grams, available_grams,
-					core_temp_c, inspection_grade, inspection_notes, weight_source, qr_signature,
-					status, created_at, business_date
-				) VALUES ($1,$2,$3,$4,$5,$6,'WEIGHT_KG',5,5,50000,50000,2.0,'A_DOMESTIC','','MANUAL','sig','OPEN_FOR_AUCTION',$7,'2026-06-15')
-			`, fmt.Sprintf("lot-600-%04d", i), tenantID, fmt.Sprintf("LOT-SCL-20260615-%04d", i), vID, fID, sp["speciesId"].(string), ts); err != nil {
-				return err
-			}
-		}
-		return nil
+		_, err := tx.Exec(ctx, `
+			INSERT INTO auction.lots (
+				lot_id, tenant_id, lot_code, vessel_id, fisherman_id, species_id,
+				sale_unit_type, total_boxes, available_boxes, net_grams, available_grams,
+				core_temp_c, inspection_grade, inspection_notes, weight_source, qr_signature,
+				status, created_at, business_date
+			)
+			SELECT
+				'lot-600-' || lpad(i::text, 4, '0'),
+				$1,
+				'LOT-SCL-20260615-' || lpad(i::text, 4, '0'),
+				CASE WHEN i <= 300 THEN $2 ELSE $3 END,
+				CASE WHEN i <= 300 THEN $4 ELSE $5 END,
+				$6,
+				'WEIGHT_KG', 5, 5, 50000, 50000, 2.0, 'A_DOMESTIC', '', 'MANUAL', 'sig',
+				'OPEN_FOR_AUCTION',
+				to_char(timestamp '2026-06-15 00:30:00' + (i || ' seconds')::interval, 'YYYY-MM-DD"T"HH24:MI:SS.000"Z"'),
+				'2026-06-15'
+			FROM generate_series(1, 600) AS i
+		`, tenantID, v1["vesselId"].(string), v2["vesselId"].(string), f1["fishermanId"].(string), f2["fishermanId"].(string), sp["speciesId"].(string))
+		return err
 	})
 	if err != nil {
 		t.Fatalf("seed 600 lots: %v", err)

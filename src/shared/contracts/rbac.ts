@@ -119,13 +119,15 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
   { method: 'GET', pattern: '/readyz', roles: 'PUBLIC' },
   { method: 'GET', pattern: '/api/health', roles: 'PUBLIC' },
 
+  // First-Run Setup (locked permanently once any active user exists)
+  { method: 'GET', pattern: '/api/v1/setup/status', roles: 'PUBLIC' },
+  { method: 'POST', pattern: '/api/v1/setup/bootstrap', roles: 'PUBLIC' },
+
   // Identity & Auth
-  { method: 'GET', pattern: '/api/v1/demo/operators', roles: 'PUBLIC', demoOnly: true },
   { method: 'POST', pattern: '/api/v1/auth/otp/request', roles: 'PUBLIC' },
   { method: 'POST', pattern: '/api/v1/auth/otp/verify', roles: 'PUBLIC' },
   { method: 'POST', pattern: '/api/v1/auth/refresh', roles: 'PUBLIC' },
   { method: 'POST', pattern: '/api/v1/auth/logout', roles: 'PUBLIC' },
-  { method: 'POST', pattern: '/api/v1/auth/persona-switch', roles: 'PUBLIC' },
   { method: 'POST', pattern: '/api/v1/auth/tenant-switch', roles: ['SUPER_ADMIN'] },
   { method: 'GET', pattern: '/api/v1/me', roles: ALL_ROLES },
   { method: 'GET', pattern: '/api/v1/auth/profile', roles: ALL_ROLES },
@@ -226,12 +228,6 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
     method: 'GET',
     pattern: '/api/v1/benchmarks/harbours',
     roles: ['SUPER_ADMIN', 'HARBOUR_ADMIN', 'ACCOUNTANT'],
-  },
-  {
-    method: 'POST',
-    pattern: '/api/v1/engineering/proofs/:proofKind',
-    roles: ['HARBOUR_ADMIN', 'ACCOUNTANT', 'SUPER_ADMIN'],
-    demoOnly: true,
   },
 
   // Lots, Sync, Quality Inspection & Auction Allocation

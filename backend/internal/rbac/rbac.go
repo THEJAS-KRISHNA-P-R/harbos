@@ -106,8 +106,8 @@ func DefaultMatrix() *Matrix {
 		{Method: "POST", Pattern: "/api/v1/auth/refresh", Public: true},
 		{Method: "POST", Pattern: "/api/v1/auth/logout", Roles: AllRoles},
 		{Method: "GET", Pattern: "/api/v1/auth/me", Roles: AllRoles},
-		{Method: "POST", Pattern: "/api/v1/auth/persona-switch", Public: true, DemoOnly: true},
-		{Method: "POST", Pattern: "/api/v1/engineering/proofs/{proofKind}", Roles: admins, DemoOnly: true},
+		{Method: "GET", Pattern: "/api/v1/setup/status", Public: true},
+		{Method: "POST", Pattern: "/api/v1/setup/bootstrap", Public: true},
 
 		// Webhooks
 		{Method: "POST", Pattern: "/api/v1/webhooks/payments/razorpay", WebhookAuth: true},
@@ -202,7 +202,6 @@ func DefaultMatrix() *Matrix {
 		{Method: "GET", Pattern: "/api/v1/reports/{reportType}", Roles: AllRoles},
 
 		// Frontend SPA compatibility & workspace routes (strictly RBAC-enforced)
-		{Method: "GET", Pattern: "/api/v1/demo/operators", Public: true, DemoOnly: true},
 		{Method: "POST", Pattern: "/api/v1/auth/tenant-switch", Roles: []Role{RoleSuperAdmin}},
 		{Method: "GET", Pattern: "/api/v1/auth/profile", Roles: AllRoles},
 		{Method: "PATCH", Pattern: "/api/v1/auth/profile", Roles: AllRoles},

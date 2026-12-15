@@ -5,6 +5,7 @@ import (
 	"encoding/csv"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"time"
 
@@ -64,6 +65,12 @@ func (s *Service) validateRange(fromDate, toDate string) (string, string, error)
 		return "", "", common.ErrBadRequest("INVALID_DATE_RANGE", err.Error())
 	}
 	return rng.FromDate, rng.ToDate, nil
+}
+
+// ValidateDateRange checks from/to bounds in memory without touching PostgreSQL.
+func (s *Service) ValidateDateRange(fromDate, toDate string) error {
+	_, _, err := s.validateRange(fromDate, toDate)
+	return err
 }
 
 // GetSalesReport returns keyset-paginated sales rows strictly bounded to <=92 business days and SQL role-filtered.
@@ -200,6 +207,8 @@ func (s *Service) StreamSalesReportCSV(ctx context.Context, claims auth.SessionC
 		}); err != nil {
 			return err
 		}
+		rowBuf := make([]string, 12)
+		rowCount := 0
 		for rows.Next() {
 			var id, bDate, lotCode, spCode, buyerName string
 			var boxes int
@@ -207,15 +216,28 @@ func (s *Service) StreamSalesReportCSV(ctx context.Context, claims auth.SessionC
 			if err := rows.Scan(&id, &bDate, &lotCode, &spCode, &buyerName, &boxes, &grams, &price, &hammer, &fNet, &bon, &bPay); err != nil {
 				return err
 			}
-			if err := cw.Write([]string{
-				neutralizeFormula(id), bDate, neutralizeFormula(lotCode), neutralizeFormula(spCode),
-				neutralizeFormula(buyerName), fmt.Sprintf("%d", boxes), fmt.Sprintf("%.3f", float64(grams)/1000.0),
-				gst.FormatPaiseDecimal(price), gst.FormatPaiseDecimal(hammer),
-				gst.FormatPaiseDecimal(fNet), gst.FormatPaiseDecimal(bon), gst.FormatPaiseDecimal(bPay),
-			}); err != nil {
+			rowBuf[0] = neutralizeFormula(id)
+			rowBuf[1] = bDate
+			rowBuf[2] = neutralizeFormula(lotCode)
+			rowBuf[3] = neutralizeFormula(spCode)
+			rowBuf[4] = neutralizeFormula(buyerName)
+			rowBuf[5] = strconv.Itoa(boxes)
+			rowBuf[6] = strconv.FormatFloat(float64(grams)/1000.0, 'f', 3, 64)
+			rowBuf[7] = gst.FormatPaiseDecimal(price)
+			rowBuf[8] = gst.FormatPaiseDecimal(hammer)
+			rowBuf[9] = gst.FormatPaiseDecimal(fNet)
+			rowBuf[10] = gst.FormatPaiseDecimal(bon)
+			rowBuf[11] = gst.FormatPaiseDecimal(bPay)
+			if err := cw.Write(rowBuf); err != nil {
 				return err
 			}
-			cw.Flush()
+			rowCount++
+			if rowCount&127 == 0 {
+				cw.Flush()
+				if err := cw.Error(); err != nil {
+					return err
+				}
+			}
 		}
 		cw.Flush()
 		if err := cw.Error(); err != nil {

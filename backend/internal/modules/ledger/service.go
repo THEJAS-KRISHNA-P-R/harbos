@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
@@ -118,7 +119,25 @@ func PostBalancedJournalInTx(ctx context.Context, tx pgx.Tx, in PostJournalInput
 		return "", fmt.Errorf("lock ledger head: %w", err)
 	}
 
-	for _, leg := range in.Legs {
+	// Compute entire hash chain in memory and batch-insert all entries in 1 UNNEST query
+	// + update all affected accounts in 1 sorted, deadlock-free UNNEST query.
+	n := len(in.Legs)
+	seqs := make([]int64, n)
+	accIDs := make([]string, n)
+	dirs := make([]string, n)
+	amts := make([]int64, n)
+	prevHashes := make([]string, n)
+	rowHashes := make([]string, n)
+
+	// Pre-aggregate debit & credit sums per distinct account_id so duplicate legs on the
+	// same account collapse cleanly and row locks acquire in deterministic account_id order.
+	type accAgg struct {
+		debit  int64
+		credit int64
+	}
+	aggMap := make(map[string]*accAgg, n)
+
+	for i, leg := range in.Legs {
 		lastSeq++
 		rowHash := ledgerhash.ComputeEntryHash(ledgerhash.EntryHashInput{
 			TenantID:          in.TenantID,
@@ -130,31 +149,71 @@ func PostBalancedJournalInTx(ctx context.Context, tx pgx.Tx, in PostJournalInput
 			AmountPaise:       leg.AmountPaise,
 			CreatedAtUTCIsoMs: nowISO,
 		})
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO ledger.entries (
-				entry_seq, tenant_id, journal_id, account_id, direction,
-				amount_paise, prev_row_hash, row_hash, created_at_utc_iso_ms
-			) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9)
-		`, lastSeq, in.TenantID, journalID, leg.AccountID, leg.Direction,
-			leg.AmountPaise, prevHash, rowHash, nowISO); err != nil {
-			return "", fmt.Errorf("insert ledger entry: %w", err)
-		}
-
-		// Asset/Receivable accounts increase on Debit; Payable/Liability/Revenue accounts increase on Credit.
-		// Using signed convention: BUYER_RECEIVABLE & BANK_CLEARING = +D/-C; all others = +C/-D.
-		var accKind string
-		if err := tx.QueryRow(ctx, `SELECT kind FROM ledger.accounts WHERE account_id = $1 AND tenant_id = $2 FOR UPDATE`, leg.AccountID, in.TenantID).Scan(&accKind); err != nil {
-			return "", fmt.Errorf("load account %s: %w", leg.AccountID, err)
-		}
-		delta := leg.AmountPaise
-		isDebitNormal := accKind == "BUYER_RECEIVABLE" || accKind == "BANK_CLEARING"
-		if (isDebitNormal && leg.Direction == "C") || (!isDebitNormal && leg.Direction == "D") {
-			delta = -delta
-		}
-		if _, err := tx.Exec(ctx, `UPDATE ledger.accounts SET balance_paise = balance_paise + $1 WHERE account_id = $2 AND tenant_id = $3`, delta, leg.AccountID, in.TenantID); err != nil {
-			return "", err
-		}
+		seqs[i] = lastSeq
+		accIDs[i] = leg.AccountID
+		dirs[i] = leg.Direction
+		amts[i] = leg.AmountPaise
+		prevHashes[i] = prevHash
+		rowHashes[i] = rowHash
 		prevHash = rowHash
+
+		a, ok := aggMap[leg.AccountID]
+		if !ok {
+			a = &accAgg{}
+			aggMap[leg.AccountID] = a
+		}
+		if leg.Direction == "D" {
+			a.debit += leg.AmountPaise
+		} else {
+			a.credit += leg.AmountPaise
+		}
+	}
+
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO ledger.entries (
+			entry_seq, tenant_id, journal_id, account_id, direction,
+			amount_paise, prev_row_hash, row_hash, created_at_utc_iso_ms
+		)
+		SELECT u.entry_seq, $1, $2, u.account_id, u.direction,
+		       u.amount_paise, u.prev_row_hash, u.row_hash, $3
+		FROM unnest($4::bigint[], $5::text[], $6::text[], $7::bigint[], $8::text[], $9::text[])
+		  AS u(entry_seq, account_id, direction, amount_paise, prev_row_hash, row_hash)
+	`, in.TenantID, journalID, nowISO, seqs, accIDs, dirs, amts, prevHashes, rowHashes); err != nil {
+		return "", fmt.Errorf("batch insert ledger entries: %w", err)
+	}
+
+	sortedAccs := make([]string, 0, len(aggMap))
+	for k := range aggMap {
+		sortedAccs = append(sortedAccs, k)
+	}
+	sort.Strings(sortedAccs)
+	netDebits := make([]int64, len(sortedAccs))
+	netCredits := make([]int64, len(sortedAccs))
+	for i, accID := range sortedAccs {
+		a := aggMap[accID]
+		netDebits[i] = a.debit
+		netCredits[i] = a.credit
+	}
+
+	tag, err := tx.Exec(ctx, `
+		WITH deltas AS (
+			SELECT u.account_id, u.debit_sum, u.credit_sum
+			FROM unnest($2::text[], $3::bigint[], $4::bigint[]) AS u(account_id, debit_sum, credit_sum)
+			ORDER BY u.account_id ASC
+		)
+		UPDATE ledger.accounts a
+		SET balance_paise = a.balance_paise + CASE
+			WHEN a.kind IN ('BUYER_RECEIVABLE', 'BANK_CLEARING') THEN d.debit_sum - d.credit_sum
+			ELSE d.credit_sum - d.debit_sum
+		END
+		FROM deltas d
+		WHERE a.tenant_id = $1 AND a.account_id = d.account_id
+	`, in.TenantID, sortedAccs, netDebits, netCredits)
+	if err != nil {
+		return "", fmt.Errorf("batch update ledger accounts: %w", err)
+	}
+	if int(tag.RowsAffected()) != len(sortedAccs) {
+		return "", fmt.Errorf("missing ledger account(s): updated %d of %d", tag.RowsAffected(), len(sortedAccs))
 	}
 
 	if _, err := tx.Exec(ctx, `
@@ -175,10 +234,42 @@ type VerificationResult struct {
 	FailureReason string `json:"failureReason,omitempty"`
 }
 
+// GetHeadSummary returns O(1) ledger head state from ledger.heads without scanning ledger.entries.
+// Ideal for fast bootstrap / dashboard reads; full cryptographic verification runs via VerifyChain.
+func (s *Service) GetHeadSummary(ctx context.Context, tenantID string) (VerificationResult, error) {
+	res := VerificationResult{
+		TenantID: tenantID,
+		Verified: true,
+		HeadHash: ledgerhash.GenesisPrevHash,
+	}
+	err := s.Pools.WithTenant(ctx, tenantID, true, func(tx pgx.Tx) error {
+		var seq int64
+		var hash string
+		if err := tx.QueryRow(ctx, `
+			SELECT last_entry_seq, last_row_hash
+			FROM ledger.heads
+			WHERE tenant_id = $1
+		`, tenantID).Scan(&seq, &hash); err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			return err
+		}
+		res.EntryCount = int(seq)
+		res.LastEntrySeq = seq
+		if hash != "" {
+			res.HeadHash = hash
+		}
+		return nil
+	})
+	return res, err
+}
+
+// VerifyChain streams every ledger entry in O(1) memory, recomputing every SHA-256 link in sequence.
 func (s *Service) VerifyChain(ctx context.Context, tenantID string) (VerificationResult, error) {
 	now := s.now().UTC()
 	var res VerificationResult
-	err := s.Pools.WithTenant(ctx, tenantID, false, func(tx pgx.Tx) error {
+	err := s.Pools.WithTenant(ctx, tenantID, true, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
 			SELECT tenant_id, entry_seq, prev_row_hash, journal_id, account_id,
 			       direction, amount_paise, created_at_utc_iso_ms, row_hash
@@ -191,7 +282,13 @@ func (s *Service) VerifyChain(ctx context.Context, tenantID string) (Verificatio
 		}
 		defer rows.Close()
 
-		var entries []ledgerhash.ChainEntry
+		expectedPrev := ledgerhash.GenesisPrevHash
+		var expectedSeq int64 = 1
+		var count int
+		var lastSeq int64
+		headHash := ledgerhash.GenesisPrevHash
+		var failureReason string
+
 		for rows.Next() {
 			var e ledgerhash.ChainEntry
 			var dir string
@@ -200,39 +297,59 @@ func (s *Service) VerifyChain(ctx context.Context, tenantID string) (Verificatio
 				return err
 			}
 			e.Direction = ledgerhash.Direction(dir)
-			entries = append(entries, e)
+			count++
+			if failureReason == "" {
+				if e.EntrySeq != expectedSeq {
+					failureReason = fmt.Sprintf("sequence gap at seq=%d (expected %d)", e.EntrySeq, expectedSeq)
+				} else if e.PrevRowHash != expectedPrev {
+					failureReason = fmt.Sprintf("prev_row_hash mismatch at seq=%d", e.EntrySeq)
+				} else {
+					computed := ledgerhash.ComputeEntryHash(ledgerhash.EntryHashInput{
+						TenantID:          e.TenantID,
+						EntrySeq:          e.EntrySeq,
+						PrevRowHash:       e.PrevRowHash,
+						JournalID:         e.JournalID,
+						AccountID:         e.AccountID,
+						Direction:         e.Direction,
+						AmountPaise:       e.AmountPaise,
+						CreatedAtUTCIsoMs: e.CreatedAtUTCIsoMs,
+					})
+					if computed != e.RowHash {
+						failureReason = fmt.Sprintf("row_hash tamper detected at seq=%d", e.EntrySeq)
+					}
+				}
+			}
+			expectedPrev = e.RowHash
+			headHash = e.RowHash
+			lastSeq = e.EntrySeq
+			expectedSeq++
 		}
 		if err := rows.Err(); err != nil {
 			return err
 		}
 
-		verifyErr := ledgerhash.VerifyChain(entries)
-		headHash := ledgerhash.GenesisPrevHash
-		var lastSeq int64
-		if len(entries) > 0 {
-			last := entries[len(entries)-1]
-			headHash = last.RowHash
-			lastSeq = last.EntrySeq
-		}
 		res = VerificationResult{
-			TenantID:     tenantID,
-			Verified:     verifyErr == nil,
-			EntryCount:   len(entries),
-			LastEntrySeq: lastSeq,
-			HeadHash:     headHash,
+			TenantID:      tenantID,
+			Verified:      failureReason == "",
+			EntryCount:    count,
+			LastEntrySeq:  lastSeq,
+			HeadHash:      headHash,
+			FailureReason: failureReason,
 		}
-		if verifyErr != nil {
-			res.FailureReason = verifyErr.Error()
-		}
-
-		// Record verification audit trail
+		return nil
+	})
+	if err != nil {
+		return res, err
+	}
+	// Best-effort audit record of verification checkpoint
+	_ = s.Pools.WithTenant(ctx, tenantID, false, func(tx pgx.Tx) error {
 		_, _ = tx.Exec(ctx, `
 			INSERT INTO ledger.verifications (verification_id, tenant_id, verified, entry_count, last_entry_seq, head_hash, verified_at)
 			VALUES ($1,$2,$3,$4,$5,$6,$7)
 		`, common.NewID("ver"), tenantID, res.Verified, res.EntryCount, res.LastEntrySeq, res.HeadHash, now)
 		return nil
 	})
-	return res, err
+	return res, nil
 }
 
 type JournalSummary struct {

@@ -104,3 +104,36 @@ func TestHubConcurrentPublishAndStreamRace(t *testing.T) {
 		t.Fatalf("expected replayed FINAL event in stream, got: %s", string(buf[:n]))
 	}
 }
+
+func TestHubCloseDrainsActiveStreams(t *testing.T) {
+	hub := sse.NewHub(5*time.Second, 16)
+	done := make(chan struct{})
+	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		defer close(done)
+		hub.ServeStream(w, r, "ten-1", "")
+	}))
+	defer ts.Close()
+
+	resp, err := http.Get(ts.URL)
+	if err != nil {
+		t.Fatalf("connect sse: %v", err)
+	}
+	defer resp.Body.Close()
+
+	// Wait briefly until client is registered
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if hub.ClientCountsByTenant()["ten-1"] == 1 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	hub.Close()
+
+	select {
+	case <-done:
+	case <-time.After(time.Second):
+		t.Fatal("Hub.Close() failed to drain active SSE stream promptly")
+	}
+}
+

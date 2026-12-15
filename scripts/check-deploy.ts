@@ -120,29 +120,19 @@ function bootEnv(m: ManifestInfo, omit?: string): Record<string, string> {
 }
 
 function bootGoConfig(env: Record<string, string>): { ok: boolean; output: string } {
-  if (harbourctlReady) {
-    const r = spawnSync(harbourctlBin, ['check-config'], {
-      env,
-      encoding: 'utf8',
-      timeout: 15_000,
-    });
-    const output = `${r.stdout ?? ''}${r.stderr ?? ''}`;
-    return { ok: r.status === 0 && output.includes('GO_CONFIG_OK'), output };
+  if (!harbourctlReady) {
+    return {
+      ok: false,
+      output: 'Go toolchain unavailable: cannot build backend/cmd/harbourctl to validate production config',
+    };
   }
-  // Fallback when running in a Go-less environment: verify TS parity config loader
-  const r = spawnSync(
-    process.execPath,
-    [
-      '--import',
-      'tsx',
-      '--input-type=module',
-      '-e',
-      "process.env.NODE_ENV = process.env.APP_ENV || 'production'; await import('./src/server/config.ts'); console.log('CONFIG_OK');",
-    ],
-    { env, encoding: 'utf8', timeout: 30_000 },
-  );
+  const r = spawnSync(harbourctlBin, ['check-config'], {
+    env,
+    encoding: 'utf8',
+    timeout: 15_000,
+  });
   const output = `${r.stdout ?? ''}${r.stderr ?? ''}`;
-  return { ok: r.status === 0 && output.includes('CONFIG_OK'), output };
+  return { ok: r.status === 0 && output.includes('GO_CONFIG_OK'), output };
 }
 
 // 1. Distroless Go Dockerfile & .dockerignore checks

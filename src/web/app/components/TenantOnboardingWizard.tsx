@@ -244,17 +244,9 @@ export const TenantOnboardingWizard: React.FC<TenantOnboardingWizardProps> = ({
     try {
       // 1. Ensure SUPER_ADMIN token
       updateStepStatus('auth', { state: 'running' });
-      let adminToken = token;
+      const adminToken = token;
       if (!adminToken || currentUserRole !== 'SUPER_ADMIN') {
-        if (!import.meta.env.PROD) {
-          const switched = await apiRequest<{ accessToken: string; user: SessionUser }>(
-            '/api/v1/auth/persona-switch',
-            { method: 'POST', body: { role: 'SUPER_ADMIN' } }
-          );
-          adminToken = switched.accessToken;
-        } else {
-          throw new Error('Platform Super Admin sign-in is required to provision new tenants.');
-        }
+        throw new Error('Platform Super Admin sign-in is required to provision new tenants.');
       }
       updateStepStatus('auth', { state: 'done', detail: 'Verified' });
 

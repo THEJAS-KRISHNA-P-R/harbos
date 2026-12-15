@@ -42,6 +42,15 @@ func (ConsoleProvider) Send(_ context.Context, req DispatchRequest) (string, err
 	return "console-" + req.Mode + "-" + common.NewID("msg")[4:12], nil
 }
 
+var defaultMSG91HTTPClient = &http.Client{
+	Timeout: 8 * time.Second,
+	Transport: &http.Transport{
+		MaxIdleConns:        64,
+		MaxIdleConnsPerHost: 20,
+		IdleConnTimeout:     90 * time.Second,
+	},
+}
+
 type MSG91Provider struct {
 	AuthKey    string
 	HTTPClient *http.Client
@@ -53,7 +62,7 @@ func (p *MSG91Provider) Send(ctx context.Context, req DispatchRequest) (string, 
 	}
 	client := p.HTTPClient
 	if client == nil {
-		client = &http.Client{Timeout: 8 * time.Second}
+		client = defaultMSG91HTTPClient
 	}
 	var endpoint string
 	var body any
@@ -110,7 +119,7 @@ type Service struct {
 func NewService(pools *db.Pools, cfg config.Config, prov Provider) *Service {
 	if prov == nil {
 		if cfg.SMSProvider == "msg91" && cfg.MSG91AuthKey != "" {
-			prov = &MSG91Provider{AuthKey: cfg.MSG91AuthKey}
+			prov = &MSG91Provider{AuthKey: cfg.MSG91AuthKey, HTTPClient: defaultMSG91HTTPClient}
 		} else {
 			prov = ConsoleProvider{}
 		}
@@ -295,33 +304,100 @@ func (s *Service) DispatchPending(ctx context.Context, batchSize int) (DispatchS
 		payloadJSON  string
 		attempts     int
 	}
+	type tplRecord struct {
+		dltID     string
+		senderID  string
+		locale    string
+		isUnicode bool
+	}
+	type tplKey struct {
+		tenantID     string
+		templateCode string
+		channel      string
+		locale       string
+	}
 	var events []pendingEvent
+	tplExact := map[tplKey]tplRecord{}
+	tplFallback := map[tplKey]tplRecord{}
 
+	// Transaction 1: Claim batch with SKIP LOCKED + short lease (prevents concurrent worker duplicate sends)
+	// and prefetch all matching active templates in a single query.
+	leaseUntil := now.Add(2 * time.Minute)
 	err := s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT event_id, tenant_id, channel, recipient, template_code, payload_json, attempts
-			FROM sync.outbox_events
-			WHERE status = 'PENDING' AND next_attempt_at <= $1
-			ORDER BY next_attempt_at ASC
-			LIMIT $2
-			FOR UPDATE SKIP LOCKED
-		`, now, batchSize)
+			WITH claimed AS (
+				SELECT event_id
+				FROM sync.outbox_events
+				WHERE status = 'PENDING' AND next_attempt_at <= $1
+				ORDER BY next_attempt_at ASC
+				LIMIT $2
+				FOR UPDATE SKIP LOCKED
+			)
+			UPDATE sync.outbox_events o
+			SET next_attempt_at = $3
+			FROM claimed c
+			WHERE o.event_id = c.event_id
+			RETURNING o.event_id, o.tenant_id, o.channel, o.recipient, o.template_code, o.payload_json, o.attempts
+		`, now, batchSize, leaseUntil)
 		if err != nil {
 			return err
 		}
-		defer rows.Close()
+		tenantSet := make(map[string]struct{})
 		for rows.Next() {
 			var e pendingEvent
 			if err := rows.Scan(&e.eventID, &e.tenantID, &e.channel, &e.recipient, &e.templateCode, &e.payloadJSON, &e.attempts); err != nil {
+				rows.Close()
 				return err
 			}
 			events = append(events, e)
+			if e.templateCode != "OTP_LOGIN" && e.templateCode != "AUTH_OTP" {
+				tenantSet[e.tenantID] = struct{}{}
+			}
 		}
-		return rows.Err()
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+		if len(tenantSet) == 0 {
+			return nil
+		}
+		tenantIDs := make([]string, 0, len(tenantSet))
+		for tid := range tenantSet {
+			tenantIDs = append(tenantIDs, tid)
+		}
+		tRows, err := tx.Query(ctx, `
+			SELECT tenant_id, template_code, channel, locale, dlt_template_id, sender_id, is_unicode
+			FROM core.notification_templates
+			WHERE tenant_id = ANY($1::text[]) AND is_active = true
+		`, tenantIDs)
+		if err != nil {
+			return err
+		}
+		defer tRows.Close()
+		for tRows.Next() {
+			var tid, code, ch, loc string
+			var rec tplRecord
+			if err := tRows.Scan(&tid, &code, &ch, &loc, &rec.dltID, &rec.senderID, &rec.isUnicode); err != nil {
+				return err
+			}
+			rec.locale = loc
+			tplExact[tplKey{tid, code, ch, loc}] = rec
+			fbKey := tplKey{tid, code, ch, ""}
+			if _, exists := tplFallback[fbKey]; !exists {
+				tplFallback[fbKey] = rec
+			}
+		}
+		return tRows.Err()
 	})
-	if err != nil {
+	if err != nil || len(events) == 0 {
 		return sum, err
 	}
+
+	var sentIDs, sentMsgIDs []string
+	var dlIDs, dlErrors []string
+	var retryIDs, retryStatuses, retryErrors []string
+	var retryAttempts []int32
+	var retryNextAt []time.Time
 
 	for _, ev := range events {
 		vars := map[string]any{}
@@ -351,18 +427,11 @@ func (s *Service) DispatchPending(ctx context.Context, batchSize int) (DispatchS
 			}
 		} else {
 			// Must resolve an explicit registered template in core.notification_templates; NEVER fall back to OTP template!
-			var dltID, senderID, tplLocale string
-			var isUni bool
-			lookupErr := s.Pools.WithPlatform(ctx, true, func(tx pgx.Tx) error {
-				return tx.QueryRow(ctx, `
-					SELECT dlt_template_id, sender_id, locale, is_unicode
-					FROM core.notification_templates
-					WHERE tenant_id = $1 AND template_code = $2 AND channel = $3 AND is_active = true
-					ORDER BY CASE WHEN locale = $4 THEN 0 ELSE 1 END
-					LIMIT 1
-				`, ev.tenantID, ev.templateCode, ev.channel, locale).Scan(&dltID, &senderID, &tplLocale, &isUni)
-			})
-			if lookupErr != nil || strings.TrimSpace(dltID) == "" {
+			rec, ok := tplExact[tplKey{ev.tenantID, ev.templateCode, ev.channel, locale}]
+			if !ok {
+				rec, ok = tplFallback[tplKey{ev.tenantID, ev.templateCode, ev.channel, ""}]
+			}
+			if !ok || strings.TrimSpace(rec.dltID) == "" {
 				deadLetterReason = fmt.Sprintf("UNKNOWN_TEMPLATE_CODE_DEAD_LETTER: no active DLT template for %s/%s (refusing OTP fallback)", ev.templateCode, ev.channel)
 			} else {
 				req = DispatchRequest{
@@ -370,24 +439,18 @@ func (s *Service) DispatchPending(ctx context.Context, batchSize int) (DispatchS
 					Channel:       ev.channel,
 					Recipient:     ev.recipient,
 					TemplateCode:  ev.templateCode,
-					DLTTemplateID: dltID,
-					SenderID:      senderID,
-					Locale:        tplLocale,
-					IsUnicode:     isUni,
+					DLTTemplateID: rec.dltID,
+					SenderID:      rec.senderID,
+					Locale:        rec.locale,
+					IsUnicode:     rec.isUnicode,
 					Variables:     vars,
 				}
 			}
 		}
 
 		if deadLetterReason != "" {
-			_ = s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
-				_, err := tx.Exec(ctx, `
-					UPDATE sync.outbox_events
-					SET status = 'DEAD_LETTER', attempts = attempts + 1, last_error = $1
-					WHERE event_id = $2
-				`, deadLetterReason, ev.eventID)
-				return err
-			})
+			dlIDs = append(dlIDs, ev.eventID)
+			dlErrors = append(dlErrors, deadLetterReason)
 			sum.DeadLetter++
 			continue
 		}
@@ -403,27 +466,55 @@ func (s *Service) DispatchPending(ctx context.Context, batchSize int) (DispatchS
 				sum.Retried++
 			}
 			backoff := time.Duration(1<<min(nextAttempts, 5)) * 10 * time.Second
-			_ = s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
-				_, err := tx.Exec(ctx, `
-					UPDATE sync.outbox_events
-					SET status = $1, attempts = $2, last_error = $3, next_attempt_at = $4
-					WHERE event_id = $5
-				`, nextStatus, nextAttempts, sendErr.Error(), now.Add(backoff), ev.eventID)
-				return err
-			})
+			retryIDs = append(retryIDs, ev.eventID)
+			retryStatuses = append(retryStatuses, nextStatus)
+			retryAttempts = append(retryAttempts, int32(nextAttempts))
+			retryErrors = append(retryErrors, sendErr.Error())
+			retryNextAt = append(retryNextAt, now.Add(backoff))
 			continue
 		}
 
-		_ = s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
-			_, err := tx.Exec(ctx, `
-				UPDATE sync.outbox_events
-				SET status = 'SENT', attempts = attempts + 1, sent_at = $1, provider_message_id = $2, last_error = NULL
-				WHERE event_id = $3
-			`, now, msgID, ev.eventID)
-			return err
-		})
+		sentIDs = append(sentIDs, ev.eventID)
+		sentMsgIDs = append(sentMsgIDs, msgID)
 		sum.Sent++
 	}
+
+	// Transaction 2: Batch-commit all final delivery states in a single round trip per outcome bucket.
+	_ = s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
+		if len(sentIDs) > 0 {
+			if _, err := tx.Exec(ctx, `
+				UPDATE sync.outbox_events AS o
+				SET status = 'SENT', attempts = o.attempts + 1, sent_at = $1,
+				    provider_message_id = u.msg_id, last_error = NULL
+				FROM unnest($2::text[], $3::text[]) AS u(event_id, msg_id)
+				WHERE o.event_id = u.event_id
+			`, now, sentIDs, sentMsgIDs); err != nil {
+				return err
+			}
+		}
+		if len(dlIDs) > 0 {
+			if _, err := tx.Exec(ctx, `
+				UPDATE sync.outbox_events AS o
+				SET status = 'DEAD_LETTER', attempts = o.attempts + 1, last_error = u.err_msg
+				FROM unnest($1::text[], $2::text[]) AS u(event_id, err_msg)
+				WHERE o.event_id = u.event_id
+			`, dlIDs, dlErrors); err != nil {
+				return err
+			}
+		}
+		if len(retryIDs) > 0 {
+			if _, err := tx.Exec(ctx, `
+				UPDATE sync.outbox_events AS o
+				SET status = u.st, attempts = u.att, last_error = u.err_msg, next_attempt_at = u.next_at
+				FROM unnest($1::text[], $2::text[], $3::int[], $4::text[], $5::timestamptz[])
+				  AS u(event_id, st, att, err_msg, next_at)
+				WHERE o.event_id = u.event_id
+			`, retryIDs, retryStatuses, retryAttempts, retryErrors, retryNextAt); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	return sum, nil
 }
 
@@ -438,13 +529,22 @@ func (s *Service) GetOutboxMetrics(ctx context.Context) (OutboxMetrics, error) {
 	now := s.now().UTC()
 	err := s.Pools.WithPlatform(ctx, true, func(tx pgx.Tx) error {
 		var oldestStr *string
-		_ = tx.QueryRow(ctx, `SELECT count(*), MIN(created_at) FROM sync.outbox_events WHERE status = 'PENDING'`).Scan(&m.PendingCount, &oldestStr)
+		if err := tx.QueryRow(ctx, `
+			SELECT
+				count(*) FILTER (WHERE status = 'PENDING'),
+				MIN(created_at) FILTER (WHERE status = 'PENDING'),
+				count(*) FILTER (WHERE status = 'DEAD_LETTER')
+			FROM sync.outbox_events
+			WHERE status IN ('PENDING', 'DEAD_LETTER')
+		`).Scan(&m.PendingCount, &oldestStr, &m.DeadLetterCount); err != nil {
+			return err
+		}
 		if oldestStr != nil && *oldestStr != "" {
 			if t, pErr := time.Parse(time.RFC3339Nano, *oldestStr); pErr == nil && now.After(t) {
 				m.OldestPendingAgeSec = now.Sub(t).Seconds()
 			}
 		}
-		return tx.QueryRow(ctx, `SELECT count(*) FROM sync.outbox_events WHERE status = 'DEAD_LETTER'`).Scan(&m.DeadLetterCount)
+		return nil
 	})
 	return m, err
 }

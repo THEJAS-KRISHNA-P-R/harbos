@@ -166,39 +166,51 @@ func (s *Service) VerifyBankAccount(ctx context.Context, claims auth.SessionClai
 			return common.ErrConflict("ALREADY_VERIFIED", "Bank account is already verified")
 		}
 
+		const returningCols = `
+			RETURNING bank_account_id, tenant_id, beneficiary_type, beneficiary_entity_id,
+			          holder_name, ifsc_code, account_number_masked, COALESCE(bank_name,''), COALESCE(branch_name,''),
+			          verification_status, verification_method, is_active`
+		scanOut := func(row pgx.Row) error {
+			return row.Scan(
+				&out.BankAccountID, &out.TenantID, &out.BeneficiaryType, &out.BeneficiaryEntity,
+				&out.HolderName, &out.IFSCCode, &out.AccountMasked, &out.BankName, &out.BranchName,
+				&out.VerificationStatus, &out.VerificationMethod, &out.IsActive,
+			)
+		}
+
 		if method == "PENNY_DROP" {
 			if strings.TrimSpace(providerRef) == "" {
 				return common.ErrBadRequest("PROVIDER_REF_REQUIRED", "providerValidationRef is required for PENNY_DROP")
 			}
-			if _, err := tx.Exec(ctx, `
+			if err := scanOut(tx.QueryRow(ctx, `
 				UPDATE harbour.beneficiary_bank_accounts
 				SET verification_status = 'VERIFIED', verification_method = 'PENNY_DROP',
 				    verified_at = $1, provider_validation_ref = $2, verification_notes = $3, updated_at = $1
 				WHERE bank_account_id = $4 AND tenant_id = $5
-			`, now, strings.TrimSpace(providerRef), strings.TrimSpace(notes), bankAccountID, claims.TenantID); err != nil {
+			`+returningCols, now, strings.TrimSpace(providerRef), strings.TrimSpace(notes), bankAccountID, claims.TenantID)); err != nil {
 				return err
 			}
 		} else {
 			// Two-person manual KYC
 			if status == "PENDING" {
-				if _, err := tx.Exec(ctx, `
+				if err := scanOut(tx.QueryRow(ctx, `
 					UPDATE harbour.beneficiary_bank_accounts
 					SET verification_status = 'PENDING_SECOND_APPROVAL', verification_method = 'DUAL_OPERATOR_MANUAL',
 					    primary_verified_by_user_id = $1, primary_verified_at = $2, verification_notes = $3, updated_at = $2
 					WHERE bank_account_id = $4 AND tenant_id = $5
-				`, claims.Sub, now, strings.TrimSpace(notes), bankAccountID, claims.TenantID); err != nil {
+				`+returningCols, claims.Sub, now, strings.TrimSpace(notes), bankAccountID, claims.TenantID)); err != nil {
 					return err
 				}
 			} else if status == "PENDING_SECOND_APPROVAL" {
 				if primUser != nil && *primUser == claims.Sub {
 					return common.ErrForbidden("TWO_PERSON_KYC_REQUIRED", "Second verifier must be a different operator from primary verifier")
 				}
-				if _, err := tx.Exec(ctx, `
+				if err := scanOut(tx.QueryRow(ctx, `
 					UPDATE harbour.beneficiary_bank_accounts
 					SET verification_status = 'VERIFIED', secondary_verified_by_user_id = $1,
 					    secondary_verified_at = $2, verified_at = $2, updated_at = $2
 					WHERE bank_account_id = $3 AND tenant_id = $4
-				`, claims.Sub, now, bankAccountID, claims.TenantID); err != nil {
+				`+returningCols, claims.Sub, now, bankAccountID, claims.TenantID)); err != nil {
 					return err
 				}
 			} else {
@@ -211,17 +223,7 @@ func (s *Service) VerifyBankAccount(ctx context.Context, claims auth.SessionClai
 		}, now); err != nil {
 			return err
 		}
-
-		return tx.QueryRow(ctx, `
-			SELECT bank_account_id, tenant_id, beneficiary_type, beneficiary_entity_id,
-			       holder_name, ifsc_code, account_number_masked, COALESCE(bank_name,''), COALESCE(branch_name,''),
-			       verification_status, verification_method, is_active
-			FROM harbour.beneficiary_bank_accounts WHERE bank_account_id = $1 AND tenant_id = $2
-		`, bankAccountID, claims.TenantID).Scan(
-			&out.BankAccountID, &out.TenantID, &out.BeneficiaryType, &out.BeneficiaryEntity,
-			&out.HolderName, &out.IFSCCode, &out.AccountMasked, &out.BankName, &out.BranchName,
-			&out.VerificationStatus, &out.VerificationMethod, &out.IsActive,
-		)
+		return nil
 	})
 	return out, err
 }
@@ -376,29 +378,43 @@ func (s *Service) GeneratePayoutBatch(ctx context.Context, claims auth.SessionCl
 			return err
 		}
 
-		items := make([]PayoutItemView, 0, len(cands))
-		for _, c := range cands {
+		n := len(cands)
+		items := make([]PayoutItemView, 0, n)
+		itemIDs := make([]string, n)
+		fishIDs := make([]*string, n)
+		accIDs := make([]string, n)
+		amounts := make([]int64, n)
+		entIDs := make([]string, n)
+		bankIDs := make([]string, n)
+		for i, c := range cands {
 			itemID := common.NewID("payi")
-			var fishPtr *string
+			itemIDs[i] = itemID
 			if kind == "FISHERMAN" {
 				v := c.entityID
-				fishPtr = &v
+				fishIDs[i] = &v
 			}
+			accIDs[i] = c.accountID
+			amounts[i] = c.amountPaise
+			entIDs[i] = c.entityID
 			bankID := c.bankAccountID
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO ledger.payout_batch_items (
-					item_id, batch_id, tenant_id, fisherman_id, account_id, amount_paise,
-					created_at, beneficiary_type, beneficiary_entity_id, bank_account_id, item_status
-				) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,'PENDING')
-			`, itemID, batchID, claims.TenantID, fishPtr, c.accountID, c.amountPaise,
-				now, kind, c.entityID, bankID); err != nil {
-				return err
-			}
+			bankIDs[i] = bankID
 			items = append(items, PayoutItemView{
 				ItemID: itemID, BeneficiaryType: kind, BeneficiaryEntityID: c.entityID,
 				AccountID: c.accountID, BankAccountID: &bankID, AmountPaise: c.amountPaise,
 				ItemStatus: "PENDING",
 			})
+		}
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO ledger.payout_batch_items (
+				item_id, batch_id, tenant_id, fisherman_id, account_id, amount_paise,
+				created_at, beneficiary_type, beneficiary_entity_id, bank_account_id, item_status
+			)
+			SELECT u.item_id, $1, $2, u.fisherman_id, u.account_id, u.amount_paise,
+			       $3, $4, u.entity_id, u.bank_account_id, 'PENDING'
+			FROM unnest($5::text[], $6::text[], $7::text[], $8::bigint[], $9::text[], $10::text[])
+			  AS u(item_id, fisherman_id, account_id, amount_paise, entity_id, bank_account_id)
+		`, batchID, claims.TenantID, now, kind, itemIDs, fishIDs, accIDs, amounts, entIDs, bankIDs); err != nil {
+			return err
 		}
 
 		if err := common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "PAYOUT_BATCH_GENERATED", "PAYOUT_BATCH", batchID, map[string]any{
@@ -449,6 +465,7 @@ func (s *Service) ExportPayoutFile(ctx context.Context, claims auth.SessionClaim
 		defer rows.Close()
 
 		var sb strings.Builder
+		sb.Grow(4096)
 		if format == "NEFT_CSV" {
 			sb.WriteString("Item_ID,Beneficiary_Name,IFSC,Account_Number,Amount_INR,Batch_Code\r\n")
 			filename = batchCode + "_NEFT.csv"
@@ -459,6 +476,7 @@ func (s *Service) ExportPayoutFile(ctx context.Context, claims auth.SessionClaim
 			contentType = "text/plain; charset=utf-8"
 		}
 
+		safeBatchCode := csvSafe(batchCode)
 		for rows.Next() {
 			var itemID, bType, entityID, holder, ifsc, ct string
 			var amtPaise int64
@@ -471,10 +489,30 @@ func (s *Service) ExportPayoutFile(ctx context.Context, claims auth.SessionClaim
 			}
 			amtStr := gst.FormatPaiseDecimal(amtPaise)
 			if format == "NEFT_CSV" {
-				sb.WriteString(fmt.Sprintf("%s,%s,%s,%s,%s,%s\r\n",
-					csvSafe(itemID), csvSafe(holder), csvSafe(ifsc), csvSafe(plainAcct), amtStr, csvSafe(batchCode)))
+				sb.WriteString(csvSafe(itemID))
+				sb.WriteByte(',')
+				sb.WriteString(csvSafe(holder))
+				sb.WriteByte(',')
+				sb.WriteString(csvSafe(ifsc))
+				sb.WriteByte(',')
+				sb.WriteString(csvSafe(plainAcct))
+				sb.WriteByte(',')
+				sb.WriteString(amtStr)
+				sb.WriteByte(',')
+				sb.WriteString(safeBatchCode)
+				sb.WriteString("\r\n")
 			} else {
-				sb.WriteString(fmt.Sprintf("DTL|%s|%s|%s|%s|%s\r\n", itemID, ifsc, plainAcct, amtStr, strings.ReplaceAll(holder, "|", " ")))
+				sb.WriteString("DTL|")
+				sb.WriteString(itemID)
+				sb.WriteByte('|')
+				sb.WriteString(ifsc)
+				sb.WriteByte('|')
+				sb.WriteString(plainAcct)
+				sb.WriteByte('|')
+				sb.WriteString(amtStr)
+				sb.WriteByte('|')
+				sb.WriteString(strings.ReplaceAll(holder, "|", " "))
+				sb.WriteString("\r\n")
 			}
 		}
 		if err := rows.Err(); err != nil {
@@ -539,37 +577,68 @@ func (s *Service) ReconcileItems(ctx context.Context, claims auth.SessionClaims,
 			return err
 		}
 
-		for _, it := range items {
+		// Pre-validate all statuses and lock all requested items in a single deterministic FOR UPDATE query.
+		reqIDs := make([]string, len(items))
+		for i, it := range items {
 			st := strings.ToUpper(strings.TrimSpace(it.Status))
 			if st != "PAID" && st != "FAILED" && st != "RETURNED" {
 				return common.ErrBadRequest("INVALID_ITEM_STATUS", "status must be PAID, FAILED, or RETURNED")
 			}
-			var curStatus, accID string
-			var amtPaise int64
-			if err := tx.QueryRow(ctx, `
-				SELECT item_status, account_id, amount_paise
-				FROM ledger.payout_batch_items
-				WHERE item_id = $1 AND batch_id = $2 AND tenant_id = $3
-				FOR UPDATE
-			`, it.ItemID, batchID, claims.TenantID).Scan(&curStatus, &accID, &amtPaise); err != nil {
+			reqIDs[i] = it.ItemID
+		}
+		type lockedItem struct {
+			status   string
+			accID    string
+			amtPaise int64
+		}
+		locked := make(map[string]lockedItem, len(items))
+		rows, err := tx.Query(ctx, `
+			SELECT item_id, item_status, account_id, amount_paise
+			FROM ledger.payout_batch_items
+			WHERE item_id = ANY($1::text[]) AND batch_id = $2 AND tenant_id = $3
+			ORDER BY item_id ASC
+			FOR UPDATE
+		`, reqIDs, batchID, claims.TenantID)
+		if err != nil {
+			return err
+		}
+		for rows.Next() {
+			var id string
+			var li lockedItem
+			if err := rows.Scan(&id, &li.status, &li.accID, &li.amtPaise); err != nil {
+				rows.Close()
+				return err
+			}
+			locked[id] = li
+		}
+		rows.Close()
+		if err := rows.Err(); err != nil {
+			return err
+		}
+
+		var paidIDs, paidUTRs []string
+		var failIDs, failStatuses, failReasons, failJrnIDs []string
+		seen := make(map[string]struct{}, len(items))
+		for _, it := range items {
+			if _, dup := seen[it.ItemID]; dup {
+				continue
+			}
+			seen[it.ItemID] = struct{}{}
+			li, ok := locked[it.ItemID]
+			if !ok {
 				return common.ErrNotFound("PAYOUT_ITEM_NOT_FOUND", "Payout item not found: "+it.ItemID)
 			}
-			if curStatus != "PENDING" {
+			if li.status != "PENDING" {
 				continue // idempotent skip
 			}
-
+			st := strings.ToUpper(strings.TrimSpace(it.Status))
 			if st == "PAID" {
 				utr, err := envelope.ValidateUTR(it.BankUTR)
 				if err != nil {
 					return common.ErrBadRequest("INVALID_UTR", err.Error())
 				}
-				if _, err := tx.Exec(ctx, `
-					UPDATE ledger.payout_batch_items
-					SET item_status = 'PAID', item_utr = $1, reconciled_at = $2
-					WHERE item_id = $3 AND tenant_id = $4
-				`, utr, nowISO, it.ItemID, claims.TenantID); err != nil {
-					return err
-				}
+				paidIDs = append(paidIDs, it.ItemID)
+				paidUTRs = append(paidUTRs, utr)
 			} else {
 				reason := strings.TrimSpace(it.FailureReason)
 				if reason == "" {
@@ -582,21 +651,39 @@ func (s *Service) ReconcileItems(ctx context.Context, claims auth.SessionClaims,
 					ReferenceID:   it.ItemID,
 					Description:   fmt.Sprintf("Payout reversal for %s (%s: %s)", it.ItemID, st, reason),
 					Legs: []ledger.Leg{
-						{AccountID: bankClearingAcc, Direction: "D", AmountPaise: amtPaise},
-						{AccountID: accID, Direction: "C", AmountPaise: amtPaise},
+						{AccountID: bankClearingAcc, Direction: "D", AmountPaise: li.amtPaise},
+						{AccountID: li.accID, Direction: "C", AmountPaise: li.amtPaise},
 					},
 					Now: now,
 				})
 				if err != nil {
 					return err
 				}
-				if _, err := tx.Exec(ctx, `
-					UPDATE ledger.payout_batch_items
-					SET item_status = $1, failure_reason = $2, compensating_journal_id = $3, reconciled_at = $4
-					WHERE item_id = $5 AND tenant_id = $6
-				`, st, reason, compJrnID, nowISO, it.ItemID, claims.TenantID); err != nil {
-					return err
-				}
+				failIDs = append(failIDs, it.ItemID)
+				failStatuses = append(failStatuses, st)
+				failReasons = append(failReasons, reason)
+				failJrnIDs = append(failJrnIDs, compJrnID)
+			}
+		}
+
+		if len(paidIDs) > 0 {
+			if _, err := tx.Exec(ctx, `
+				UPDATE ledger.payout_batch_items AS p
+				SET item_status = 'PAID', item_utr = u.utr, reconciled_at = $1
+				FROM unnest($2::text[], $3::text[]) AS u(item_id, utr)
+				WHERE p.item_id = u.item_id AND p.tenant_id = $4
+			`, nowISO, paidIDs, paidUTRs, claims.TenantID); err != nil {
+				return err
+			}
+		}
+		if len(failIDs) > 0 {
+			if _, err := tx.Exec(ctx, `
+				UPDATE ledger.payout_batch_items AS p
+				SET item_status = u.st, failure_reason = u.reason, compensating_journal_id = u.jrn_id, reconciled_at = $1
+				FROM unnest($2::text[], $3::text[], $4::text[], $5::text[]) AS u(item_id, st, reason, jrn_id)
+				WHERE p.item_id = u.item_id AND p.tenant_id = $6
+			`, nowISO, failIDs, failStatuses, failReasons, failJrnIDs, claims.TenantID); err != nil {
+				return err
 			}
 		}
 

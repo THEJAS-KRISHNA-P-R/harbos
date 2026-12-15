@@ -219,20 +219,17 @@ func (s *Service) InspectLot(ctx context.Context, claims auth.SessionClaims, lot
 		if in.CoreTempC != nil {
 			temp = *in.CoreTempC
 		}
-		if _, err := tx.Exec(ctx, `
+		if err := scanLotRow(tx.QueryRow(ctx, `
 			UPDATE auction.lots
 			SET inspection_grade = $1, inspection_notes = $2, core_temp_c = $3,
 			    inspected_by_user_id = $4, status = $5
 			WHERE lot_id = $6 AND tenant_id = $7
-		`, grade, strings.TrimSpace(in.Notes), temp, claims.Sub, nextStatus, lotID, claims.TenantID); err != nil {
+			RETURNING `+lotReturningCols, grade, strings.TrimSpace(in.Notes), temp, claims.Sub, nextStatus, lotID, claims.TenantID), &out); err != nil {
 			return err
 		}
-		if err := common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "LOT_INSPECTED", "LOT", lotID, map[string]any{
+		return common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "LOT_INSPECTED", "LOT", lotID, map[string]any{
 			"grade": grade, "status": nextStatus, "coreTempC": temp,
-		}, now); err != nil {
-			return err
-		}
-		return loadLotInTx(ctx, tx, claims.TenantID, lotID, &out)
+		}, now)
 	})
 	return out, err
 }
@@ -256,17 +253,14 @@ func (s *Service) RequestVoidLot(ctx context.Context, claims auth.SessionClaims,
 		if err := assertNoAllocationsInTx(ctx, tx, claims.TenantID, lotID, "LOT_VOID_BLOCKED_AFTER_SALE"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
+		if err := scanLotRow(tx.QueryRow(ctx, `
 			UPDATE auction.lots
 			SET void_requested_by_user_id = $1, void_requested_at = $2, void_reason = $3
 			WHERE lot_id = $4 AND tenant_id = $5
-		`, claims.Sub, common.NowUTCISO(now), reason, lotID, claims.TenantID); err != nil {
+			RETURNING `+lotReturningCols, claims.Sub, common.NowUTCISO(now), reason, lotID, claims.TenantID), &out); err != nil {
 			return err
 		}
-		if err := common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "LOT_VOID_REQUESTED", "LOT", lotID, map[string]any{"reason": reason}, now); err != nil {
-			return err
-		}
-		return loadLotInTx(ctx, tx, claims.TenantID, lotID, &out)
+		return common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "LOT_VOID_REQUESTED", "LOT", lotID, map[string]any{"reason": reason}, now)
 	})
 	return out, err
 }
@@ -298,20 +292,17 @@ func (s *Service) ApproveVoidLot(ctx context.Context, claims auth.SessionClaims,
 			return common.ErrForbidden("TWO_PERSON_APPROVAL_REQUIRED", "Approver must be a different operator from requester")
 		}
 		voidTag := "VOID:" + s.signTag("VOID|"+claims.TenantID+"|"+lotCode+"|"+common.NowUTCISO(now))
-		if _, err := tx.Exec(ctx, `
+		if err := scanLotRow(tx.QueryRow(ctx, `
 			UPDATE auction.lots
 			SET status = 'VOIDED', void_approved_by_user_id = $1, voided_at = $2,
 			    available_boxes = 0, available_grams = 0, qr_signature = $3
 			WHERE lot_id = $4 AND tenant_id = $5
-		`, claims.Sub, common.NowUTCISO(now), voidTag, lotID, claims.TenantID); err != nil {
+			RETURNING `+lotReturningCols, claims.Sub, common.NowUTCISO(now), voidTag, lotID, claims.TenantID), &out); err != nil {
 			return err
 		}
-		if err := common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "LOT_VOIDED", "LOT", lotID, map[string]any{
+		return common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "LOT_VOIDED", "LOT", lotID, map[string]any{
 			"requestedBy": *reqBy, "reprintedVoidTag": voidTag,
-		}, now); err != nil {
-			return err
-		}
-		return loadLotInTx(ctx, tx, claims.TenantID, lotID, &out)
+		}, now)
 	})
 	return out, err
 }
@@ -334,18 +325,15 @@ func (s *Service) WithdrawLot(ctx context.Context, claims auth.SessionClaims, lo
 		if err := assertNoAllocationsInTx(ctx, tx, claims.TenantID, lotID, "LOT_WITHDRAW_BLOCKED_AFTER_SALE"); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `
+		if err := scanLotRow(tx.QueryRow(ctx, `
 			UPDATE auction.lots
 			SET status = 'WITHDRAWN', withdrawn_by_user_id = $1, withdrawn_at = $2,
 			    withdrawn_reason = $3, available_boxes = 0, available_grams = 0
 			WHERE lot_id = $4 AND tenant_id = $5
-		`, claims.Sub, common.NowUTCISO(now), reason, lotID, claims.TenantID); err != nil {
+			RETURNING `+lotReturningCols, claims.Sub, common.NowUTCISO(now), reason, lotID, claims.TenantID), &out); err != nil {
 			return err
 		}
-		if err := common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "LOT_WITHDRAWN", "LOT", lotID, map[string]any{"reason": reason}, now); err != nil {
-			return err
-		}
-		return loadLotInTx(ctx, tx, claims.TenantID, lotID, &out)
+		return common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "LOT_WITHDRAWN", "LOT", lotID, map[string]any{"reason": reason}, now)
 	})
 	return out, err
 }
@@ -381,21 +369,18 @@ func (s *Service) CorrectWeight(ctx context.Context, claims auth.SessionClaims, 
 			baseline = *origGrams
 		}
 		newSig := s.signTag(fmt.Sprintf("%s|%s|%d|%d", claims.TenantID, lotCode, totalBoxes, newNetGrams))
-		if _, err := tx.Exec(ctx, `
+		if err := scanLotRow(tx.QueryRow(ctx, `
 			UPDATE auction.lots
 			SET net_grams = $1, available_grams = $1, original_net_grams = $2,
 			    weight_corrected_at = $3, weight_corrected_by_user_id = $4,
 			    weight_correction_reason = $5, qr_signature = $6
 			WHERE lot_id = $7 AND tenant_id = $8
-		`, newNetGrams, baseline, common.NowUTCISO(now), claims.Sub, reason, newSig, lotID, claims.TenantID); err != nil {
+			RETURNING `+lotReturningCols, newNetGrams, baseline, common.NowUTCISO(now), claims.Sub, reason, newSig, lotID, claims.TenantID), &out); err != nil {
 			return err
 		}
-		if err := common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "LOT_WEIGHT_CORRECTED", "LOT", lotID, map[string]any{
+		return common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "LOT_WEIGHT_CORRECTED", "LOT", lotID, map[string]any{
 			"previousGrams": curGrams, "newNetGrams": newNetGrams, "reason": reason,
-		}, now); err != nil {
-			return err
-		}
-		return loadLotInTx(ctx, tx, claims.TenantID, lotID, &out)
+		}, now)
 	})
 	return out, err
 }
@@ -412,11 +397,11 @@ func assertNoAllocationsInTx(ctx context.Context, tx pgx.Tx, tenantID, lotID, er
 	if status == "VOIDED" || status == "WITHDRAWN" {
 		return common.ErrConflict("LOT_TERMINAL_STATE", "Lot is already in terminal state "+status)
 	}
-	var allocCount int
-	if err := tx.QueryRow(ctx, `SELECT count(*) FROM auction.sale_allocations WHERE tenant_id = $1 AND lot_id = $2`, tenantID, lotID).Scan(&allocCount); err != nil {
+	var hasAlloc bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM auction.sale_allocations WHERE tenant_id = $1 AND lot_id = $2)`, tenantID, lotID).Scan(&hasAlloc); err != nil {
 		return err
 	}
-	if allocCount > 0 || availBoxes < totalBoxes {
+	if hasAlloc || availBoxes < totalBoxes {
 		return common.ErrConflict(errCode, "Operation blocked because sale allocations already exist for this lot")
 	}
 	return nil
@@ -515,6 +500,13 @@ func (s *Service) ListLots(ctx context.Context, claims auth.SessionClaims, statu
 	return page, err
 }
 
+const lotReturningCols = `lot_id, tenant_id, lot_code, vessel_id, fisherman_id, species_id,
+	sale_unit_type, total_boxes, available_boxes, net_grams, available_grams,
+	core_temp_c, inspection_grade, inspection_notes, weight_source, qr_signature,
+	status, COALESCE(business_date,''), floor_id, created_at,
+	original_net_grams, weight_correction_reason, void_requested_by_user_id,
+	void_approved_by_user_id, void_reason, withdrawn_reason, unsold_resolution`
+
 type rowScanner interface {
 	Scan(dest ...any) error
 }
@@ -528,17 +520,4 @@ func scanLotRow(r rowScanner, lv *LotView) error {
 		&lv.OriginalNetGrams, &lv.WeightCorrectionReason, &lv.VoidRequestedBy,
 		&lv.VoidApprovedBy, &lv.VoidReason, &lv.WithdrawnReason, &lv.UnsoldResolution,
 	)
-}
-
-func loadLotInTx(ctx context.Context, tx pgx.Tx, tenantID, lotID string, out *LotView) error {
-	row := tx.QueryRow(ctx, `
-		SELECT lot_id, tenant_id, lot_code, vessel_id, fisherman_id, species_id,
-		       sale_unit_type, total_boxes, available_boxes, net_grams, available_grams,
-		       core_temp_c, inspection_grade, inspection_notes, weight_source, qr_signature,
-		       status, COALESCE(business_date,''), floor_id, created_at,
-		       original_net_grams, weight_correction_reason, void_requested_by_user_id,
-		       void_approved_by_user_id, void_reason, withdrawn_reason, unsold_resolution
-		FROM auction.lots WHERE lot_id = $1 AND tenant_id = $2
-	`, lotID, tenantID)
-	return scanLotRow(row, out)
 }

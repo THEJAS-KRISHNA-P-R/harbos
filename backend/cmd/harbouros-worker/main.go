@@ -4,10 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -18,10 +19,19 @@ import (
 	"github.com/harbouros/backend/internal/observability"
 )
 
+const (
+	workerMinPollInterval = 2 * time.Second
+	workerMaxPollInterval = 10 * time.Second
+)
+
 func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
+	slog.SetDefault(logger)
+
 	cfg, err := config.Parse(os.Getenv)
 	if err != nil {
-		log.Fatalf("[harbouros-worker] invalid configuration: %v", err)
+		logger.Error("invalid configuration", "err", err)
+		os.Exit(1)
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
@@ -35,7 +45,8 @@ func main() {
 		}
 		pools, err = db.Connect(ctx, cfg.DatabaseURL, platURL, cfg.ReadDatabaseURL)
 		if err != nil {
-			log.Fatalf("[harbouros-worker] database connect failed: %v", err)
+			logger.Error("database connect failed", "err", err)
+			os.Exit(1)
 		}
 		defer pools.Close()
 	}
@@ -78,40 +89,66 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 	go func() {
-		log.Printf("[harbouros-worker] health & metrics listener on %s", probeSrv.Addr)
+		logger.Info("health and metrics listener started", "addr", probeSrv.Addr)
 		if err := probeSrv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("[harbouros-worker] probe server error: %v", err)
+			logger.Error("probe server error", "err", err)
+			os.Exit(1)
 		}
 	}()
 
-	ticker := time.NewTicker(5 * time.Second)
-	defer ticker.Stop()
+	// Adaptive polling loop: fast 2s cadence when outbox/intents are active, backing off to 10s when idle.
+	var inFlight sync.WaitGroup
+	pollDelay := workerMinPollInterval
+	timer := time.NewTimer(pollDelay)
+	defer timer.Stop()
 
 	for {
 		select {
 		case <-ctx.Done():
+			logger.Info("shutdown signal received; draining in-flight worker jobs")
+			inFlight.Wait()
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			_ = probeSrv.Shutdown(shutdownCtx)
 			return
-		case <-ticker.C:
+		case <-timer.C:
+			hadWork := false
 			if notifSvc != nil {
-				tickCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-				if _, err := notifSvc.DispatchPending(tickCtx, 50); err != nil {
-					reporter.CaptureException(tickCtx, err, map[string]string{"loop": "outbox"})
-				}
-				if om, err := notifSvc.GetOutboxMetrics(tickCtx); err == nil {
-					metrics.SetOutboxStats(om.PendingCount, om.OldestPendingAgeSec, om.DeadLetterCount)
-				}
-				if pools != nil && pools.App != nil {
-					st := pools.App.Stat()
-					metrics.SetDBPool(st.TotalConns(), st.IdleConns(), st.AcquiredConns(), st.MaxConns())
-				}
-				if _, err := paySvc.ReconcileExpiredIntents(tickCtx); err != nil {
-					reporter.CaptureException(tickCtx, err, map[string]string{"loop": "payment_expiry"})
-				}
-				cancel()
+				inFlight.Add(1)
+				func() {
+					defer inFlight.Done()
+					tickCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
+					defer cancel()
+					if sum, err := notifSvc.DispatchPending(tickCtx, 50); err != nil {
+						reporter.CaptureException(tickCtx, err, map[string]string{"loop": "outbox"})
+					} else if sum.Sent+sum.DeadLetter+sum.Retried > 0 {
+						hadWork = true
+						logger.Info("dispatched outbox batch", "sent", sum.Sent, "retried", sum.Retried, "deadLetter", sum.DeadLetter)
+					}
+					if om, err := notifSvc.GetOutboxMetrics(tickCtx); err == nil {
+						metrics.SetOutboxStats(om.PendingCount, om.OldestPendingAgeSec, om.DeadLetterCount)
+						if om.PendingCount > 0 {
+							hadWork = true
+						}
+					}
+					if pools != nil {
+						st := pools.Stats()
+						metrics.SetDBPool(st.TotalConns, st.IdleConns, st.AcquiredConns, st.MaxConns)
+					}
+					if expired, err := paySvc.ReconcileExpiredIntents(tickCtx); err != nil {
+						reporter.CaptureException(tickCtx, err, map[string]string{"loop": "payment_expiry"})
+					} else if expired > 0 {
+						hadWork = true
+						logger.Info("reconciled expired payment intents", "count", expired)
+					}
+				}()
 			}
+			if hadWork {
+				pollDelay = workerMinPollInterval
+			} else {
+				pollDelay = min(pollDelay*2, workerMaxPollInterval)
+			}
+			timer.Reset(pollDelay)
 		}
 	}
 }

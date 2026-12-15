@@ -69,345 +69,313 @@ func (s *Server) queryJSONArray(ctx context.Context, tx pgx.Tx, query string, ar
 	return out, rows.Err()
 }
 
-func (s *Server) buildFullBootstrap(ctx context.Context, claims auth.SessionClaims) (map[string]any, error) {
-	meta, err := s.Tenancy.GetRoleScopedBootstrap(ctx, claims)
+type bootstrapSnapshot struct {
+	JSONBytes []byte
+	ETag      string
+}
+
+func (s *Server) buildFullBootstrapCached(ctx context.Context, claims auth.SessionClaims) (bootstrapSnapshot, error) {
+	resp, etagSeed, err := s.buildFullBootstrapWithSeed(ctx, claims)
 	if err != nil {
-		return nil, err
+		return bootstrapSnapshot{}, err
 	}
-	nowISO := common.NowUTCISO(s.Now().UTC())
-	ver, _ := s.Ledger.VerifyChain(ctx, claims.TenantID)
+	raw, err := json.Marshal(resp)
+	if err != nil {
+		return bootstrapSnapshot{}, err
+	}
+	return bootstrapSnapshot{
+		JSONBytes: raw,
+		ETag:      `W/"` + common.SHA256Hex(etagSeed)[:20] + `"`,
+	}, nil
+}
+
+func (s *Server) buildFullBootstrap(ctx context.Context, claims auth.SessionClaims) (map[string]any, error) {
+	resp, _, err := s.buildFullBootstrapWithSeed(ctx, claims)
+	return resp, err
+}
+
+func (s *Server) buildFullBootstrapWithSeed(ctx context.Context, claims auth.SessionClaims) (map[string]any, string, error) {
+	nowUTC := s.Now().UTC()
+	nowISO := common.NowUTCISO(nowUTC)
 
 	isPrivileged := claims.Role == string(rbac.RoleSuperAdmin) ||
 		claims.Role == string(rbac.RoleHarbourAdmin) ||
 		claims.Role == string(rbac.RoleAccountant)
-
-	resp := map[string]any{
-		"tenant":              nil,
-		"allTenants":          []json.RawMessage{},
-		"policies":            []json.RawMessage{},
-		"users":               []json.RawMessage{},
-		"fishermen":           []json.RawMessage{},
-		"vessels":             []json.RawMessage{},
-		"licences":            []json.RawMessage{},
-		"buyers":              []json.RawMessage{},
-		"species":             []json.RawMessage{},
-		"lots":                []json.RawMessage{},
-		"sessions":            []json.RawMessage{},
-		"floors":              []json.RawMessage{},
-		"allocations":         []json.RawMessage{},
-		"accounts":            []json.RawMessage{},
-		"journals":            []json.RawMessage{},
-		"entries":             []json.RawMessage{},
-		"reversals":           []json.RawMessage{},
-		"payoutBatches":       []json.RawMessage{},
-		"outboxEvents":        []json.RawMessage{},
-		"auditLogs":           []json.RawMessage{},
-		"demoMode":            s.Cfg.DemoMode,
-		"masterdataVersion":   meta["masterdataVersion"],
-		"businessDate":        meta["businessDate"],
-		"timezone":            meta["timezone"],
-		"openLots":            meta["openLots"],
-		"snapshotGeneratedAt": nowISO,
-		"ledgerVerification": map[string]any{
-			"verified":      ver.Verified,
-			"entryCount":    ver.EntryCount,
-			"lastEntrySeq":  strconv.FormatInt(ver.LastEntrySeq, 10),
-			"headHash":      ver.HeadHash,
-			"failureReason": ver.FailureReason,
-		},
+	fishermanFilter := ""
+	if claims.Role == string(rbac.RoleFishermanBoatOwner) {
+		fishermanFilter = claims.EntityRefID
 	}
 
-	// Platform-wide tenants list (for SUPER_ADMIN or demo switcher)
-	_ = s.Pools.WithPlatform(ctx, true, func(tx pgx.Tx) error {
-		if claims.Role == string(rbac.RoleSuperAdmin) || s.Cfg.DemoMode {
-			if rows, err := s.queryJSONArray(ctx, tx, `
+	// O(1) ledger head lookup (never O(N) full-chain scan on page load; full chain
+	// verification runs via GET /api/v1/ledger/verify and background worker).
+	head, _ := s.Ledger.GetHeadSummary(ctx, claims.TenantID)
+
+	var snapshotRaw []byte
+	var tz string
+
+	err := s.Pools.WithTenant(ctx, claims.TenantID, true, func(tx pgx.Tx) error {
+		return tx.QueryRow(ctx, `
+			SELECT
+				COALESCE(t.timezone, 'Asia/Kolkata'),
+				json_build_object(
+					'tenant', (
+						SELECT row_to_json(tn) FROM (
+							SELECT tenant_id, slug, name_en, name_ml, centre_type, floor_enforcement, active_policy_id
+							FROM core.tenants WHERE tenant_id = $1
+						) tn
+					),
+					'policies', COALESCE((
+						SELECT json_agg(row_to_json(p)) FROM (
+							SELECT policy_id, tenant_id, version_num, commercial_mode, commission_bps,
+							       auctioneer_share_bps, hms_share_bps, fisher_bonus_share_bps, coop_share_bps,
+							       institutional_tech_share_bps, buyer_fee_bps, gst_rate_bps,
+							       notification_ref, legal_basis_ref, legal_signoff_ref, legal_signoff_date, effective_from
+							FROM core.commission_policies WHERE tenant_id = $1 ORDER BY version_num DESC
+						) p
+					), '[]'::json),
+					'species', COALESCE((
+						SELECT json_agg(row_to_json(sp)) FROM (
+							SELECT species_id, code, name_en, name_ml, scientific_name,
+							       floor_price_paise_per_kg::text AS floor_price_paise_per_kg, export_eligible
+							FROM harbour.species WHERE tenant_id = $1 AND is_active = true ORDER BY code ASC
+						) sp
+					), '[]'::json),
+					'fishermen', COALESCE((
+						SELECT json_agg(row_to_json(f)) FROM (
+							SELECT fisherman_id, full_name, phone_e164, welfare_board_no, coop_society_id,
+							       payable_account_id, bonus_escrow_account_id
+							FROM harbour.fishermen WHERE tenant_id = $1 AND is_active = true ORDER BY full_name ASC
+						) f
+					), '[]'::json),
+					'vessels', COALESCE((
+						SELECT json_agg(row_to_json(v)) FROM (
+							SELECT vessel_id, registration_no, vessel_name_en, vessel_name_ml,
+							       owner_fisherman_id, has_active_society_loan, loan_coop_society_id, qr_token
+							FROM harbour.vessels WHERE tenant_id = $1 AND is_active = true ORDER BY registration_no ASC
+						) v
+					), '[]'::json),
+					'licences', COALESCE((
+						SELECT json_agg(row_to_json(l)) FROM (
+							SELECT licence_id, auctioneer_name, licence_no, status,
+							       valid_from::text AS valid_from, valid_until::text AS valid_until,
+							       deputed_by_society_id, payable_account_id
+							FROM harbour.auctioneer_licences WHERE tenant_id = $1 AND is_active = true ORDER BY licence_no ASC
+						) l
+					), '[]'::json),
+					'buyers', COALESCE((
+						SELECT json_agg(row_to_json(b)) FROM (
+							SELECT buyer_id, buyer_name, paddle_no, COALESCE(gstin, '') AS gstin, export_reg_no,
+							       escrow_balance_paise::text AS escrow_balance_paise,
+							       approved_credit_paise::text AS approved_credit_paise,
+							       unsettled_payables_paise::text AS unsettled_payables_paise,
+							       active_holds_paise::text AS active_holds_paise,
+							       receivable_account_id
+							FROM harbour.buyers WHERE tenant_id = $1 AND is_active = true ORDER BY paddle_no ASC
+						) b
+					), '[]'::json),
+					'lots', COALESCE((
+						SELECT json_agg(row_to_json(l)) FROM (
+							SELECT lot_id, lot_code, vessel_id, fisherman_id, species_id, sale_unit_type,
+							       total_boxes, available_boxes,
+							       net_grams::text AS net_grams, available_grams::text AS available_grams,
+							       core_temp_c, COALESCE(inspection_grade, '') AS inspection_grade,
+							       COALESCE(inspection_notes, '') AS inspection_notes,
+							       weight_source, qr_signature, status,
+							       business_date::text AS business_date, floor_id, unsold_resolution,
+							       created_at::text AS created_at
+							FROM auction.lots
+							WHERE tenant_id = $1 AND ($3 = '' OR fisherman_id = $3)
+							ORDER BY created_at DESC LIMIT 200
+						) l
+					), '[]'::json),
+					'openLots', COALESCE((
+						SELECT json_agg(row_to_json(ol)) FROM (
+							SELECT lot_id, lot_code, vessel_id, fisherman_id, species_id, sale_unit_type,
+							       total_boxes, available_boxes,
+							       net_grams::text AS net_grams, available_grams::text AS available_grams,
+							       core_temp_c, COALESCE(inspection_grade, '') AS inspection_grade,
+							       COALESCE(inspection_notes, '') AS inspection_notes,
+							       weight_source, qr_signature, status,
+							       business_date::text AS business_date, floor_id, unsold_resolution,
+							       created_at::text AS created_at
+							FROM auction.lots
+							WHERE tenant_id = $1
+							  AND status IN ('WEIGHED_PENDING_INSPECTION', 'OPEN_FOR_AUCTION', 'PARTIALLY_SOLD')
+							  AND ($3 = '' OR fisherman_id = $3)
+							ORDER BY created_at DESC, lot_id DESC
+						) ol
+					), '[]'::json),
+					'floors', COALESCE((
+						SELECT json_agg(row_to_json(fl)) FROM (
+							SELECT floor_id, tenant_id, floor_code, name_en, name_ml, active_lot_id,
+							       auction_mode, min_bid_increment_paise::text AS min_bid_increment_paise,
+							       dutch_start_price_paise::text AS dutch_start_price_paise,
+							       dutch_floor_price_paise::text AS dutch_floor_price_paise,
+							       dutch_step_paise::text AS dutch_step_paise,
+							       dutch_interval_sec, dutch_started_at, dutch_stopped_at, dutch_winner_bid_id, is_active
+							FROM auction.floors WHERE tenant_id = $1 AND is_active = true ORDER BY floor_code ASC
+						) fl
+					), '[]'::json),
+					'sessions', COALESCE((
+						SELECT json_agg(row_to_json(se)) FROM (
+							SELECT session_id, tenant_id, floor_id, session_code, auction_mode, active_lot_id,
+							       leader_device_id, fencing_token, lease_expires_at::text AS lease_expires_at, status
+							FROM auction.sessions WHERE tenant_id = $1 ORDER BY session_id DESC LIMIT 20
+						) se
+					), '[]'::json),
+					'allocations', COALESCE((
+						SELECT json_agg(row_to_json(al)) FROM (
+							SELECT allocation_id, lot_id, allocation_seq, session_id, auction_mode, policy_id,
+							       auctioneer_licence_id, buyer_id, boxes_allocated,
+							       grams_allocated::text AS grams_allocated,
+							       price_per_kg_paise::text AS price_per_kg_paise,
+							       hammer_paise::text AS hammer_paise,
+							       buyer_payable_paise::text AS buyer_payable_paise,
+							       fisherman_net_paise::text AS fisherman_net_paise,
+							       bonus_escrow_paise::text AS bonus_escrow_paise,
+							       auctioneer_paise::text AS auctioneer_paise,
+							       hms_net_paise::text AS hms_net_paise,
+							       coop_net_paise::text AS coop_net_paise,
+							       harbouros_revenue_paise::text AS harbouros_revenue_paise,
+							       gst_paise::text AS gst_paise,
+							       floor_warning_triggered, idempotency_key, fencing_token,
+							       journal_id, server_latency_ms, created_at::text AS created_at
+							FROM auction.sale_allocations WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 200
+						) al
+					), '[]'::json),
+					'accounts', COALESCE((
+						SELECT json_agg(row_to_json(a)) FROM (
+							SELECT account_id, kind, code, name_en, owner_entity_id, balance_paise::text AS balance_paise
+							FROM ledger.accounts WHERE tenant_id = $1 ORDER BY code ASC
+						) a
+					), '[]'::json),
+					'users', CASE WHEN $2 THEN COALESCE((
+						SELECT json_agg(row_to_json(u)) FROM (
+							SELECT user_id, tenant_id, phone_e164, full_name, role, entity_ref_id, is_active,
+							       COALESCE(preferred_locale, 'en') AS preferred_locale,
+							       (supervisor_pin_hash IS NOT NULL) AS has_supervisor_pin
+							FROM core.users WHERE tenant_id = $1 ORDER BY user_id ASC
+						) u
+					), '[]'::json) ELSE '[]'::json END,
+					'journals', CASE WHEN $2 THEN COALESCE((
+						SELECT json_agg(row_to_json(j)) FROM (
+							SELECT journal_id, reference_type, reference_id, description, reverses_journal_id,
+							       authorized_by_user_1, authorized_by_user_2, reason_note,
+							       total_amount_paise::text AS total_amount_paise, created_at::text AS created_at
+							FROM ledger.journals WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 100
+						) j
+					), '[]'::json) ELSE '[]'::json END,
+					'entries', CASE WHEN $2 THEN COALESCE((
+						SELECT json_agg(row_to_json(e)) FROM (
+							SELECT entry_seq::text AS entry_seq, journal_id, account_id, direction,
+							       amount_paise::text AS amount_paise, prev_row_hash, row_hash, created_at_utc_iso_ms
+							FROM ledger.entries WHERE tenant_id = $1 ORDER BY entry_seq DESC LIMIT 250
+						) e
+					), '[]'::json) ELSE '[]'::json END,
+					'reversals', CASE WHEN $2 THEN COALESCE((
+						SELECT json_agg(row_to_json(rr)) FROM (
+							SELECT reversal_id, original_journal_id, reason_note, requested_by_user_id,
+							       requested_by_name, approved_by_user_id, approved_by_name,
+							       compensating_journal_id, status, created_at::text AS created_at
+							FROM ledger.reversal_requests WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50
+						) rr
+					), '[]'::json) ELSE '[]'::json END,
+					'payoutBatches', CASE WHEN $2 THEN COALESCE((
+						SELECT json_agg(row_to_json(pb)) FROM (
+							SELECT batch_id, batch_code, beneficiary_kind,
+							       total_amount_paise::text AS total_amount_paise, item_count,
+							       status, lifecycle_state, submitted_at::text AS submitted_at,
+							       exported_format, retry_of_batch_id, bank_utr,
+							       reconciled_at::text AS reconciled_at, created_at::text AS created_at
+							FROM ledger.payout_batches WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50
+						) pb
+					), '[]'::json) ELSE '[]'::json END,
+					'outboxEvents', CASE WHEN $2 THEN COALESCE((
+						SELECT json_agg(row_to_json(oe)) FROM (
+							SELECT event_id, channel, recipient, template_code, payload_json, status, created_at::text AS created_at
+							FROM sync.outbox_events WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50
+						) oe
+					), '[]'::json) ELSE '[]'::json END,
+					'auditLogs', CASE WHEN $2 THEN COALESCE((
+						SELECT json_agg(row_to_json(al)) FROM (
+							SELECT a.audit_id, a.tenant_id, a.actor_user_id,
+							       COALESCE(u.full_name, a.actor_user_id) AS actor_name,
+							       a.actor_role, a.action_code, a.target_type, a.target_id,
+							       a.details_json, a.created_at::text AS created_at
+							FROM core.audit_logs a
+							LEFT JOIN core.users u ON u.user_id = a.actor_user_id AND u.tenant_id = a.tenant_id
+							WHERE a.tenant_id = $1 ORDER BY a.created_at DESC LIMIT 100
+						) al
+					), '[]'::json) ELSE '[]'::json END
+				)::text
+			FROM core.tenants t
+			WHERE t.tenant_id = $1
+		`, claims.TenantID, isPrivileged, fishermanFilter).Scan(&tz, &snapshotRaw)
+	})
+	if err != nil {
+		return nil, "", fmt.Errorf("bootstrap snapshot: %w", err)
+	}
+
+	var resp map[string]any
+	if err := json.Unmarshal(snapshotRaw, &resp); err != nil {
+		return nil, "", fmt.Errorf("decode bootstrap snapshot: %w", err)
+	}
+
+	allTenants := []any{}
+	var allTenantsSeed strings.Builder
+	if claims.Role == string(rbac.RoleSuperAdmin) {
+		_ = s.Pools.WithPlatform(ctx, true, func(tx pgx.Tx) error {
+			if rows, qErr := s.queryJSONArray(ctx, tx, `
 				SELECT row_to_json(t) FROM (
 					SELECT tenant_id, slug, name_en, name_ml, centre_type, floor_enforcement, active_policy_id
 					FROM core.tenants ORDER BY created_at ASC
 				) t
-			`); err == nil {
-				resp["allTenants"] = rows
+			`); qErr == nil {
+				for _, r := range rows {
+					allTenants = append(allTenants, r)
+					allTenantsSeed.Write(r)
+				}
 			}
-		}
-		return nil
-	})
+			return nil
+		})
+	}
+	if len(allTenants) == 0 && resp["tenant"] != nil {
+		allTenants = []any{resp["tenant"]}
+	}
 
-	err = s.Pools.WithTenant(ctx, claims.TenantID, true, func(tx pgx.Tx) error {
-		var tenantRaw []byte
-		if err := tx.QueryRow(ctx, `
-			SELECT row_to_json(t) FROM (
-				SELECT tenant_id, slug, name_en, name_ml, centre_type, floor_enforcement, active_policy_id
-				FROM core.tenants WHERE tenant_id = $1
-			) t
-		`, claims.TenantID).Scan(&tenantRaw); err != nil {
-			return fmt.Errorf("bootstrap tenant: %w", err)
-		}
-		resp["tenant"] = json.RawMessage(tenantRaw)
-		if len(resp["allTenants"].([]json.RawMessage)) == 0 {
-			resp["allTenants"] = []json.RawMessage{json.RawMessage(tenantRaw)}
-		}
-
-		r, err := s.queryJSONArray(ctx, tx, `
-			SELECT row_to_json(p) FROM (
-				SELECT policy_id, tenant_id, version_num, commercial_mode, commission_bps,
-				       auctioneer_share_bps, hms_share_bps, fisher_bonus_share_bps, coop_share_bps,
-				       institutional_tech_share_bps, buyer_fee_bps, gst_rate_bps,
-				       notification_ref, legal_basis_ref, legal_signoff_ref, legal_signoff_date, effective_from
-				FROM core.commission_policies WHERE tenant_id = $1 ORDER BY version_num DESC
-			) p
-		`, claims.TenantID)
-		if err != nil {
-			return fmt.Errorf("bootstrap policies: %w", err)
-		}
-		resp["policies"] = r
-
-		r, err = s.queryJSONArray(ctx, tx, `
-			SELECT row_to_json(sp) FROM (
-				SELECT species_id, code, name_en, name_ml, scientific_name,
-				       floor_price_paise_per_kg::text AS floor_price_paise_per_kg, export_eligible
-				FROM harbour.species WHERE tenant_id = $1 AND is_active = true ORDER BY code ASC
-			) sp
-		`, claims.TenantID)
-		if err != nil {
-			return fmt.Errorf("bootstrap species: %w", err)
-		}
-		resp["species"] = r
-
-		r, err = s.queryJSONArray(ctx, tx, `
-			SELECT row_to_json(f) FROM (
-				SELECT fisherman_id, full_name, phone_e164, welfare_board_no, coop_society_id,
-				       payable_account_id, bonus_escrow_account_id
-				FROM harbour.fishermen WHERE tenant_id = $1 AND is_active = true ORDER BY full_name ASC
-			) f
-		`, claims.TenantID)
-		if err != nil {
-			return fmt.Errorf("bootstrap fishermen: %w", err)
-		}
-		resp["fishermen"] = r
-
-		r, err = s.queryJSONArray(ctx, tx, `
-			SELECT row_to_json(v) FROM (
-				SELECT vessel_id, registration_no, vessel_name_en, vessel_name_ml,
-				       owner_fisherman_id, has_active_society_loan, loan_coop_society_id, qr_token
-				FROM harbour.vessels WHERE tenant_id = $1 AND is_active = true ORDER BY registration_no ASC
-			) v
-		`, claims.TenantID)
-		if err != nil {
-			return fmt.Errorf("bootstrap vessels: %w", err)
-		}
-		resp["vessels"] = r
-
-		r, err = s.queryJSONArray(ctx, tx, `
-			SELECT row_to_json(l) FROM (
-				SELECT licence_id, auctioneer_name, licence_no, status,
-				       valid_from::text AS valid_from, valid_until::text AS valid_until,
-				       deputed_by_society_id, payable_account_id
-				FROM harbour.auctioneer_licences WHERE tenant_id = $1 AND is_active = true ORDER BY licence_no ASC
-			) l
-		`, claims.TenantID)
-		if err != nil {
-			return fmt.Errorf("bootstrap licences: %w", err)
-		}
-		resp["licences"] = r
-
-		r, err = s.queryJSONArray(ctx, tx, `
-			SELECT row_to_json(b) FROM (
-				SELECT buyer_id, buyer_name, paddle_no, COALESCE(gstin, '') AS gstin, export_reg_no,
-				       escrow_balance_paise::text AS escrow_balance_paise,
-				       approved_credit_paise::text AS approved_credit_paise,
-				       unsettled_payables_paise::text AS unsettled_payables_paise,
-				       active_holds_paise::text AS active_holds_paise,
-				       receivable_account_id
-				FROM harbour.buyers WHERE tenant_id = $1 AND is_active = true ORDER BY paddle_no ASC
-			) b
-		`, claims.TenantID)
-		if err != nil {
-			return fmt.Errorf("bootstrap buyers: %w", err)
-		}
-		resp["buyers"] = r
-
-		r, err = s.queryJSONArray(ctx, tx, `
-			SELECT row_to_json(l) FROM (
-				SELECT lot_id, lot_code, vessel_id, fisherman_id, species_id, sale_unit_type,
-				       total_boxes, available_boxes,
-				       net_grams::text AS net_grams, available_grams::text AS available_grams,
-				       core_temp_c, COALESCE(inspection_grade, '') AS inspection_grade,
-				       COALESCE(inspection_notes, '') AS inspection_notes,
-				       weight_source, qr_signature, status,
-				       business_date::text AS business_date, floor_id, unsold_resolution,
-				       created_at::text AS created_at
-				FROM auction.lots WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 200
-			) l
-		`, claims.TenantID)
-		if err != nil {
-			return fmt.Errorf("bootstrap lots: %w", err)
-		}
-		resp["lots"] = r
-
-		r, err = s.queryJSONArray(ctx, tx, `
-			SELECT row_to_json(fl) FROM (
-				SELECT floor_id, tenant_id, floor_code, name_en, name_ml, active_lot_id,
-				       auction_mode, min_bid_increment_paise::text AS min_bid_increment_paise,
-				       dutch_start_price_paise::text AS dutch_start_price_paise,
-				       dutch_floor_price_paise::text AS dutch_floor_price_paise,
-				       dutch_step_paise::text AS dutch_step_paise,
-				       dutch_interval_sec, dutch_started_at, dutch_stopped_at, dutch_winner_bid_id, is_active
-				FROM auction.floors WHERE tenant_id = $1 AND is_active = true ORDER BY floor_code ASC
-			) fl
-		`, claims.TenantID)
-		if err != nil {
-			return fmt.Errorf("bootstrap floors: %w", err)
-		}
-		resp["floors"] = r
-
-		r, err = s.queryJSONArray(ctx, tx, `
-			SELECT row_to_json(se) FROM (
-				SELECT session_id, tenant_id, floor_id, session_code, auction_mode, active_lot_id,
-				       leader_device_id, fencing_token, lease_expires_at::text AS lease_expires_at, status
-				FROM auction.sessions WHERE tenant_id = $1 ORDER BY session_id DESC LIMIT 20
-			) se
-		`, claims.TenantID)
-		if err != nil {
-			return fmt.Errorf("bootstrap sessions: %w", err)
-		}
-		resp["sessions"] = r
-
-		r, err = s.queryJSONArray(ctx, tx, `
-			SELECT row_to_json(al) FROM (
-				SELECT allocation_id, lot_id, allocation_seq, session_id, auction_mode, policy_id,
-				       auctioneer_licence_id, buyer_id, boxes_allocated,
-				       grams_allocated::text AS grams_allocated,
-				       price_per_kg_paise::text AS price_per_kg_paise,
-				       hammer_paise::text AS hammer_paise,
-				       buyer_payable_paise::text AS buyer_payable_paise,
-				       fisherman_net_paise::text AS fisherman_net_paise,
-				       bonus_escrow_paise::text AS bonus_escrow_paise,
-				       auctioneer_paise::text AS auctioneer_paise,
-				       hms_net_paise::text AS hms_net_paise,
-				       coop_net_paise::text AS coop_net_paise,
-				       harbouros_revenue_paise::text AS harbouros_revenue_paise,
-				       gst_paise::text AS gst_paise,
-				       floor_warning_triggered, idempotency_key, fencing_token,
-				       journal_id, server_latency_ms, created_at::text AS created_at
-				FROM auction.sale_allocations WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 200
-			) al
-		`, claims.TenantID)
-		if err != nil {
-			return fmt.Errorf("bootstrap allocations: %w", err)
-		}
-		resp["allocations"] = r
-
-		r, err = s.queryJSONArray(ctx, tx, `
-			SELECT row_to_json(a) FROM (
-				SELECT account_id, kind, code, name_en, owner_entity_id, balance_paise::text AS balance_paise
-				FROM ledger.accounts WHERE tenant_id = $1 ORDER BY code ASC
-			) a
-		`, claims.TenantID)
-		if err != nil {
-			return fmt.Errorf("bootstrap accounts: %w", err)
-		}
-		resp["accounts"] = r
-
-		if isPrivileged {
-			r, err = s.queryJSONArray(ctx, tx, `
-				SELECT row_to_json(u) FROM (
-					SELECT user_id, tenant_id, phone_e164, full_name, role, entity_ref_id, is_active,
-					       COALESCE(preferred_locale, 'en') AS preferred_locale,
-					       (supervisor_pin_hash IS NOT NULL) AS has_supervisor_pin
-					FROM core.users WHERE tenant_id = $1 ORDER BY user_id ASC
-				) u
-			`, claims.TenantID)
-			if err != nil {
-				return fmt.Errorf("bootstrap users: %w", err)
-			}
-			resp["users"] = r
-
-			r, err = s.queryJSONArray(ctx, tx, `
-				SELECT row_to_json(j) FROM (
-					SELECT journal_id, reference_type, reference_id, description, reverses_journal_id,
-					       authorized_by_user_1, authorized_by_user_2, reason_note,
-					       total_amount_paise::text AS total_amount_paise, created_at::text AS created_at
-					FROM ledger.journals WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 100
-				) j
-			`, claims.TenantID)
-			if err != nil {
-				return fmt.Errorf("bootstrap journals: %w", err)
-			}
-			resp["journals"] = r
-
-			r, err = s.queryJSONArray(ctx, tx, `
-				SELECT row_to_json(e) FROM (
-					SELECT entry_seq::text AS entry_seq, journal_id, account_id, direction,
-					       amount_paise::text AS amount_paise, prev_row_hash, row_hash, created_at_utc_iso_ms
-					FROM ledger.entries WHERE tenant_id = $1 ORDER BY entry_seq DESC LIMIT 250
-				) e
-			`, claims.TenantID)
-			if err != nil {
-				return fmt.Errorf("bootstrap entries: %w", err)
-			}
-			resp["entries"] = r
-
-			r, err = s.queryJSONArray(ctx, tx, `
-				SELECT row_to_json(rr) FROM (
-					SELECT reversal_id, original_journal_id, reason_note, requested_by_user_id,
-					       requested_by_name, approved_by_user_id, approved_by_name,
-					       compensating_journal_id, status, created_at::text AS created_at
-					FROM ledger.reversal_requests WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50
-				) rr
-			`, claims.TenantID)
-			if err != nil {
-				return fmt.Errorf("bootstrap reversals: %w", err)
-			}
-			resp["reversals"] = r
-
-			r, err = s.queryJSONArray(ctx, tx, `
-				SELECT row_to_json(pb) FROM (
-					SELECT batch_id, batch_code, beneficiary_kind,
-					       total_amount_paise::text AS total_amount_paise, item_count,
-					       status, lifecycle_state, submitted_at::text AS submitted_at,
-					       exported_format, retry_of_batch_id, bank_utr,
-					       reconciled_at::text AS reconciled_at, created_at::text AS created_at
-					FROM ledger.payout_batches WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50
-				) pb
-			`, claims.TenantID)
-			if err != nil {
-				return fmt.Errorf("bootstrap payoutBatches: %w", err)
-			}
-			resp["payoutBatches"] = r
-
-			r, err = s.queryJSONArray(ctx, tx, `
-				SELECT row_to_json(oe) FROM (
-					SELECT event_id, channel, recipient, template_code, payload_json, status, created_at::text AS created_at
-					FROM sync.outbox_events WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50
-				) oe
-			`, claims.TenantID)
-			if err != nil {
-				return fmt.Errorf("bootstrap outboxEvents: %w", err)
-			}
-			resp["outboxEvents"] = r
-
-			r, err = s.queryJSONArray(ctx, tx, `
-				SELECT row_to_json(al) FROM (
-					SELECT a.audit_id, a.tenant_id, a.actor_user_id,
-					       COALESCE(u.full_name, a.actor_user_id) AS actor_name,
-					       a.actor_role, a.action_code, a.target_type, a.target_id,
-					       a.details_json, a.created_at::text AS created_at
-					FROM core.audit_logs a
-					LEFT JOIN core.users u ON u.user_id = a.actor_user_id AND u.tenant_id = a.tenant_id
-					WHERE a.tenant_id = $1 ORDER BY a.created_at DESC LIMIT 100
-				) al
-			`, claims.TenantID)
-			if err != nil {
-				return fmt.Errorf("bootstrap auditLogs: %w", err)
-			}
-			resp["auditLogs"] = r
-		}
-		return nil
-	})
-	return resp, err
+	speciesLen := 0
+	if arr, ok := resp["species"].([]any); ok {
+		speciesLen = len(arr)
+	}
+	vesselsLen := 0
+	if arr, ok := resp["vessels"].([]any); ok {
+		vesselsLen = len(arr)
+	}
+	buyersLen := 0
+	if arr, ok := resp["buyers"].([]any); ok {
+		buyersLen = len(arr)
+	}
+	tr := common.TenantRuntime{TenantID: claims.TenantID, Timezone: tz}
+	bDate := tr.BusinessDate(nowUTC)
+	resp["allTenants"] = allTenants
+	resp["demoMode"] = false
+	resp["masterdataVersion"] = fmt.Sprintf("v1-%s-sp%d-vs%d-by%d-hd%d", claims.TenantID, speciesLen, vesselsLen, buyersLen, head.LastEntrySeq)
+	resp["businessDate"] = bDate
+	resp["timezone"] = tz
+	resp["snapshotGeneratedAt"] = nowISO
+	resp["ledgerVerification"] = map[string]any{
+		"verified":      head.Verified,
+		"entryCount":    head.EntryCount,
+		"lastEntrySeq":  strconv.FormatInt(head.LastEntrySeq, 10),
+		"headHash":      head.HeadHash,
+		"failureReason": head.FailureReason,
+	}
+	// Deterministic ETag seed excludes snapshotGeneratedAt so unchanged snapshots return HTTP 304.
+	etagSeed := string(snapshotRaw) + "|" + head.HeadHash + "|" + strconv.FormatInt(head.LastEntrySeq, 10) + "|" + bDate + "|" + allTenantsSeed.String()
+	return resp, etagSeed, nil
 }
 
-func (s *Server) issueDemoSessionForUser(ctx context.Context, w http.ResponseWriter, userID, tenantID, phone, fullName, role, entityRef string) (map[string]any, error) {
+func (s *Server) issueSessionForUser(ctx context.Context, w http.ResponseWriter, userID, tenantID, phone, fullName, role, entityRef string) (map[string]any, error) {
 	now := s.Now().UTC()
 	claims := auth.SessionClaims{
 		Sub:         userID,
@@ -448,74 +416,34 @@ func (s *Server) issueDemoSessionForUser(ctx context.Context, w http.ResponseWri
 }
 
 func (s *Server) registerFrontendRoutes() {
-	// Demo-only operators directory for quick preview sign-in (strictly 404 when DemoMode=false)
-	s.mux.HandleFunc("GET /api/v1/demo/operators", s.guarded("GET", "/api/v1/demo/operators", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
-		var ops []map[string]any
-		err := s.Pools.WithPlatform(r.Context(), true, func(tx pgx.Tx) error {
-			rows, err := tx.Query(r.Context(), `
-				SELECT user_id, tenant_id, phone_e164, full_name, role, COALESCE(entity_ref_id, '')
-				FROM core.users WHERE is_active = true ORDER BY user_id ASC LIMIT 25
-			`)
-			if err != nil {
-				return err
-			}
-			defer rows.Close()
-			for rows.Next() {
-				var id, ten, phone, name, role, ref string
-				if err := rows.Scan(&id, &ten, &phone, &name, &role, &ref); err != nil {
-					return err
-				}
-				ops = append(ops, map[string]any{
-					"userId": id, "tenantId": ten, "phoneE164": phone,
-					"fullName": name, "role": role, "entityRefId": ref,
-				})
-			}
-			return rows.Err()
-		})
-		if ops == nil {
-			ops = []map[string]any{}
-		}
-		s.respond(w, r, http.StatusOK, map[string]any{"demoMode": s.Cfg.DemoMode, "operators": ops}, err)
+	// First-run setup status (public, read-only; returns initialized:false only on a brand-new empty DB)
+	s.mux.HandleFunc("GET /api/v1/setup/status", s.guarded("GET", "/api/v1/setup/status", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
+		initialized, err := s.Tenancy.IsInitialized(r.Context())
+		s.respond(w, r, http.StatusOK, map[string]any{"initialized": initialized}, err)
 	}))
 
-	// Demo-only persona switcher (strictly 404 when DemoMode=false via rbac.Matrix)
-	s.mux.HandleFunc("POST /api/v1/auth/persona-switch", s.guarded("POST", "/api/v1/auth/persona-switch", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
-		var body struct {
-			Role     string `json:"role"`
-			TenantID string `json:"tenantId"`
-		}
-		if !decodeJSON(w, r, &body) {
+	// One-time locked first-run harbour & administrator bootstrap (permanently returns 409 once any user exists)
+	s.mux.HandleFunc("POST /api/v1/setup/bootstrap", s.guarded("POST", "/api/v1/setup/bootstrap", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
+		var in tenancy.FirstHarbourBootstrapInput
+		if !decodeJSON(w, r, &in) {
 			return
 		}
-		role := strings.TrimSpace(body.Role)
-		if role == "" {
-			role = string(rbac.RoleHarbourAdmin)
-		}
-		tenantID := strings.TrimSpace(body.TenantID)
-		var uID, uTen, phone, name, uRole, ref string
-		err := s.Pools.WithPlatform(r.Context(), true, func(tx pgx.Tx) error {
-			if tenantID != "" {
-				err := tx.QueryRow(r.Context(), `
-					SELECT user_id, tenant_id, phone_e164, full_name, role, COALESCE(entity_ref_id, '')
-					FROM core.users WHERE tenant_id = $1 AND role = $2 AND is_active = true
-					ORDER BY CASE WHEN user_id = 'USR-BUYER-01' THEN 0 ELSE 1 END, user_id ASC LIMIT 1
-				`, tenantID, role).Scan(&uID, &uTen, &phone, &name, &uRole, &ref)
-				if err == nil {
-					return nil
-				}
-			}
-			return tx.QueryRow(r.Context(), `
-				SELECT user_id, tenant_id, phone_e164, full_name, role, COALESCE(entity_ref_id, '')
-				FROM core.users WHERE role = $1 AND is_active = true
-				ORDER BY CASE WHEN user_id = 'USR-BUYER-01' THEN 0 ELSE 1 END, user_id ASC LIMIT 1
-			`, role).Scan(&uID, &uTen, &phone, &name, &uRole, &ref)
-		})
+		boot, err := s.Tenancy.BootstrapFirstHarbour(r.Context(), in)
 		if err != nil {
-			s.respond(w, r, http.StatusNotFound, nil, common.ErrNotFound("DEMO_USER_NOT_FOUND", "No demo operator found for role "+role))
+			s.respond(w, r, http.StatusCreated, nil, err)
 			return
 		}
-		res, err := s.issueDemoSessionForUser(r.Context(), w, uID, uTen, phone, name, uRole, ref)
-		s.respond(w, r, http.StatusOK, res, err)
+		sess, err := s.issueSessionForUser(r.Context(), w, boot.UserID, boot.TenantID, boot.PhoneE164, boot.FullName, boot.Role, "")
+		if err != nil {
+			s.respond(w, r, http.StatusInternalServerError, nil, err)
+			return
+		}
+		sess["tenant"] = map[string]any{
+			"tenantId":   boot.TenantID,
+			"tenantName": boot.TenantName,
+			"shortCode":  boot.ShortCode,
+		}
+		s.respond(w, r, http.StatusCreated, sess, nil)
 	}))
 
 	// SUPER_ADMIN tenant switcher
@@ -526,44 +454,41 @@ func (s *Server) registerFrontendRoutes() {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		res, err := s.issueDemoSessionForUser(r.Context(), w, claims.Sub, body.TenantID, claims.PhoneE164, claims.FullName, claims.Role, claims.EntityRefID)
+		res, err := s.issueSessionForUser(r.Context(), w, claims.Sub, body.TenantID, claims.PhoneE164, claims.FullName, claims.Role, claims.EntityRefID)
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 
 	// Operator Profile, Locale, Session History & Consent
 	s.mux.HandleFunc("GET /api/v1/auth/profile", s.guarded("GET", "/api/v1/auth/profile", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		var profile json.RawMessage
-		recentAudit := make([]json.RawMessage, 0)
+		var profileRaw, recentAuditRaw []byte
+		var tenantName string
 		err := s.Pools.WithPlatform(r.Context(), true, func(tx pgx.Tx) error {
-			var raw []byte
-			if err := tx.QueryRow(r.Context(), `
-				SELECT row_to_json(u) FROM (
-					SELECT u.user_id, u.tenant_id, t.name_en AS tenant_name_en, t.name_ml AS tenant_name_ml,
+			return tx.QueryRow(r.Context(), `
+				SELECT
+					COALESCE(t.name_en, ''),
+					row_to_json(prof)::text,
+					COALESCE((
+						SELECT json_agg(row_to_json(a)) FROM (
+							SELECT audit_id, action_code, target_type, target_id, details_json, created_at::text AS created_at
+							FROM core.audit_logs
+							WHERE tenant_id = $1 AND actor_user_id = $2
+							ORDER BY created_at DESC LIMIT 20
+						) a
+					), '[]'::json)::text
+				FROM (
+					SELECT u.user_id, u.tenant_id, t2.name_en AS tenant_name_en, t2.name_ml AS tenant_name_ml,
 					       u.phone_e164, u.full_name, u.role, u.entity_ref_id, u.is_active,
 					       COALESCE(u.preferred_locale, 'en') AS preferred_locale,
 					       (u.supervisor_pin_hash IS NOT NULL) AS has_supervisor_pin
 					FROM core.users u
-					LEFT JOIN core.tenants t ON t.tenant_id = u.tenant_id
-					WHERE u.user_id = $1
-				) u
-			`, claims.Sub).Scan(&raw); err != nil {
-				return err
-			}
-			profile = json.RawMessage(raw)
-			if rows, qErr := s.queryJSONArray(r.Context(), tx, `
-				SELECT row_to_json(a) FROM (
-					SELECT audit_id, action_code, target_type, target_id, details_json, created_at::text AS created_at
-					FROM core.audit_logs
-					WHERE tenant_id = $1 AND actor_user_id = $2
-					ORDER BY created_at DESC LIMIT 20
-				) a
-			`, claims.TenantID, claims.Sub); qErr == nil {
-				recentAudit = rows
-			}
-			return nil
+					LEFT JOIN core.tenants t2 ON t2.tenant_id = u.tenant_id
+					WHERE u.user_id = $2
+				) prof
+				LEFT JOIN core.tenants t ON t.tenant_id = prof.tenant_id
+			`, claims.TenantID, claims.Sub).Scan(&tenantName, &profileRaw, &recentAuditRaw)
 		})
 		s.respond(w, r, http.StatusOK, map[string]any{
-			"profile": profile,
+			"profile": json.RawMessage(profileRaw),
 			"claims": map[string]any{
 				"sub":         claims.Sub,
 				"tenantId":    claims.TenantID,
@@ -572,9 +497,9 @@ func (s *Server) registerFrontendRoutes() {
 				"phoneE164":   claims.PhoneE164,
 				"entityRefId": claims.EntityRefID,
 			},
-			"recentAudit":       recentAudit,
+			"recentAudit":       json.RawMessage(recentAuditRaw),
 			"sessionHistory":    []any{},
-			"lastKnownLocation": "Munambam, Kerala",
+			"lastKnownLocation": tenantName,
 			"unusualLoginCount": 0,
 		}, err)
 	}))
@@ -633,7 +558,11 @@ func (s *Server) registerFrontendRoutes() {
 		if !decodeJSON(w, r, &in) {
 			return
 		}
-		res, err := s.Tenancy.UpdateOperator(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), r.PathValue("userId"), in)
+		targetID := r.PathValue("userId")
+		res, err := s.Tenancy.UpdateOperator(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), targetID, in)
+		if err == nil {
+			s.invalidateSessionCache(targetID)
+		}
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 	s.mux.HandleFunc("PATCH /api/v1/admin/users/{userId}/status", s.guarded("PATCH", "/api/v1/admin/users/{userId}/status", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -643,7 +572,11 @@ func (s *Server) registerFrontendRoutes() {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		res, err := s.Tenancy.UpdateOperator(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), r.PathValue("userId"), tenancy.UpdateOperatorInput{IsActive: &body.IsActive})
+		targetID := r.PathValue("userId")
+		res, err := s.Tenancy.UpdateOperator(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), targetID, tenancy.UpdateOperatorInput{IsActive: &body.IsActive})
+		if err == nil {
+			s.invalidateSessionCache(targetID)
+		}
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/admin/users/{userId}/supervisor-pin", s.guarded("POST", "/api/v1/admin/users/{userId}/supervisor-pin", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -657,7 +590,11 @@ func (s *Server) registerFrontendRoutes() {
 		s.respond(w, r, http.StatusOK, map[string]any{"updated": true}, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/admin/users/{userId}/revoke-sessions", s.guarded("POST", "/api/v1/admin/users/{userId}/revoke-sessions", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		err := s.Tenancy.RevokeOperatorSessions(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), r.PathValue("userId"))
+		targetID := r.PathValue("userId")
+		err := s.Tenancy.RevokeOperatorSessions(r.Context(), claims.TenantID, claims.Sub, rbac.Role(claims.Role), targetID)
+		if err == nil {
+			s.invalidateSessionCache(targetID)
+		}
 		s.respond(w, r, http.StatusOK, map[string]any{"revoked": true}, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/admin/users/{userId}/clear-otp-lockout", s.guarded("POST", "/api/v1/admin/users/{userId}/clear-otp-lockout", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -667,26 +604,43 @@ func (s *Server) registerFrontendRoutes() {
 
 	// --- Lots & Offline Sync ---
 	s.mux.HandleFunc("GET /api/v1/lots/open", s.guarded("GET", "/api/v1/lots/open", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		q := r.URL.Query()
+		limit, _ := strconv.Atoi(q.Get("limit"))
 		if limit <= 0 || limit > 200 {
 			limit = 100
 		}
-		var items []json.RawMessage
+		var curCreated, curLotID string
+		if cur := strings.TrimSpace(q.Get("cursor")); cur != "" {
+			if parts := strings.SplitN(cur, "|", 2); len(parts) == 2 {
+				curCreated, curLotID = parts[0], parts[1]
+			}
+		}
+		fishermanFilter := ""
+		if claims.Role == string(rbac.RoleFishermanBoatOwner) {
+			fishermanFilter = claims.EntityRefID
+		}
+		buyerOnly := claims.Role == string(rbac.RoleWholesaleBuyer)
+
+		var rawRows []json.RawMessage
 		var total int
-		var bDate, tz string
+		var tz string
+		var lastCreated, lastLotID string
 		err := s.Pools.WithTenant(r.Context(), claims.TenantID, true, func(tx pgx.Tx) error {
-			tr, err := common.LoadTenantRuntime(r.Context(), tx, claims.TenantID)
-			if err != nil {
+			if err := tx.QueryRow(r.Context(), `
+				SELECT
+					COALESCE(t.timezone, 'Asia/Kolkata'),
+					(SELECT count(*) FROM auction.lots
+					 WHERE tenant_id = $1
+					   AND (($2 AND status IN ('OPEN_FOR_AUCTION','PARTIALLY_SOLD'))
+					        OR (NOT $2 AND status IN ('OPEN_FOR_AUCTION','PARTIALLY_SOLD','WEIGHED_PENDING_INSPECTION')))
+					   AND ($3 = '' OR fisherman_id = $3))
+				FROM core.tenants t WHERE t.tenant_id = $1
+			`, claims.TenantID, buyerOnly, fishermanFilter).Scan(&tz, &total); err != nil {
 				return err
 			}
-			bDate = tr.BusinessDate(s.Now().UTC())
-			tz = tr.Timezone
-			_ = tx.QueryRow(r.Context(), `
-				SELECT count(*) FROM auction.lots
-				WHERE tenant_id = $1 AND status IN ('OPEN_FOR_AUCTION','PARTIALLY_ALLOCATED','WEIGHED_PENDING_INSPECTION')
-			`, claims.TenantID).Scan(&total)
-			items, err = s.queryJSONArray(r.Context(), tx, `
-				SELECT row_to_json(l) FROM (
+			rows, err := tx.Query(r.Context(), `
+				SELECT created_at::text, lot_id, row_to_json(l)::text
+				FROM (
 					SELECT lot_id, lot_code, vessel_id, fisherman_id, species_id, sale_unit_type,
 					       total_boxes, available_boxes,
 					       net_grams::text AS net_grams, available_grams::text AS available_grams,
@@ -696,19 +650,53 @@ func (s *Server) registerFrontendRoutes() {
 					       business_date::text AS business_date, floor_id, unsold_resolution,
 					       created_at::text AS created_at
 					FROM auction.lots
-					WHERE tenant_id = $1 AND status IN ('OPEN_FOR_AUCTION','PARTIALLY_ALLOCATED','WEIGHED_PENDING_INSPECTION')
-					ORDER BY created_at DESC LIMIT $2
+					WHERE tenant_id = $1
+					  AND (($2 AND status IN ('OPEN_FOR_AUCTION','PARTIALLY_SOLD'))
+					       OR (NOT $2 AND status IN ('OPEN_FOR_AUCTION','PARTIALLY_SOLD','WEIGHED_PENDING_INSPECTION')))
+					  AND ($3 = '' OR fisherman_id = $3)
+					  AND ($4 = '' OR (created_at, lot_id) < ($4, $5))
+					ORDER BY created_at DESC, lot_id DESC
+					LIMIT $6
 				) l
-			`, claims.TenantID, limit)
-			return err
+			`, claims.TenantID, buyerOnly, fishermanFilter, curCreated, curLotID, limit+1)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			rawRows = make([]json.RawMessage, 0, limit)
+			for rows.Next() {
+				var cAt, lID string
+				var raw []byte
+				if err := rows.Scan(&cAt, &lID, &raw); err != nil {
+					return err
+				}
+				cp := make([]byte, len(raw))
+				copy(cp, raw)
+				rawRows = append(rawRows, json.RawMessage(cp))
+				if len(rawRows) <= limit {
+					lastCreated, lastLotID = cAt, lID
+				}
+			}
+			return rows.Err()
 		})
+		hasMore := false
+		var nextCursor any = nil
+		if len(rawRows) > limit {
+			hasMore = true
+			rawRows = rawRows[:limit]
+			nextCursor = lastCreated + "|" + lastLotID
+		}
+		if rawRows == nil {
+			rawRows = make([]json.RawMessage, 0)
+		}
+		tr := common.TenantRuntime{TenantID: claims.TenantID, Timezone: tz}
 		s.respond(w, r, http.StatusOK, map[string]any{
-			"businessDate":   bDate,
+			"businessDate":   tr.BusinessDate(s.Now().UTC()),
 			"timezone":       tz,
 			"totalOpenCount": total,
-			"items":          items,
-			"nextCursor":     nil,
-			"hasMore":        false,
+			"items":          rawRows,
+			"nextCursor":     nextCursor,
+			"hasMore":        hasMore,
 		}, err)
 	}))
 
@@ -758,41 +746,84 @@ func (s *Server) registerFrontendRoutes() {
 	// --- Auction Floor Frontend Aliases ---
 	s.mux.HandleFunc("GET /api/v1/auction/floor", s.guarded("GET", "/api/v1/auction/floor", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		floorID := strings.TrimSpace(r.URL.Query().Get("floorId"))
-		floors, err := s.Auction.ListFloors(r.Context(), claims.TenantID)
+		var floors []auction.FloorView
+		var activeFloor *auction.FloorView
+		var bidsRaw []byte
+		nowISO := common.NowUTCISO(time.Now().UTC())
+
+		err := s.Pools.WithTenant(r.Context(), claims.TenantID, true, func(tx pgx.Tx) error {
+			rows, err := tx.Query(r.Context(), `
+				SELECT f.floor_id, f.tenant_id, f.floor_code, f.name_en, f.name_ml, f.active_lot_id,
+				       f.auction_mode, f.min_bid_increment_paise, f.dutch_start_price_paise,
+				       f.dutch_floor_price_paise, f.dutch_step_paise, f.dutch_interval_sec,
+				       f.dutch_started_at, f.dutch_stopped_at, f.dutch_winner_bid_id,
+				       COALESCE(s.session_id,''), COALESCE(s.fencing_token, 1)
+				FROM auction.floors f
+				LEFT JOIN LATERAL (
+					SELECT session_id, fencing_token
+					FROM auction.sessions
+					WHERE tenant_id = f.tenant_id AND floor_id = f.floor_id AND status = 'OPEN'
+					ORDER BY fencing_token DESC LIMIT 1
+				) s ON true
+				WHERE f.tenant_id = $1 AND f.is_active = true
+				ORDER BY f.floor_code ASC
+			`, claims.TenantID)
+			if err != nil {
+				return err
+			}
+			for rows.Next() {
+				var fv auction.FloorView
+				if err := rows.Scan(&fv.FloorID, &fv.TenantID, &fv.FloorCode, &fv.NameEn, &fv.NameMl,
+					&fv.ActiveLotID, &fv.AuctionMode, &fv.MinBidIncrementPaise,
+					&fv.DutchStartPricePaise, &fv.DutchFloorPricePaise, &fv.DutchStepPaise,
+					&fv.DutchIntervalSec, &fv.DutchStartedAt, &fv.DutchStoppedAt,
+					&fv.DutchWinnerBidID, &fv.SessionID, &fv.FencingToken); err != nil {
+					rows.Close()
+					return err
+				}
+				fv.ServerNowUTCIso = nowISO
+				floors = append(floors, fv)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+			for i := range floors {
+				if floorID == "" || floors[i].FloorID == floorID {
+					activeFloor = &floors[i]
+					break
+				}
+			}
+			if activeFloor != nil && activeFloor.ActiveLotID != nil {
+				return tx.QueryRow(r.Context(), `
+					SELECT COALESCE((
+						SELECT json_agg(row_to_json(b)) FROM (
+							SELECT bid_id, floor_id, lot_id, buyer_id, paddle_no, buyer_name,
+							       boxes_requested, price_per_kg_paise::text AS price_per_kg_paise,
+							       hold_paise::text AS hold_paise, status, submitted_by_name, created_at::text AS created_at
+							FROM auction.live_floor_bids
+							WHERE tenant_id = $1 AND lot_id = $2
+							ORDER BY price_per_kg_paise DESC, created_at ASC LIMIT 50
+						) b
+					), '[]'::json)::text
+				`, claims.TenantID, *activeFloor.ActiveLotID).Scan(&bidsRaw)
+			}
+			return nil
+		})
 		if err != nil {
 			s.respond(w, r, http.StatusInternalServerError, nil, err)
 			return
 		}
-		var activeFloor *auction.FloorView
-		for i := range floors {
-			if floorID == "" || floors[i].FloorID == floorID {
-				activeFloor = &floors[i]
-				break
-			}
+		if floors == nil {
+			floors = []auction.FloorView{}
 		}
-		var bids []json.RawMessage
-		if activeFloor != nil && activeFloor.ActiveLotID != nil {
-			_ = s.Pools.WithTenant(r.Context(), claims.TenantID, true, func(tx pgx.Tx) error {
-				bids, _ = s.queryJSONArray(r.Context(), tx, `
-					SELECT row_to_json(b) FROM (
-						SELECT bid_id, floor_id, lot_id, buyer_id, paddle_no, buyer_name,
-						       boxes_requested, price_per_kg_paise::text AS price_per_kg_paise,
-						       hold_paise::text AS hold_paise, status, submitted_by_name, created_at::text AS created_at
-						FROM auction.live_floor_bids
-						WHERE tenant_id = $1 AND lot_id = $2
-						ORDER BY price_per_kg_paise DESC, created_at ASC LIMIT 50
-					) b
-				`, claims.TenantID, *activeFloor.ActiveLotID)
-				return nil
-			})
-		}
-		if bids == nil {
-			bids = []json.RawMessage{}
+		if len(bidsRaw) == 0 {
+			bidsRaw = []byte("[]")
 		}
 		s.respond(w, r, http.StatusOK, map[string]any{
 			"floor":           activeFloor,
 			"floors":          floors,
-			"bids":            bids,
+			"bids":            json.RawMessage(bidsRaw),
 			"serverNowUtcIso": common.NowUTCISO(s.Now().UTC()),
 		}, nil)
 	}))
@@ -812,6 +843,9 @@ func (s *Server) registerFrontendRoutes() {
 			}
 		}
 		res, err := s.Auction.SetActiveLot(r.Context(), *claims, body.FloorID, body.LotID, body.AuctionMode)
+		if err == nil {
+			s.invalidateTenantCache(claims.TenantID)
+		}
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 
@@ -844,53 +878,54 @@ func (s *Server) registerFrontendRoutes() {
 			s.respond(w, r, http.StatusForbidden, nil, common.ErrForbidden("FORBIDDEN", "Cannot view another buyer's summary"))
 			return
 		}
-		var buyerRaw json.RawMessage
+		var buyerRaw, purchasesRaw []byte
 		var escrow, credit, unsettled, holds int64
-		var purchases []json.RawMessage
-		var bDate, tz string
+		var tz string
 		err := s.Pools.WithTenant(r.Context(), claims.TenantID, true, func(tx pgx.Tx) error {
-			tr, err := common.LoadTenantRuntime(r.Context(), tx, claims.TenantID)
-			if err != nil {
-				return err
-			}
-			bDate = tr.BusinessDate(s.Now().UTC())
-			tz = tr.Timezone
-			var raw []byte
 			if err := tx.QueryRow(r.Context(), `
-				SELECT row_to_json(b), hb.escrow_balance_paise, hb.approved_credit_paise, hb.unsettled_payables_paise, hb.active_holds_paise
-				FROM (
-					SELECT buyer_id, buyer_name, paddle_no, COALESCE(gstin,'') AS gstin, export_reg_no,
-					       escrow_balance_paise::text AS escrow_balance_paise,
-					       approved_credit_paise::text AS approved_credit_paise,
-					       unsettled_payables_paise::text AS unsettled_payables_paise,
-					       active_holds_paise::text AS active_holds_paise, receivable_account_id
-					FROM harbour.buyers WHERE tenant_id = $1 AND buyer_id = $2
+				SELECT
+					COALESCE(t.timezone, 'Asia/Kolkata'),
+					row_to_json(b)::text,
+					hb.escrow_balance_paise,
+					hb.approved_credit_paise,
+					hb.unsettled_payables_paise,
+					hb.active_holds_paise,
+					COALESCE((
+						SELECT json_agg(row_to_json(al)) FROM (
+							SELECT allocation_id, lot_id, allocation_seq, session_id, auction_mode, policy_id,
+							       auctioneer_licence_id, buyer_id, boxes_allocated,
+							       grams_allocated::text AS grams_allocated, price_per_kg_paise::text AS price_per_kg_paise,
+							       hammer_paise::text AS hammer_paise, buyer_payable_paise::text AS buyer_payable_paise,
+							       fisherman_net_paise::text AS fisherman_net_paise, bonus_escrow_paise::text AS bonus_escrow_paise,
+							       auctioneer_paise::text AS auctioneer_paise, hms_net_paise::text AS hms_net_paise,
+							       coop_net_paise::text AS coop_net_paise, harbouros_revenue_paise::text AS harbouros_revenue_paise,
+							       gst_paise::text AS gst_paise, floor_warning_triggered, idempotency_key,
+							       fencing_token, journal_id, server_latency_ms, created_at::text AS created_at
+							FROM auction.sale_allocations
+							WHERE tenant_id = $1 AND buyer_id = $2
+							ORDER BY created_at DESC LIMIT 100
+						) al
+					), '[]'::json)::text
+				FROM harbour.buyers hb
+				JOIN core.tenants t ON t.tenant_id = hb.tenant_id
+				CROSS JOIN LATERAL (
+					SELECT hb.buyer_id, hb.buyer_name, hb.paddle_no, COALESCE(hb.gstin,'') AS gstin, hb.export_reg_no,
+					       hb.escrow_balance_paise::text AS escrow_balance_paise,
+					       hb.approved_credit_paise::text AS approved_credit_paise,
+					       hb.unsettled_payables_paise::text AS unsettled_payables_paise,
+					       hb.active_holds_paise::text AS active_holds_paise, hb.receivable_account_id
 				) b
-				JOIN harbour.buyers hb ON hb.buyer_id = b.buyer_id AND hb.tenant_id = $1
-			`, claims.TenantID, buyerID).Scan(&raw, &escrow, &credit, &unsettled, &holds); err != nil {
+				WHERE hb.tenant_id = $1 AND hb.buyer_id = $2
+			`, claims.TenantID, buyerID).Scan(&tz, &buyerRaw, &escrow, &credit, &unsettled, &holds, &purchasesRaw); err != nil {
 				return common.ErrNotFound("BUYER_NOT_FOUND", "Buyer not found")
 			}
-			buyerRaw = json.RawMessage(raw)
-			purchases, err = s.queryJSONArray(r.Context(), tx, `
-				SELECT row_to_json(al) FROM (
-					SELECT allocation_id, lot_id, allocation_seq, session_id, auction_mode, policy_id,
-					       auctioneer_licence_id, buyer_id, boxes_allocated,
-					       grams_allocated::text AS grams_allocated, price_per_kg_paise::text AS price_per_kg_paise,
-					       hammer_paise::text AS hammer_paise, buyer_payable_paise::text AS buyer_payable_paise,
-					       fisherman_net_paise::text AS fisherman_net_paise, bonus_escrow_paise::text AS bonus_escrow_paise,
-					       auctioneer_paise::text AS auctioneer_paise, hms_net_paise::text AS hms_net_paise,
-					       coop_net_paise::text AS coop_net_paise, harbouros_revenue_paise::text AS harbouros_revenue_paise,
-					       gst_paise::text AS gst_paise, floor_warning_triggered, idempotency_key,
-					       fencing_token, journal_id, server_latency_ms, created_at::text AS created_at
-					FROM auction.sale_allocations WHERE tenant_id = $1 AND buyer_id = $2 ORDER BY created_at DESC LIMIT 100
-				) al
-			`, claims.TenantID, buyerID)
-			return err
+			return nil
 		})
 		avail := escrow + credit - unsettled - holds
+		tr := common.TenantRuntime{TenantID: claims.TenantID, Timezone: tz}
 		s.respond(w, r, http.StatusOK, map[string]any{
-			"buyer":        buyerRaw,
-			"businessDate": bDate,
+			"buyer":        json.RawMessage(buyerRaw),
+			"businessDate": tr.BusinessDate(s.Now().UTC()),
 			"timezone":     tz,
 			"creditSummary": map[string]any{
 				"escrowBalancePaise":         strconv.FormatInt(escrow, 10),
@@ -899,7 +934,7 @@ func (s *Server) registerFrontendRoutes() {
 				"activeHoldsPaise":           strconv.FormatInt(holds, 10),
 				"availableTradingLimitPaise": strconv.FormatInt(avail, 10),
 			},
-			"purchases": map[string]any{"items": purchases, "nextCursor": nil, "hasMore": false},
+			"purchases": map[string]any{"items": json.RawMessage(purchasesRaw), "nextCursor": nil, "hasMore": false},
 		}, err)
 	}))
 
@@ -965,69 +1000,73 @@ func (s *Server) registerFrontendRoutes() {
 			s.respond(w, r, http.StatusForbidden, nil, common.ErrForbidden("FORBIDDEN", "Cannot view another fisherman's passbook"))
 			return
 		}
-		var fisherRaw json.RawMessage
+		var fisherRaw, lotsRaw, allocsRaw []byte
 		var payBal, bonBal, grossSum, netSum, bonSum int64
 		var allocCount int
-		var fisherLots, fisherAllocs []json.RawMessage
-		var bDate, tz string
+		var tz string
 		err := s.Pools.WithTenant(r.Context(), claims.TenantID, true, func(tx pgx.Tx) error {
-			tr, err := common.LoadTenantRuntime(r.Context(), tx, claims.TenantID)
-			if err != nil {
-				return err
-			}
-			bDate = tr.BusinessDate(s.Now().UTC())
-			tz = tr.Timezone
-			var raw []byte
-			var payAccID, bonAccID string
 			if err := tx.QueryRow(r.Context(), `
-				SELECT row_to_json(f), f.payable_account_id, f.bonus_escrow_account_id
-				FROM (
-					SELECT fisherman_id, full_name, phone_e164, welfare_board_no, coop_society_id,
-					       payable_account_id, bonus_escrow_account_id
-					FROM harbour.fishermen WHERE tenant_id = $1 AND fisherman_id = $2
-				) f
-			`, claims.TenantID, fisherID).Scan(&raw, &payAccID, &bonAccID); err != nil {
-				return common.ErrNotFound("FISHERMAN_NOT_FOUND", "Fisherman not found")
-			}
-			fisherRaw = json.RawMessage(raw)
-			_ = tx.QueryRow(r.Context(), `SELECT balance_paise FROM ledger.accounts WHERE tenant_id = $1 AND account_id = $2`, claims.TenantID, payAccID).Scan(&payBal)
-			_ = tx.QueryRow(r.Context(), `SELECT balance_paise FROM ledger.accounts WHERE tenant_id = $1 AND account_id = $2`, claims.TenantID, bonAccID).Scan(&bonBal)
-			_ = tx.QueryRow(r.Context(), `
-				SELECT COALESCE(SUM(a.hammer_paise),0), COALESCE(SUM(a.fisherman_net_paise),0), COALESCE(SUM(a.bonus_escrow_paise),0), COUNT(*)
-				FROM auction.sale_allocations a
-				JOIN auction.lots l ON l.lot_id = a.lot_id AND l.tenant_id = a.tenant_id
-				WHERE a.tenant_id = $1 AND l.fisherman_id = $2
-			`, claims.TenantID, fisherID).Scan(&grossSum, &netSum, &bonSum, &allocCount)
-			fisherLots, _ = s.queryJSONArray(r.Context(), tx, `
-				SELECT row_to_json(l) FROM (
-					SELECT lot_id, lot_code, vessel_id, fisherman_id, species_id, sale_unit_type,
-					       total_boxes, available_boxes, net_grams::text AS net_grams, available_grams::text AS available_grams,
-					       core_temp_c, COALESCE(inspection_grade,'') AS inspection_grade, COALESCE(inspection_notes,'') AS inspection_notes,
-					       weight_source, qr_signature, status, business_date::text AS business_date, floor_id, unsold_resolution, created_at::text AS created_at
-					FROM auction.lots WHERE tenant_id = $1 AND fisherman_id = $2 ORDER BY created_at DESC LIMIT 100
-				) l
-			`, claims.TenantID, fisherID)
-			fisherAllocs, _ = s.queryJSONArray(r.Context(), tx, `
-				SELECT row_to_json(al) FROM (
-					SELECT a.allocation_id, a.lot_id, a.allocation_seq, a.session_id, a.auction_mode, a.policy_id,
-					       a.auctioneer_licence_id, a.buyer_id, a.boxes_allocated,
-					       a.grams_allocated::text AS grams_allocated, a.price_per_kg_paise::text AS price_per_kg_paise,
-					       a.hammer_paise::text AS hammer_paise, a.buyer_payable_paise::text AS buyer_payable_paise,
-					       a.fisherman_net_paise::text AS fisherman_net_paise, a.bonus_escrow_paise::text AS bonus_escrow_paise,
-					       a.auctioneer_paise::text AS auctioneer_paise, a.hms_net_paise::text AS hms_net_paise,
-					       a.coop_net_paise::text AS coop_net_paise, a.harbouros_revenue_paise::text AS harbouros_revenue_paise,
-					       a.gst_paise::text AS gst_paise, a.floor_warning_triggered, a.idempotency_key,
-					       a.fencing_token, a.journal_id, a.server_latency_ms, a.created_at::text AS created_at
+				SELECT
+					COALESCE(t.timezone, 'Asia/Kolkata'),
+					row_to_json(f)::text,
+					COALESCE(ap.balance_paise, 0),
+					COALESCE(ab.balance_paise, 0),
+					COALESCE(agg.gross_sum, 0),
+					COALESCE(agg.net_sum, 0),
+					COALESCE(agg.bon_sum, 0),
+					COALESCE(agg.alloc_cnt, 0),
+					COALESCE((
+						SELECT json_agg(row_to_json(l)) FROM (
+							SELECT lot_id, lot_code, vessel_id, fisherman_id, species_id, sale_unit_type,
+							       total_boxes, available_boxes, net_grams::text AS net_grams, available_grams::text AS available_grams,
+							       core_temp_c, COALESCE(inspection_grade,'') AS inspection_grade, COALESCE(inspection_notes,'') AS inspection_notes,
+							       weight_source, qr_signature, status, business_date::text AS business_date, floor_id, unsold_resolution, created_at::text AS created_at
+							FROM auction.lots WHERE tenant_id = $1 AND fisherman_id = $2 ORDER BY created_at DESC LIMIT 100
+						) l
+					), '[]'::json)::text,
+					COALESCE((
+						SELECT json_agg(row_to_json(al)) FROM (
+							SELECT a.allocation_id, a.lot_id, a.allocation_seq, a.session_id, a.auction_mode, a.policy_id,
+							       a.auctioneer_licence_id, a.buyer_id, a.boxes_allocated,
+							       a.grams_allocated::text AS grams_allocated, a.price_per_kg_paise::text AS price_per_kg_paise,
+							       a.hammer_paise::text AS hammer_paise, a.buyer_payable_paise::text AS buyer_payable_paise,
+							       a.fisherman_net_paise::text AS fisherman_net_paise, a.bonus_escrow_paise::text AS bonus_escrow_paise,
+							       a.auctioneer_paise::text AS auctioneer_paise, a.hms_net_paise::text AS hms_net_paise,
+							       a.coop_net_paise::text AS coop_net_paise, a.harbouros_revenue_paise::text AS harbouros_revenue_paise,
+							       a.gst_paise::text AS gst_paise, a.floor_warning_triggered, a.idempotency_key,
+							       a.fencing_token, a.journal_id, a.server_latency_ms, a.created_at::text AS created_at
+							FROM auction.sale_allocations a
+							JOIN auction.lots l ON l.lot_id = a.lot_id AND l.tenant_id = a.tenant_id
+							WHERE a.tenant_id = $1 AND l.fisherman_id = $2 ORDER BY a.created_at DESC LIMIT 100
+						) al
+					), '[]'::json)::text
+				FROM harbour.fishermen hf
+				JOIN core.tenants t ON t.tenant_id = hf.tenant_id
+				LEFT JOIN ledger.accounts ap ON ap.account_id = hf.payable_account_id AND ap.tenant_id = hf.tenant_id
+				LEFT JOIN ledger.accounts ab ON ab.account_id = hf.bonus_escrow_account_id AND ab.tenant_id = hf.tenant_id
+				LEFT JOIN LATERAL (
+					SELECT SUM(a.hammer_paise) AS gross_sum,
+					       SUM(a.fisherman_net_paise) AS net_sum,
+					       SUM(a.bonus_escrow_paise) AS bon_sum,
+					       COUNT(*) AS alloc_cnt
 					FROM auction.sale_allocations a
 					JOIN auction.lots l ON l.lot_id = a.lot_id AND l.tenant_id = a.tenant_id
-					WHERE a.tenant_id = $1 AND l.fisherman_id = $2 ORDER BY a.created_at DESC LIMIT 100
-				) al
-			`, claims.TenantID, fisherID)
+					WHERE a.tenant_id = $1 AND l.fisherman_id = $2
+				) agg ON true
+				CROSS JOIN LATERAL (
+					SELECT hf.fisherman_id, hf.full_name, hf.phone_e164, hf.welfare_board_no, hf.coop_society_id,
+					       hf.payable_account_id, hf.bonus_escrow_account_id
+				) f
+				WHERE hf.tenant_id = $1 AND hf.fisherman_id = $2
+			`, claims.TenantID, fisherID).Scan(&tz, &fisherRaw, &payBal, &bonBal, &grossSum, &netSum, &bonSum, &allocCount, &lotsRaw, &allocsRaw); err != nil {
+				return common.ErrNotFound("FISHERMAN_NOT_FOUND", "Fisherman not found")
+			}
 			return nil
 		})
+		tr := common.TenantRuntime{TenantID: claims.TenantID, Timezone: tz}
 		s.respond(w, r, http.StatusOK, map[string]any{
-			"fisherman":    fisherRaw,
-			"businessDate": bDate,
+			"fisherman":    json.RawMessage(fisherRaw),
+			"businessDate": tr.BusinessDate(s.Now().UTC()),
 			"timezone":     tz,
 			"accounts": map[string]any{
 				"payableBalancePaise":     strconv.FormatInt(payBal, 10),
@@ -1040,8 +1079,8 @@ func (s *Server) registerFrontendRoutes() {
 				"commissionPaise":   strconv.FormatInt(grossSum-netSum, 10),
 				"allocationCount":   allocCount,
 			},
-			"lots":        fisherLots,
-			"allocations": map[string]any{"items": fisherAllocs, "nextCursor": nil, "hasMore": false},
+			"lots":        json.RawMessage(lotsRaw),
+			"allocations": map[string]any{"items": json.RawMessage(allocsRaw), "nextCursor": nil, "hasMore": false},
 		}, err)
 	}))
 
@@ -1052,6 +1091,9 @@ func (s *Server) registerFrontendRoutes() {
 			return
 		}
 		res, err := s.Masterdata.CreateSpecies(r.Context(), claims.TenantID, claims.Sub, claims.Role, in)
+		if err == nil {
+			s.invalidateTenantCache(claims.TenantID)
+		}
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/masterdata/fishermen", s.guarded("POST", "/api/v1/masterdata/fishermen", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -1104,6 +1146,9 @@ func (s *Server) registerFrontendRoutes() {
 			return
 		}
 		res, err := s.Auction.CreateFloor(r.Context(), *claims, in)
+		if err == nil {
+			s.invalidateTenantCache(claims.TenantID)
+		}
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 
@@ -1257,8 +1302,10 @@ func (s *Server) registerFrontendRoutes() {
 
 	// --- Notifications, GST, SaaS, Reports & Governance Frontend Aliases ---
 	s.mux.HandleFunc("GET /api/v1/notifications/templates", s.guarded("GET", "/api/v1/notifications/templates", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		res, err := s.Notifications.ListTemplates(r.Context(), claims.TenantID)
-		s.respond(w, r, http.StatusOK, map[string]any{"templates": res}, err)
+		val, err := s.cache.GetOrLoad(r.Context(), "tenant:"+claims.TenantID+":notif_templates", 30*time.Second, func(ctx context.Context) (any, error) {
+			return s.Notifications.ListTemplates(ctx, claims.TenantID)
+		})
+		s.respond(w, r, http.StatusOK, map[string]any{"templates": val}, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/notifications/templates", s.guarded("POST", "/api/v1/notifications/templates", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var in notifications.UpsertTemplateInput
@@ -1317,11 +1364,17 @@ func (s *Server) registerFrontendRoutes() {
 			var qErr error
 			invs, qErr = s.queryJSONArray(r.Context(), tx, `
 				SELECT row_to_json(i) FROM (
-					SELECT saas_invoice_id, tenant_id, billing_month,
-					       base_fee_paise::text AS base_amount_paise, gst_paise::text AS gst_paise,
-					       total_paise::text AS total_amount_paise, payment_status AS status,
-					       due_date::text AS due_date, gst_document_id, created_at::text AS created_at
-					FROM ledger.saas_invoices ORDER BY created_at DESC LIMIT 100
+					SELECT si.saas_invoice_id, si.tenant_id, t.name_en AS tenant_name_en,
+					       si.gst_document_id, g.document_number, si.billing_month,
+					       si.base_fee_paise::text AS base_amount_paise, si.gst_paise::text AS gst_paise,
+					       si.total_paise::text AS total_paise, si.total_paise::text AS total_amount_paise,
+					       si.payment_status, si.payment_status AS status, si.payment_ref,
+					       si.due_date::text AS due_date, si.grace_until_date::text AS grace_until_date,
+					       si.created_at::text AS created_at
+					FROM ledger.saas_invoices si
+					LEFT JOIN core.tenants t ON t.tenant_id = si.tenant_id
+					LEFT JOIN ledger.gst_documents g ON g.document_id = si.gst_document_id
+					ORDER BY si.created_at DESC LIMIT 100
 				) i
 			`)
 			return qErr
@@ -1377,13 +1430,16 @@ func (s *Server) registerFrontendRoutes() {
 		s.respond(w, r, http.StatusOK, map[string]any{"harbours": []any{}}, nil)
 	}))
 	s.mux.HandleFunc("GET /api/v1/governance/migrations", s.guarded("GET", "/api/v1/governance/migrations", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
-		var migs []json.RawMessage
-		err := s.Pools.WithPlatform(r.Context(), true, func(tx pgx.Tx) error {
-			var qErr error
-			migs, qErr = s.queryJSONArray(r.Context(), tx, `SELECT row_to_json(m) FROM (SELECT version AS filename, checksum AS checksum_sha256, applied_at::text AS applied_at FROM core.schema_migrations ORDER BY version ASC) m`)
-			return qErr
+		val, err := s.cache.GetOrLoad(r.Context(), "platform:migrations", 5*time.Minute, func(ctx context.Context) (any, error) {
+			var migs []json.RawMessage
+			qErr := s.Pools.WithPlatform(ctx, true, func(tx pgx.Tx) error {
+				var innerErr error
+				migs, innerErr = s.queryJSONArray(ctx, tx, `SELECT row_to_json(m) FROM (SELECT version AS filename, checksum AS checksum_sha256, applied_at::text AS applied_at FROM core.schema_migrations ORDER BY version ASC) m`)
+				return innerErr
+			})
+			return migs, qErr
 		})
-		s.respond(w, r, http.StatusOK, map[string]any{"migrations": migs}, err)
+		s.respond(w, r, http.StatusOK, map[string]any{"migrations": val}, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/governance/trawl-ban", s.guarded("GET", "/api/v1/governance/trawl-ban", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
 		s.respond(w, r, http.StatusOK, map[string]any{"active": false, "window": "June 9 – July 31 (Kerala Marine Fishing Regulation Act)"}, nil)
@@ -1410,6 +1466,9 @@ func (s *Server) registerFrontendRoutes() {
 			_, err := tx.Exec(r.Context(), `UPDATE harbour.species SET floor_price_paise_per_kg = $1 WHERE species_id = $2 AND tenant_id = $3`, body.FloorPricePaisePerKg, body.SpeciesID, claims.TenantID)
 			return err
 		})
+		if err == nil {
+			s.invalidateTenantCache(claims.TenantID)
+		}
 		s.respond(w, r, http.StatusOK, map[string]any{"updated": true}, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/trip-settlements", s.guarded("GET", "/api/v1/trip-settlements", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {

@@ -170,16 +170,6 @@ const ROLE_DEFAULT_WORKSPACE: Record<Role, WorkspaceId> = {
   SUPER_ADMIN: 'platform',
 };
 
-const DEV_DEEP_LINK_ROLE: Record<WorkspaceId, Role> = {
-  weighing: 'WEIGHING_OPERATOR',
-  pit: 'LICENSED_AUCTIONEER',
-  buyer: 'WHOLESALE_BUYER',
-  fisher: 'FISHERMAN_BOAT_OWNER',
-  inspector: 'AUTHORIZED_INSPECTOR',
-  harbour: 'HARBOUR_ADMIN',
-  platform: 'SUPER_ADMIN',
-};
-
 const LEDGER_ALLOWED_ROLES: ReadonlySet<Role> = new Set([
   'SUPER_ADMIN',
   'HARBOUR_ADMIN',
@@ -226,11 +216,8 @@ export const App: React.FC = () => {
   const [user, setUser] = useState<SessionUser | null>(null);
   const [bootstrap, setBootstrap] = useState<BootstrapData | null>(null);
   const [bootstrapRefreshing, setBootstrapRefreshing] = useState(false);
-  const [personaSwitching, setPersonaSwitching] = useState(false);
   const [tenantSwitching, setTenantSwitching] = useState(false);
   const [onboardingOpen, setOnboardingOpen] = useState(false);
-  const activeTenantIdRef = useRef<string | undefined>(undefined);
-  activeTenantIdRef.current = user?.tenantId;
   const didMountBootstrapRef = useRef(false);
   const [activeWorkspace, setActiveWorkspace] = useState<WorkspaceId>(() => {
     if (typeof window !== 'undefined') {
@@ -661,24 +648,43 @@ export const App: React.FC = () => {
     persistStoredWorkspace(getBrowserLocalStorage(), nextWorkspace);
   }, []);
 
-  const handlePersonaSwitch = useCallback(
-    async (
-      role: Role,
-      options?: {
-        silentFallbackToLogin?: boolean;
-        preservePathIfAllowed?: boolean;
-        preferredWorkspace?: WorkspaceId | null;
-        tenantId?: string;
+  const handleFirstRunComplete = useCallback(
+    async (payload: {
+      accessToken: string;
+      user: SessionUser;
+      tenantId: string;
+      tenantName: string;
+    }): Promise<void> => {
+      commitAccessToken(payload.accessToken);
+      setUser(payload.user);
+      setPhoneInput(payload.user.phoneE164);
+      setEditFullName(payload.user.fullName);
+      setEditPhoneE164(payload.user.phoneE164);
+      const targetWorkspace = ROLE_DEFAULT_WORKSPACE[payload.user.role] ?? 'harbour';
+      commitActiveWorkspace(targetWorkspace);
+      setScreenMode('workspace');
+      if (typeof window !== 'undefined') {
+        window.history.replaceState({}, '', `/w/${targetWorkspace}`);
       }
-    ): Promise<void> => {
-      setPersonaSwitching(true);
+      await Promise.all([
+        loadBootstrap(payload.accessToken),
+        loadOperatorProfile(payload.accessToken),
+      ]);
+    },
+    [commitAccessToken, commitActiveWorkspace, loadBootstrap, loadOperatorProfile]
+  );
+
+  const handleSwitchTenant = useCallback(
+    async (tenantId: string, targetWorkspace?: WorkspaceId): Promise<void> => {
+      if (!tenantId || user?.role !== 'SUPER_ADMIN' || !token) return;
+      setTenantSwitching(true);
       try {
-        const targetTenantId = options?.tenantId ?? activeTenantIdRef.current;
         const res = await apiRequest<{ accessToken: string; user: SessionUser }>(
-          '/api/v1/auth/persona-switch',
+          '/api/v1/auth/tenant-switch',
           {
             method: 'POST',
-            body: targetTenantId ? { role, tenantId: targetTenantId } : { role },
+            token,
+            body: { tenantId },
           }
         );
         commitAccessToken(res.accessToken);
@@ -686,76 +692,6 @@ export const App: React.FC = () => {
         setPhoneInput(res.user.phoneE164);
         setEditFullName(res.user.fullName);
         setEditPhoneE164(res.user.phoneE164);
-        if (!LEDGER_ALLOWED_ROLES.has(res.user.role)) {
-          setLedgerDrawerOpen(false);
-        }
-        const pathWs =
-          typeof window !== 'undefined'
-            ? extractWorkspaceFromPathname(window.location.pathname)
-            : null;
-        const candidateWs = options?.preservePathIfAllowed
-          ? (pathWs ?? options?.preferredWorkspace ?? null)
-          : null;
-        const targetWorkspace =
-          candidateWs && isWorkspaceAuthorizedForRole(candidateWs, res.user.role)
-            ? candidateWs
-            : (ROLE_DEFAULT_WORKSPACE[res.user.role] ?? 'harbour');
-        commitActiveWorkspace(targetWorkspace);
-        if (typeof window !== 'undefined' && window.location.pathname !== '/ui') {
-          window.history.replaceState({}, '', `/w/${targetWorkspace}`);
-        }
-        setScreenMode((prev) => (prev === 'gallery' ? 'gallery' : 'workspace'));
-        await Promise.all([
-          loadBootstrap(res.accessToken),
-          loadOperatorProfile(res.accessToken),
-        ]);
-      } catch (err) {
-        if (options?.silentFallbackToLogin) {
-          setScreenMode((prev) => (prev === 'gallery' ? 'gallery' : 'login'));
-          return;
-        }
-        setAuthError(err instanceof Error ? err.message : 'Failed to switch persona');
-      } finally {
-        setPersonaSwitching(false);
-      }
-    },
-    [commitAccessToken, commitActiveWorkspace, loadBootstrap, loadOperatorProfile]
-  );
-
-  const handleSwitchTenant = useCallback(
-    async (tenantId: string, targetWorkspace?: WorkspaceId): Promise<void> => {
-      if (!tenantId) return;
-      setTenantSwitching(true);
-      try {
-        let nextToken: string;
-        let nextUser: SessionUser;
-        if (user?.role === 'SUPER_ADMIN' && token) {
-          const res = await apiRequest<{ accessToken: string; user: SessionUser }>(
-            '/api/v1/auth/tenant-switch',
-            {
-              method: 'POST',
-              token,
-              body: { tenantId },
-            }
-          );
-          nextToken = res.accessToken;
-          nextUser = res.user;
-        } else {
-          const res = await apiRequest<{ accessToken: string; user: SessionUser }>(
-            '/api/v1/auth/persona-switch',
-            {
-              method: 'POST',
-              body: { role: user?.role ?? 'SUPER_ADMIN', tenantId },
-            }
-          );
-          nextToken = res.accessToken;
-          nextUser = res.user;
-        }
-        commitAccessToken(nextToken);
-        setUser(nextUser);
-        setPhoneInput(nextUser.phoneE164);
-        setEditFullName(nextUser.fullName);
-        setEditPhoneE164(nextUser.phoneE164);
         if (targetWorkspace) {
           commitActiveWorkspace(targetWorkspace);
           if (typeof window !== 'undefined' && window.location.pathname !== '/ui') {
@@ -764,8 +700,8 @@ export const App: React.FC = () => {
         }
         setScreenMode((prev) => (prev === 'gallery' ? 'gallery' : 'workspace'));
         await Promise.all([
-          loadBootstrap(nextToken),
-          loadOperatorProfile(nextToken),
+          loadBootstrap(res.accessToken),
+          loadOperatorProfile(res.accessToken),
         ]);
       } catch (err) {
         setAuthError(err instanceof Error ? err.message : 'Failed to switch tenant');
@@ -854,41 +790,34 @@ export const App: React.FC = () => {
             lastKnownLocation: profileRes.lastKnownLocation ?? null,
           };
 
-          const shouldUseDevDeepLinkInstead =
-            !import.meta.env.PROD &&
-            Boolean(pathWorkspace) &&
-            !isWorkspaceAuthorizedForRole(pathWorkspace!, restoredUser.role);
-
-          if (!shouldUseDevDeepLinkInstead) {
-            const effectiveJwt = getInMemoryAccessToken() ?? storedJwt;
-            const targetWorkspace = resolveRehydratedWorkspace({
-              pathname,
-              storedWorkspace,
-              role: restoredUser.role,
-              roleDefaultWorkspace: ROLE_DEFAULT_WORKSPACE[restoredUser.role] ?? 'harbour',
-            });
-            commitAccessToken(effectiveJwt);
-            setUser(restoredUser);
-            setPhoneInput(restoredUser.phoneE164);
-            setEditFullName(restoredUser.fullName);
-            setEditPhoneE164(restoredUser.phoneE164);
-            setProfileData(profileRes);
-            setBootstrap(bootstrapRes);
-            setSnapshotMeta({
-              versionStamp: bootstrapRes.masterdataVersion ?? null,
-              cachedAtIso: bootstrapRes.snapshotGeneratedAt ?? new Date().toISOString(),
-              fromCache: false,
-            });
-            commitActiveWorkspace(targetWorkspace);
-            if (!LEDGER_ALLOWED_ROLES.has(restoredUser.role)) {
-              setLedgerDrawerOpen(false);
-            }
-            if (typeof window !== 'undefined' && pathname !== '/ui') {
-              window.history.replaceState({}, '', `/w/${targetWorkspace}`);
-            }
-            setScreenMode((prev) => (prev === 'gallery' ? 'gallery' : 'workspace'));
-            return;
+          const effectiveJwt = getInMemoryAccessToken() ?? storedJwt;
+          const targetWorkspace = resolveRehydratedWorkspace({
+            pathname,
+            storedWorkspace,
+            role: restoredUser.role,
+            roleDefaultWorkspace: ROLE_DEFAULT_WORKSPACE[restoredUser.role] ?? 'harbour',
+          });
+          commitAccessToken(effectiveJwt);
+          setUser(restoredUser);
+          setPhoneInput(restoredUser.phoneE164);
+          setEditFullName(restoredUser.fullName);
+          setEditPhoneE164(restoredUser.phoneE164);
+          setProfileData(profileRes);
+          setBootstrap(bootstrapRes);
+          setSnapshotMeta({
+            versionStamp: bootstrapRes.masterdataVersion ?? null,
+            cachedAtIso: bootstrapRes.snapshotGeneratedAt ?? new Date().toISOString(),
+            fromCache: false,
+          });
+          commitActiveWorkspace(targetWorkspace);
+          if (!LEDGER_ALLOWED_ROLES.has(restoredUser.role)) {
+            setLedgerDrawerOpen(false);
           }
+          if (typeof window !== 'undefined' && pathname !== '/ui') {
+            window.history.replaceState({}, '', `/w/${targetWorkspace}`);
+          }
+          setScreenMode((prev) => (prev === 'gallery' ? 'gallery' : 'workspace'));
+          return;
         } catch (err) {
           if (!isAuthRejectionError(err)) {
             const cached = await getMasterdataCacheAdapter().loadLatestSnapshot();
@@ -925,24 +854,11 @@ export const App: React.FC = () => {
         }
       }
 
-      if (!import.meta.env.PROD) {
-        const preferredWs = pathWorkspace ?? storedWorkspace;
-        const initialRole: Role =
-          preferredWs && preferredWs in DEV_DEEP_LINK_ROLE
-            ? DEV_DEEP_LINK_ROLE[preferredWs]
-            : 'HARBOUR_ADMIN';
-        await handlePersonaSwitch(initialRole, {
-          silentFallbackToLogin: true,
-          preservePathIfAllowed: true,
-          preferredWorkspace: preferredWs,
-        });
-      } else {
-        setScreenMode('login');
-      }
+      setScreenMode((prev) => (prev === 'gallery' ? 'gallery' : 'login'));
     };
 
     void runInitialBootstrap();
-  }, [commitAccessToken, commitActiveWorkspace, getMasterdataCacheAdapter, handlePersonaSwitch]);
+  }, [commitAccessToken, commitActiveWorkspace, getMasterdataCacheAdapter]);
 
   const allowedWorkspaces = useMemo(
     () => (user ? WORKSPACES.filter((w) => w.allowedRoles.includes(user.role)) : []),
@@ -1443,29 +1359,6 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      {!import.meta.env.PROD && (
-        <div className="hidden xl:block shrink-0">
-          <select
-            aria-label="Switch Role Persona (Demo Mode)"
-            value={user?.role ?? 'HARBOUR_ADMIN'}
-            onChange={(e) => {
-              const nextRole = e.target.value as Role;
-              void handlePersonaSwitch(nextRole);
-            }}
-            className="h-8 px-2 rounded-[var(--radius-control)] bg-transparent hover:bg-[var(--tint-hover)] text-[12.5px] font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] border border-transparent focus:outline-none focus:border-[var(--control-border)] focus:bg-white cursor-pointer transition-colors"
-          >
-            <option value="HARBOUR_ADMIN">HMS Admin</option>
-            <option value="ACCOUNTANT">Accountant</option>
-            <option value="WEIGHING_OPERATOR">Weighing</option>
-            <option value="LICENSED_AUCTIONEER">Auctioneer</option>
-            <option value="WHOLESALE_BUYER">Buyer #101</option>
-            <option value="FISHERMAN_BOAT_OWNER">Vessel Owner</option>
-            <option value="AUTHORIZED_INSPECTOR">QC Inspector</option>
-            <option value="SUPER_ADMIN">Super Admin</option>
-          </select>
-        </div>
-      )}
-
       <span className="hidden sm:block h-4 w-px bg-[var(--border-hair)] mx-1 shrink-0" aria-hidden="true" />
 
       {canAccessLedger && (
@@ -1496,9 +1389,8 @@ export const App: React.FC = () => {
     </>
   );
 
-  const displayedOperators: ReadonlyArray<OperatorRow> = bootstrap?.users ?? [];
   const allTenants = bootstrap?.allTenants ?? [];
-  const canOnboardTenant = user?.role === 'SUPER_ADMIN' || !import.meta.env.PROD;
+  const canOnboardTenant = user?.role === 'SUPER_ADMIN';
 
   const sidebarTenantSwitcher = (
     <div className="pt-2.5 pb-1 border-t border-[var(--sidebar-border)] flex flex-col gap-1.5">
@@ -1540,10 +1432,35 @@ export const App: React.FC = () => {
         </select>
       ) : (
         <div className="px-2 py-0.5 text-[12.5px] font-semibold text-[var(--sidebar-text)] leading-snug">
-          {bootstrap?.tenant?.name_en ?? 'Munambam Fishing Harbour'}
+          {bootstrap?.tenant?.name_en ?? 'HarbourOS'}
         </div>
       )}
     </div>
+  );
+
+  const masterdataStaleness = useMemo(
+    () =>
+      computeMasterdataStaleness({
+        cachedAtIso: snapshotMeta.cachedAtIso ?? bootstrap?.snapshotGeneratedAt ?? null,
+        versionStamp: snapshotMeta.versionStamp ?? bootstrap?.masterdataVersion ?? null,
+        isOnline,
+        servingFromCache: snapshotMeta.fromCache,
+        nowMs: stalenessClockMs,
+      }),
+    [
+      snapshotMeta.cachedAtIso,
+      snapshotMeta.versionStamp,
+      snapshotMeta.fromCache,
+      bootstrap?.snapshotGeneratedAt,
+      bootstrap?.masterdataVersion,
+      isOnline,
+      stalenessClockMs,
+    ]
+  );
+
+  const cachedCounts = useMemo(
+    () => (bootstrap ? extractCachedMasterdataCounts(bootstrap) : null),
+    [bootstrap]
   );
 
   if (screenMode === 'login') {
@@ -1562,13 +1479,8 @@ export const App: React.FC = () => {
           onDismissAuthSuccess={() => setAuthSuccess(null)}
           onRequestOtp={handleRequestOtp}
           onVerifyOtp={handleVerifyOtp}
-          displayedOperators={displayedOperators}
-          onPersonaSwitch={handlePersonaSwitch}
           onBackToWorkspace={() => setScreenMode('workspace')}
-          onOpenActiveProfile={() => {
-            setScreenMode('workspace');
-            setProfileDrawerOpen(true);
-          }}
+          onFirstRunComplete={handleFirstRunComplete}
           {...(canOnboardTenant
             ? { onOpenOnboarding: () => setOnboardingOpen(true) }
             : {})}
@@ -1604,31 +1516,6 @@ export const App: React.FC = () => {
       onClickTenant={handleBreadcrumbTenantClick}
       onClickGroup={handleBreadcrumbGroupClick}
     />
-  );
-
-  const masterdataStaleness = useMemo(
-    () =>
-      computeMasterdataStaleness({
-        cachedAtIso: snapshotMeta.cachedAtIso ?? bootstrap?.snapshotGeneratedAt ?? null,
-        versionStamp: snapshotMeta.versionStamp ?? bootstrap?.masterdataVersion ?? null,
-        isOnline,
-        servingFromCache: snapshotMeta.fromCache,
-        nowMs: stalenessClockMs,
-      }),
-    [
-      snapshotMeta.cachedAtIso,
-      snapshotMeta.versionStamp,
-      snapshotMeta.fromCache,
-      bootstrap?.snapshotGeneratedAt,
-      bootstrap?.masterdataVersion,
-      isOnline,
-      stalenessClockMs,
-    ]
-  );
-
-  const cachedCounts = useMemo(
-    () => (bootstrap ? extractCachedMasterdataCounts(bootstrap) : null),
-    [bootstrap]
   );
 
   const hasTopBarToasts = Boolean(
@@ -1732,7 +1619,7 @@ export const App: React.FC = () => {
 
   return (
     <ShellComponent
-      brandSubtitle={bootstrap?.tenant?.name_en ?? 'Munambam HMS'}
+      brandSubtitle={bootstrap?.tenant?.name_en ?? 'HarbourOS HMS'}
       navItems={navItems}
       activeNavId={activeWorkspace}
       onSelectNav={handleSelectWorkspace}
@@ -1819,7 +1706,7 @@ export const App: React.FC = () => {
               <WeighingWorkspace
                 data={bootstrap}
                 token={token}
-                loading={personaSwitching}
+                loading={false}
                 refreshing={bootstrapRefreshing || replayingQueue}
                 browserOnline={isOnline}
                 queuedWeighingCount={queuedWeighingCount}
@@ -1837,7 +1724,7 @@ export const App: React.FC = () => {
                 data={bootstrap}
                 token={token}
                 realtimeTick={realtimeTick}
-                loading={personaSwitching}
+                loading={false}
                 refreshing={bootstrapRefreshing}
                 onRefresh={() => loadBootstrap(token)}
               />
@@ -1848,7 +1735,7 @@ export const App: React.FC = () => {
                 token={token}
                 realtimeTick={realtimeTick}
                 currentUserEntityRefId={user?.entityRefId ?? null}
-                loading={personaSwitching}
+                loading={false}
                 refreshing={bootstrapRefreshing}
                 onRefresh={() => loadBootstrap(token)}
               />
@@ -1857,7 +1744,7 @@ export const App: React.FC = () => {
               <FisherWorkspace
                 data={bootstrap}
                 currentUserEntityRefId={user?.entityRefId ?? null}
-                loading={personaSwitching}
+                loading={false}
                 refreshing={bootstrapRefreshing}
               />
             )}
@@ -1865,7 +1752,7 @@ export const App: React.FC = () => {
               <InspectorWorkspace
                 data={bootstrap}
                 token={token}
-                loading={personaSwitching}
+                loading={false}
                 refreshing={bootstrapRefreshing}
                 onRefresh={() => loadBootstrap(token)}
               />
@@ -1874,7 +1761,7 @@ export const App: React.FC = () => {
               <HarbourWorkspace
                 data={bootstrap}
                 token={token}
-                loading={personaSwitching}
+                loading={false}
                 refreshing={bootstrapRefreshing || replayingQueue}
                 browserOnline={isOnline}
                 queuedLedgerApprovalIds={queuedLedgerApprovalIds}
@@ -1886,10 +1773,9 @@ export const App: React.FC = () => {
               <PlatformWorkspace
                 data={bootstrap}
                 token={token}
-                loading={personaSwitching || tenantSwitching}
+                loading={tenantSwitching}
                 onRefresh={() => loadBootstrap(token)}
                 onSwitchTenant={handleSwitchTenant}
-                onSwitchRoleDashboard={(role) => handlePersonaSwitch(role)}
                 onOpenOnboarding={() => setOnboardingOpen(true)}
               />
             )}
@@ -1902,7 +1788,7 @@ export const App: React.FC = () => {
         onClose={() => setProfileDrawerOpen(false)}
         token={token}
         user={user}
-        demoMode={Boolean(bootstrap?.demoMode)}
+        demoMode={false}
         profileTab={profileTab}
         onChangeTab={setProfileTab}
         profileData={profileData}
@@ -1915,7 +1801,6 @@ export const App: React.FC = () => {
         profileFeedback={profileFeedback}
         onDismissFeedback={() => setProfileFeedback(null)}
         onSaveProfile={handleSaveProfile}
-        onPersonaSwitch={handlePersonaSwitch}
         onSelectWorkspace={handleSelectWorkspace}
         onSignOut={async () => {
           try {

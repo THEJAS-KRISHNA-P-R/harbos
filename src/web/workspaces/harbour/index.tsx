@@ -65,7 +65,6 @@ import { DailyMarketRateTicker } from './DailyMarketRateTicker.tsx';
 import { GatePassVerifierModal } from './GatePassVerifierModal.tsx';
 import { DailyBriefingModal } from './DailyBriefingModal.tsx';
 import { HarbourClearingCharts } from './HarbourClearingCharts.tsx';
-import { EngineeringShowcaseModal } from './EngineeringShowcaseModal.tsx';
 import { BeneficiaryBankAccountsPanel } from './BeneficiaryBankAccountsPanel.tsx';
 import { BonusEscrowReleasePanel } from './BonusEscrowReleasePanel.tsx';
 import { PayoutBatchLifecycleModal } from './PayoutBatchLifecycleModal.tsx';
@@ -119,9 +118,6 @@ export const HarbourWorkspace: React.FC<{
   const [lifecycleBatch, setLifecycleBatch] = useState<PayoutBatchRow | null>(null);
   const [gateVerifierOpen, setGateVerifierOpen] = useState(false);
   const [briefingOpen, setBriefingOpen] = useState(false);
-  const [showcaseOpen, setShowcaseOpen] = useState(false);
-  const [showcaseTab, setShowcaseTab] = useState<'rush' | 'proofs'>('rush');
-  const isDemoMode = Boolean(data.demoMode) && !import.meta.env.PROD;
   const [reversalJournalId, setReversalJournalId] = useState('');
   const [reversalReason, setReversalReason] = useState('');
   const [showRequestReversal, setShowRequestReversal] = useState(false);
@@ -1107,35 +1103,6 @@ export const HarbourWorkspace: React.FC<{
               </span>
             </div>
           </div>
-
-          {isDemoMode && (
-            <div className="flex flex-wrap items-center gap-2 shrink-0">
-              <Button
-                variant="primary"
-                size="md"
-                data-testid="open-harbour-rush-btn"
-                icon={<Zap className="w-3.5 h-3.5" />}
-                onClick={() => {
-                  setShowcaseTab('rush');
-                  setShowcaseOpen(true);
-                }}
-              >
-                Run 5:00 AM Auction Rush
-              </Button>
-              <Button
-                variant="secondary"
-                size="md"
-                data-testid="open-engineering-proofs-btn"
-                icon={<Terminal className="w-3.5 h-3.5" />}
-                onClick={() => {
-                  setShowcaseTab('proofs');
-                  setShowcaseOpen(true);
-                }}
-              >
-                Prove Engineering
-              </Button>
-            </div>
-          )}
         </div>
 
         {/* Hairline-Divided Secondary Clearing Metrics Strip */}
@@ -1853,17 +1820,6 @@ export const HarbourWorkspace: React.FC<{
         onClose={() => setLifecycleBatch(null)}
         onRefresh={onRefresh}
       />
-
-      {isDemoMode && (
-        <EngineeringShowcaseModal
-          open={showcaseOpen}
-          initialTab={showcaseTab}
-          token={token}
-          data={data}
-          onClose={() => setShowcaseOpen(false)}
-          onRefresh={onRefresh}
-        />
-      )}
     </div>
   );
 };

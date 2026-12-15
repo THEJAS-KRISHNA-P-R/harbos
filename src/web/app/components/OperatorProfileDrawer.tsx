@@ -59,7 +59,7 @@ export interface OperatorProfileDrawerProps {
   } | null;
   onDismissFeedback: () => void;
   onSaveProfile: (e: React.FormEvent) => Promise<void>;
-  onPersonaSwitch: (role: Role) => Promise<void>;
+  onPersonaSwitch?: (role: Role) => Promise<void>;
   onSelectWorkspace: (wsId: WorkspaceId) => void;
   onSignOut: () => Promise<void>;
   onOpenFullLoginPortal: () => void;
@@ -408,7 +408,7 @@ export const OperatorProfileDrawer: React.FC<OperatorProfileDrawerProps> = ({
                     variant={active ? 'primary' : 'secondary'}
                     size="sm"
                     onClick={() => {
-                      void onPersonaSwitch(r);
+                      if (onPersonaSwitch) void onPersonaSwitch(r);
                       onClose();
                     }}
                   >

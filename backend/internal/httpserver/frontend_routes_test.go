@@ -2,26 +2,23 @@ package httpserver_test
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/harbouros/backend/internal/config"
 	"github.com/harbouros/backend/internal/httpserver"
-	"github.com/harbouros/backend/internal/modules/tenancy"
 	"github.com/harbouros/backend/internal/testdb"
 )
 
-func TestDemoSeedAndFrontendBootstrapContract(t *testing.T) {
+func TestZeroSeedFirstRunSetupAndWorkspaceContract(t *testing.T) {
 	h := testdb.New(t)
 	cfg := config.Config{
 		AppEnv:                 "development",
 		Port:                   8080,
-		DemoMode:               true,
+		DemoMode:               false,
 		OTPDevEcho:             true,
 		JWTSecret:              strings.Repeat("j", 40),
 		QRSigningSecret:        strings.Repeat("q", 40),
@@ -34,34 +31,55 @@ func TestDemoSeedAndFrontendBootstrapContract(t *testing.T) {
 		DefaultTimezone:        "Asia/Kolkata",
 	}
 
-	seeded, err := tenancy.SeedDemoHarbour(context.Background(), h.Pools, cfg.QRSigningSecret, cfg.AppEncryptionKey, time.Date(2026, 6, 15, 0, 30, 0, 0, time.UTC))
-	if err != nil || !seeded {
-		t.Fatalf("SeedDemoHarbour failed: err=%v seeded=%v", err, seeded)
-	}
-	// Idempotent second call
-	seededAgain, err := tenancy.SeedDemoHarbour(context.Background(), h.Pools, cfg.QRSigningSecret, cfg.AppEncryptionKey, time.Date(2026, 6, 15, 0, 30, 0, 0, time.UTC))
-	if err != nil || seededAgain {
-		t.Fatalf("expected idempotent second seed, got err=%v seededAgain=%v", err, seededAgain)
-	}
-
 	srv := httpserver.New(cfg, h.Pools, nil)
 	ts := httptest.NewServer(srv.Handler())
 	defer ts.Close()
 
-	// 1. Demo operators endpoint works in DemoMode=true
-	resp, err := http.Get(ts.URL + "/api/v1/demo/operators")
-	if err != nil || resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/v1/demo/operators failed: err=%v status=%v", err, resp)
+	// 1. All legacy demo/proof endpoints permanently return 404
+	for _, ep := range []struct{ method, path string }{
+		{http.MethodGet, "/api/v1/demo/operators"},
+		{http.MethodPost, "/api/v1/auth/persona-switch"},
+		{http.MethodPost, "/api/v1/engineering/proofs/concurrency-race"},
+	} {
+		req, _ := http.NewRequest(ep.method, ts.URL+ep.path, bytes.NewBufferString(`{}`))
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s error: %v", ep.method, ep.path, err)
+		}
+		_ = resp.Body.Close()
+		if resp.StatusCode != http.StatusNotFound {
+			t.Fatalf("expected permanent 404 on removed endpoint %s %s, got %d", ep.method, ep.path, resp.StatusCode)
+		}
 	}
-	_ = resp.Body.Close()
 
-	// 2. Persona switch issues real Go JWT + HttpOnly refresh cookie
-	swBody := bytes.NewBufferString(`{"role":"HARBOUR_ADMIN"}`)
-	swResp, err := http.Post(ts.URL+"/api/v1/auth/persona-switch", "application/json", swBody)
-	if err != nil || swResp.StatusCode != http.StatusOK {
-		t.Fatalf("POST /api/v1/auth/persona-switch failed: err=%v status=%v", err, swResp)
+	// 2. Empty database reports initialized=false
+	stResp, err := http.Get(ts.URL + "/api/v1/setup/status")
+	if err != nil || stResp.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/v1/setup/status failed: err=%v resp=%v", err, stResp)
 	}
-	var sw struct {
+	var stBody struct {
+		Initialized bool `json:"initialized"`
+	}
+	_ = json.NewDecoder(stResp.Body).Decode(&stBody)
+	_ = stResp.Body.Close()
+	if stBody.Initialized {
+		t.Fatal("expected initialized=false on empty zero-seed database")
+	}
+
+	// 3. One-time first-run harbour bootstrap creates real tenant + SUPER_ADMIN + JWT
+	setupPayload := `{
+		"harbourNameEn": "Beypore Fishing Harbour",
+		"harbourNameMl": "ബേപ്പൂർ ഫിഷിംഗ് ഹാർബർ",
+		"shortCode": "BYP",
+		"adminFullName": "Meera Nair",
+		"adminPhoneE164": "+919847100001",
+		"supervisorPin": "482910"
+	}`
+	bResp, err := http.Post(ts.URL+"/api/v1/setup/bootstrap", "application/json", bytes.NewBufferString(setupPayload))
+	if err != nil || bResp.StatusCode != http.StatusCreated {
+		t.Fatalf("POST /api/v1/setup/bootstrap failed: err=%v status=%v", err, bResp)
+	}
+	var bootAuth struct {
 		AccessToken string `json:"accessToken"`
 		User        struct {
 			UserID   string `json:"userId"`
@@ -69,19 +87,44 @@ func TestDemoSeedAndFrontendBootstrapContract(t *testing.T) {
 			Role     string `json:"role"`
 		} `json:"user"`
 	}
-	_ = json.NewDecoder(swResp.Body).Decode(&sw)
-	_ = swResp.Body.Close()
-	if sw.AccessToken == "" || sw.User.TenantID != tenancy.DemoTenantID || sw.User.Role != "HARBOUR_ADMIN" {
-		t.Fatalf("unexpected persona-switch payload: %+v", sw)
+	_ = json.NewDecoder(bResp.Body).Decode(&bootAuth)
+	_ = bResp.Body.Close()
+	if bootAuth.AccessToken == "" || bootAuth.User.Role != "SUPER_ADMIN" || !strings.HasPrefix(bootAuth.User.TenantID, "ten-byp-") {
+		t.Fatalf("unexpected setup bootstrap payload: %+v", bootAuth)
 	}
 
-	authGet := func(path string) (int, map[string]any) {
+	// 4. Subsequent bootstrap attempt is permanently locked with 409 ALREADY_INITIALIZED
+	bResp2, err := http.Post(ts.URL+"/api/v1/setup/bootstrap", "application/json", bytes.NewBufferString(setupPayload))
+	if err != nil {
+		t.Fatalf("second setup bootstrap request error: %v", err)
+	}
+	_ = bResp2.Body.Close()
+	if bResp2.StatusCode != http.StatusConflict {
+		t.Fatalf("expected 409 ALREADY_INITIALIZED on second bootstrap, got %d", bResp2.StatusCode)
+	}
+
+	// Status now reports initialized=true
+	stResp2, _ := http.Get(ts.URL + "/api/v1/setup/status")
+	_ = json.NewDecoder(stResp2.Body).Decode(&stBody)
+	_ = stResp2.Body.Close()
+	if !stBody.Initialized {
+		t.Fatal("expected initialized=true after bootstrap")
+	}
+
+	authReq := func(method, path string, body any) (int, map[string]any) {
 		t.Helper()
-		req, _ := http.NewRequest(http.MethodGet, ts.URL+path, nil)
-		req.Header.Set("Authorization", "Bearer "+sw.AccessToken)
+		var buf bytes.Buffer
+		if body != nil {
+			_ = json.NewEncoder(&buf).Encode(body)
+		}
+		req, _ := http.NewRequest(method, ts.URL+path, &buf)
+		req.Header.Set("Authorization", "Bearer "+bootAuth.AccessToken)
+		if body != nil {
+			req.Header.Set("Content-Type", "application/json")
+		}
 		r, err := http.DefaultClient.Do(req)
 		if err != nil {
-			t.Fatalf("GET %s error: %v", path, err)
+			t.Fatalf("%s %s error: %v", method, path, err)
 		}
 		defer r.Body.Close()
 		var out map[string]any
@@ -89,48 +132,216 @@ func TestDemoSeedAndFrontendBootstrapContract(t *testing.T) {
 		return r.StatusCode, out
 	}
 
-	// 3. Full frontend BootstrapData contract
-	code, boot := authGet("/api/v1/bootstrap")
-	if code != http.StatusOK {
-		t.Fatalf("GET /api/v1/bootstrap status=%d body=%v", code, boot)
+	// 5. Single-query GET /api/v1/bootstrap returns clean zero-seed harbour (demoMode=false, 0 fake records) + weak ETag
+	bootReq1, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/bootstrap", nil)
+	bootReq1.Header.Set("Authorization", "Bearer "+bootAuth.AccessToken)
+	bootResp1, err := http.DefaultClient.Do(bootReq1)
+	if err != nil {
+		t.Fatalf("GET /api/v1/bootstrap error: %v", err)
 	}
-	if boot["tenant"] == nil || len(boot["species"].([]any)) < 6 || len(boot["lots"].([]any)) < 4 || len(boot["buyers"].([]any)) < 4 {
-		t.Fatalf("bootstrap missing seeded harbour arrays: %+v", boot)
+	etag1 := bootResp1.Header.Get("ETag")
+	var boot map[string]any
+	_ = json.NewDecoder(bootResp1.Body).Decode(&boot)
+	_ = bootResp1.Body.Close()
+	if bootResp1.StatusCode != http.StatusOK {
+		t.Fatalf("GET /api/v1/bootstrap status=%d body=%v", bootResp1.StatusCode, boot)
+	}
+	if !strings.HasPrefix(etag1, `W/"`) {
+		t.Fatalf("expected weak ETag on GET /api/v1/bootstrap, got %q", etag1)
+	}
+	if boot["demoMode"] != false {
+		t.Fatalf("expected demoMode=false, got %v", boot["demoMode"])
+	}
+	if len(boot["species"].([]any)) != 0 || len(boot["lots"].([]any)) != 0 || len(boot["buyers"].([]any)) != 0 {
+		t.Fatalf("expected zero seeded records in fresh harbour, got species=%d lots=%d buyers=%d",
+			len(boot["species"].([]any)), len(boot["lots"].([]any)), len(boot["buyers"].([]any)))
 	}
 
-	// 4. Key workspace endpoints
+	// Repeat GET /api/v1/bootstrap with matching If-None-Match returns 304 Not Modified
+	bootReq304, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/bootstrap", nil)
+	bootReq304.Header.Set("Authorization", "Bearer "+bootAuth.AccessToken)
+	bootReq304.Header.Set("If-None-Match", etag1)
+	bootResp304, err := http.DefaultClient.Do(bootReq304)
+	if err != nil {
+		t.Fatalf("GET /api/v1/bootstrap (304) error: %v", err)
+	}
+	_ = bootResp304.Body.Close()
+	if bootResp304.StatusCode != http.StatusNotModified {
+		t.Fatalf("expected 304 Not Modified for matching ETag %s, got %d", etag1, bootResp304.StatusCode)
+	}
+
+	// 5b. Enriched GET /api/v1/tenants returns activeUsersCount >= 1 and SaaS plan fee in one query
+	stTen, tenBody := authReq(http.MethodGet, "/api/v1/tenants", nil)
+	if stTen != http.StatusOK {
+		t.Fatalf("GET /api/v1/tenants status=%d body=%v", stTen, tenBody)
+	}
+	tenList, _ := tenBody["tenants"].([]any)
+	if len(tenList) != 1 {
+		t.Fatalf("expected 1 tenant, got %d", len(tenList))
+	}
+	ten0 := tenList[0].(map[string]any)
+	if cnt, _ := ten0["activeUsersCount"].(float64); cnt < 1 {
+		t.Fatalf("expected activeUsersCount >= 1, got %v", ten0["activeUsersCount"])
+	}
+	if fee, _ := ten0["saasMonthlyFeePaise"].(string); fee == "" {
+		t.Fatalf("expected non-empty saasMonthlyFeePaise, got %v", ten0)
+	}
+
+	// 6. Create real masterdata & verify bootstrap ETag invalidation + single-query buyer summary & fisher passbook
+	stSp, sp := authReq(http.MethodPost, "/api/v1/masterdata/species", map[string]any{
+		"code": "KGM", "nameEn": "King Mackerel", "nameMl": "നെയ്മീൻ", "floorPricePaisePerKg": 55000, "exportEligible": true,
+	})
+	if stSp != http.StatusCreated {
+		t.Fatalf("create species status=%d", stSp)
+	}
+
+	// Mutating write must invalidate the cached bootstrap response and yield a new ETag (200 OK, not 304)
+	bootReqAfterWrite, _ := http.NewRequest(http.MethodGet, ts.URL+"/api/v1/bootstrap", nil)
+	bootReqAfterWrite.Header.Set("Authorization", "Bearer "+bootAuth.AccessToken)
+	bootReqAfterWrite.Header.Set("If-None-Match", etag1)
+	bootRespAfterWrite, err := http.DefaultClient.Do(bootReqAfterWrite)
+	if err != nil {
+		t.Fatalf("GET /api/v1/bootstrap after write error: %v", err)
+	}
+	etag2 := bootRespAfterWrite.Header.Get("ETag")
+	_ = bootRespAfterWrite.Body.Close()
+	if bootRespAfterWrite.StatusCode != http.StatusOK || etag2 == "" || etag2 == etag1 {
+		t.Fatalf("expected 200 OK with new ETag after write, got status=%d etag1=%q etag2=%q",
+			bootRespAfterWrite.StatusCode, etag1, etag2)
+	}
+
+	stSoc, soc := authReq(http.MethodPost, "/api/v1/societies", map[string]any{
+		"nameEn": "Beypore Fishermen Cooperative", "regNo": "REG-BYP-01",
+	})
+	if stSoc != http.StatusCreated {
+		t.Fatalf("create society status=%d body=%v", stSoc, soc)
+	}
+	stFi, fisher := authReq(http.MethodPost, "/api/v1/masterdata/fishermen", map[string]any{
+		"fullName": "Kunjumon Thomas", "phoneE164": "+919847100010", "welfareBoardNo": "KFWB-BYP-01", "coopSocietyId": soc["societyId"],
+	})
+	if stFi != http.StatusCreated {
+		t.Fatalf("create fisherman status=%d body=%v", stFi, fisher)
+	}
+	stBy, buyer := authReq(http.MethodPost, "/api/v1/masterdata/buyers", map[string]any{
+		"buyerName": "Malabar Sea Exports", "paddleNo": 101, "approvedCreditPaise": 5000000,
+	})
+	if stBy != http.StatusCreated {
+		t.Fatalf("create buyer status=%d body=%v", stBy, buyer)
+	}
+
+	buyerID, _ := buyer["buyerId"].(string)
+	fisherID, _ := fisher["fishermanId"].(string)
+	speciesID, _ := sp["speciesId"].(string)
+
+	// 7. Verify GET /api/v1/lots/open includes PARTIALLY_SOLD lots and supports keyset cursor pagination
+	stV, vessel := authReq(http.MethodPost, "/api/v1/vessels", map[string]any{
+		"registrationNo": "KL-11-BYP-01", "vesselNameEn": "Sea Star", "ownerFishermanId": fisherID,
+	})
+	if stV != http.StatusCreated {
+		t.Fatalf("create vessel status=%d body=%v", stV, vessel)
+	}
+	stFl, floor := authReq(http.MethodPost, "/api/v1/auction/floors", map[string]any{
+		"floorCode": "FL-A", "nameEn": "Main Wharf Floor",
+	})
+	if stFl != http.StatusCreated {
+		t.Fatalf("create floor status=%d body=%v", stFl, floor)
+	}
+	stLic, lic := authReq(http.MethodPost, "/api/v1/auctioneer-licences", map[string]any{
+		"auctioneerUserId": bootAuth.User.UserID, "licenceNo": "BYP-LIC-01", "validFrom": "2026-01-01", "validUntil": "2026-12-31",
+	})
+	if stLic != http.StatusCreated {
+		t.Fatalf("create licence status=%d body=%v", stLic, lic)
+	}
+
+	stL1, lot1 := authReq(http.MethodPost, "/api/v1/lots", map[string]any{
+		"vesselId": vessel["vesselId"], "speciesId": speciesID, "totalBoxes": 10, "netGrams": 100000, "coreTempC": 2.0,
+	})
+	if stL1 != http.StatusCreated {
+		t.Fatalf("weigh lot1 status=%d body=%v", stL1, lot1)
+	}
+	lot1ID := lot1["lotId"].(string)
+	if st, body := authReq(http.MethodPost, "/api/v1/lots/"+lot1ID+"/inspect", map[string]any{"grade": "A_EXPORT"}); st != http.StatusOK {
+		t.Fatalf("inspect lot1 status=%d body=%v", st, body)
+	}
+	if st, body := authReq(http.MethodPost, "/api/v1/auction/floors/"+floor["floorId"].(string)+"/active-lot", map[string]any{
+		"lotId": lot1ID, "auctionMode": "PHYSICAL_SHOUT",
+	}); st != http.StatusOK {
+		t.Fatalf("set active lot status=%d body=%v", st, body)
+	}
+	// Partially sell 4 of 10 boxes -> PARTIALLY_SOLD
+	if st, body := authReq(http.MethodPost, "/api/v1/lots/"+lot1ID+"/allocate", map[string]any{
+		"floorId": floor["floorId"], "auctioneerLicenceId": lic["licenceId"], "buyerId": buyerID,
+		"boxesAllocated": 4, "pricePerKgPaise": 55000, "idempotencyKey": "partial-open-lot-test",
+	}); st != http.StatusCreated {
+		t.Fatalf("partial allocate lot1 status=%d body=%v", st, body)
+	}
+
+	// Second open lot for cursor pagination check
+	stL2, lot2 := authReq(http.MethodPost, "/api/v1/lots", map[string]any{
+		"vesselId": vessel["vesselId"], "speciesId": speciesID, "totalBoxes": 6, "netGrams": 60000, "coreTempC": 2.1,
+	})
+	if stL2 != http.StatusCreated {
+		t.Fatalf("weigh lot2 status=%d body=%v", stL2, lot2)
+	}
+	lot2ID := lot2["lotId"].(string)
+
+	stOpenAll, openAll := authReq(http.MethodGet, "/api/v1/lots/open?limit=100", nil)
+	if stOpenAll != http.StatusOK {
+		t.Fatalf("GET /api/v1/lots/open status=%d body=%v", stOpenAll, openAll)
+	}
+	openLots := openAll["items"].([]any)
+	if len(openLots) != 2 {
+		t.Fatalf("expected 2 open lots (including PARTIALLY_SOLD), got %d: %v", len(openLots), openLots)
+	}
+	sawPartial := false
+	for _, item := range openLots {
+		m := item.(map[string]any)
+		if m["lot_id"] == lot1ID && m["status"] == "PARTIALLY_SOLD" {
+			sawPartial = true
+		}
+	}
+	if !sawPartial {
+		t.Fatalf("expected lot1 (%s) with PARTIALLY_SOLD in /api/v1/lots/open, got %v", lot1ID, openLots)
+	}
+
+	// Keyset cursor pagination: page 1 (limit=1) -> nextCursor -> page 2 (limit=1)
+	stP1, p1 := authReq(http.MethodGet, "/api/v1/lots/open?limit=1", nil)
+	if stP1 != http.StatusOK || p1["hasMore"] != true {
+		t.Fatalf("expected page 1 hasMore=true, got status=%d body=%v", stP1, p1)
+	}
+	nextCursor, _ := p1["nextCursor"].(string)
+	if nextCursor == "" {
+		t.Fatalf("expected non-empty nextCursor on page 1, got %v", p1)
+	}
+	p1ID := p1["items"].([]any)[0].(map[string]any)["lot_id"].(string)
+
+	stP2, p2 := authReq(http.MethodGet, "/api/v1/lots/open?limit=1&cursor="+nextCursor, nil)
+	if stP2 != http.StatusOK || p2["hasMore"] != false {
+		t.Fatalf("expected page 2 hasMore=false, got status=%d body=%v", stP2, p2)
+	}
+	p2Lots := p2["items"].([]any)
+	if len(p2Lots) != 1 {
+		t.Fatalf("expected 1 lot on page 2, got %d", len(p2Lots))
+	}
+	p2ID := p2Lots[0].(map[string]any)["lot_id"].(string)
+	if p1ID == p2ID || (p1ID != lot1ID && p1ID != lot2ID) || (p2ID != lot1ID && p2ID != lot2ID) {
+		t.Fatalf("unexpected keyset pagination results: p1=%s p2=%s (expected %s and %s)", p1ID, p2ID, lot1ID, lot2ID)
+	}
+
 	for _, ep := range []string{
 		"/api/v1/auth/profile",
 		"/api/v1/lots/open?limit=100",
 		"/api/v1/auction/floor",
-		"/api/v1/buyers/BUY-01/summary?limit=100",
-		"/api/v1/fishers/FSH-01/passbook?limit=100",
+		"/api/v1/buyers/" + buyerID + "/summary?limit=100",
+		"/api/v1/fishers/" + fisherID + "/passbook?limit=100",
 		"/api/v1/beneficiary-bank-accounts",
 		"/api/v1/bonus-escrow-releases",
 		"/api/v1/notifications/templates",
 		"/api/v1/gst-documents",
 	} {
-		st, body := authGet(ep)
+		st, body := authReq(http.MethodGet, ep, nil)
 		if st != http.StatusOK {
 			t.Fatalf("GET %s expected 200, got %d: %v", ep, st, body)
 		}
 	}
-
-	// 5. Verify DemoMode=false strictly returns 404 on /api/v1/demo/operators and /api/v1/auth/persona-switch
-	prodCfg := cfg
-	prodCfg.DemoMode = false
-	prodSrv := httpserver.New(prodCfg, h.Pools, nil)
-	prodTS := httptest.NewServer(prodSrv.Handler())
-	defer prodTS.Close()
-
-	r1, _ := http.Get(prodTS.URL + "/api/v1/demo/operators")
-	if r1.StatusCode != http.StatusNotFound {
-		t.Fatalf("expected 404 on /api/v1/demo/operators when DemoMode=false, got %d", r1.StatusCode)
-	}
-	_ = r1.Body.Close()
-	r2, _ := http.Post(prodTS.URL+"/api/v1/auth/persona-switch", "application/json", bytes.NewBufferString(`{"role":"HARBOUR_ADMIN"}`))
-	if r2.StatusCode != http.StatusNotFound {
-		t.Fatalf("expected 404 on /api/v1/auth/persona-switch when DemoMode=false, got %d", r2.StatusCode)
-	}
-	_ = r2.Body.Close()
 }

@@ -27,6 +27,9 @@ const goBin = resolveGoBinary();
 if (!goBin) {
   const allPresent = binaries.every((b) => fs.existsSync(path.join(binDir, b.name)));
   if (allPresent) {
+    for (const b of binaries) {
+      fs.chmodSync(path.join(binDir, b.name), 0o755);
+    }
     console.log('[build:server] Go toolchain not on PATH; using prebuilt Go binaries in backend/bin/.');
     process.exit(0);
   }
@@ -49,6 +52,7 @@ for (const bin of binaries) {
     ['-C', backendDir, 'build', '-trimpath', '-ldflags=-s -w', '-o', outPath, bin.pkg],
     { stdio: 'inherit', cwd: rootDir, env }
   );
+  fs.chmodSync(outPath, 0o755);
   const mb = (fs.statSync(outPath).size / (1024 * 1024)).toFixed(2);
   console.log(`[build:server] Compiled Go binary backend/bin/${bin.name} (${mb} MB)`);
 }

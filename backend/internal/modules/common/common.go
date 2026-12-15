@@ -101,21 +101,22 @@ func WriteAudit(ctx context.Context, tx pgx.Tx, tenantID, actorUserID, actorRole
 
 // TenantRuntime captures core tenant operational settings inside a tenant-scoped tx.
 type TenantRuntime struct {
-	TenantID                 string
-	ShortCode                string
-	NameEn                   string
-	NameMl                   string
-	Timezone                 string
-	FloorEnforcement         string
-	UnsoldLotPolicy          string
-	Status                   string
-	ActivePolicyID           string
-	HMSAccountID             string
-	CoopPoolAccountID        string
-	HarbourOSRevenueAccount  string
-	GSTPayableAccountID      string
-	StateCode                string
-	GSTIN                    string
+	TenantID                string
+	ShortCode               string
+	NameEn                  string
+	NameMl                  string
+	Timezone                string
+	FloorEnforcement        string
+	UnsoldLotPolicy         string
+	BonusReleaseMonth       int
+	Status                  string
+	ActivePolicyID          string
+	HMSAccountID            string
+	CoopPoolAccountID       string
+	HarbourOSRevenueAccount string
+	GSTPayableAccountID     string
+	StateCode               string
+	GSTIN                   string
 }
 
 func LoadTenantRuntime(ctx context.Context, tx pgx.Tx, tenantID string) (TenantRuntime, error) {
@@ -123,14 +124,14 @@ func LoadTenantRuntime(ctx context.Context, tx pgx.Tx, tenantID string) (TenantR
 	var gstin *string
 	err := tx.QueryRow(ctx, `
 		SELECT tenant_id, short_code, name_en, name_ml, timezone, floor_enforcement,
-		       unsold_lot_policy, status, active_policy_id, hms_account_id,
+		       unsold_lot_policy, COALESCE(bonus_release_month, 8), status, active_policy_id, hms_account_id,
 		       coop_pool_account_id, harbouros_revenue_account_id, gst_payable_account_id,
 		       state_code, gstin
 		FROM core.tenants
 		WHERE tenant_id = $1
 	`, tenantID).Scan(
 		&tr.TenantID, &tr.ShortCode, &tr.NameEn, &tr.NameMl, &tr.Timezone, &tr.FloorEnforcement,
-		&tr.UnsoldLotPolicy, &tr.Status, &tr.ActivePolicyID, &tr.HMSAccountID,
+		&tr.UnsoldLotPolicy, &tr.BonusReleaseMonth, &tr.Status, &tr.ActivePolicyID, &tr.HMSAccountID,
 		&tr.CoopPoolAccountID, &tr.HarbourOSRevenueAccount, &tr.GSTPayableAccountID,
 		&tr.StateCode, &gstin,
 	)

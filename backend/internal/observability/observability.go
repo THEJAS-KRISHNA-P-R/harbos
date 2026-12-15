@@ -121,6 +121,7 @@ func (s *SentryErrorReporter) CaptureException(ctx context.Context, err error, t
 type MetricsRegistry struct {
 	httpRequestsTotal atomic.Int64
 	http5xxTotal      atomic.Int64
+	httpDurationMsSum atomic.Int64
 
 	mu                   sync.RWMutex
 	outboxPendingCount   int64
@@ -146,6 +147,13 @@ func (m *MetricsRegistry) RecordHTTPStatus(code int) {
 	m.httpRequestsTotal.Add(1)
 	if code >= 500 {
 		m.http5xxTotal.Add(1)
+	}
+}
+
+func (m *MetricsRegistry) RecordHTTPRequest(code int, duration time.Duration) {
+	m.RecordHTTPStatus(code)
+	if ms := duration.Milliseconds(); ms > 0 {
+		m.httpDurationMsSum.Add(ms)
 	}
 }
 
@@ -222,6 +230,9 @@ func (m *MetricsRegistry) RenderPrometheus() string {
 	fmt.Fprintf(&b, "# TYPE harbouros_http_5xx_total counter\n")
 	fmt.Fprintf(&b, "harbouros_http_5xx_total %d\n", err5xx)
 	fmt.Fprintf(&b, "harbouros_http_5xx_ratio %.6f\n", errRate)
+	fmt.Fprintf(&b, "# HELP harbouros_http_request_duration_ms_sum Cumulative API request duration in milliseconds\n")
+	fmt.Fprintf(&b, "# TYPE harbouros_http_request_duration_ms_sum counter\n")
+	fmt.Fprintf(&b, "harbouros_http_request_duration_ms_sum %d\n", m.httpDurationMsSum.Load())
 	fmt.Fprintf(&b, "# HELP harbouros_sse_clients_connected Connected SSE clients per tenant\n")
 	fmt.Fprintf(&b, "# TYPE harbouros_sse_clients_connected gauge\n")
 

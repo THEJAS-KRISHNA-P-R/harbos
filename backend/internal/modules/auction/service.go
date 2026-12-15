@@ -889,9 +889,30 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 			}
 		}
 
-		// 6. Floor price check (§19)
+		// 6 & 7. Single combined lookup for species floor price (§19), active commission policy, and fisherman accounts
 		var floorPrice int64
-		if err := tx.QueryRow(ctx, `SELECT floor_price_paise_per_kg FROM harbour.species WHERE species_id = $1 AND tenant_id = $2`, speciesID, claims.TenantID).Scan(&floorPrice); err != nil {
+		var pol money.CommissionPolicy
+		var polID, commMode, fishPayAcc, fishBonAcc string
+		var signRef, signDate *string
+		if err := tx.QueryRow(ctx, `
+			SELECT sp.floor_price_paise_per_kg,
+			       p.policy_id, p.commercial_mode, p.commission_bps, p.auctioneer_share_bps,
+			       p.hms_share_bps, p.fisher_bonus_share_bps, p.coop_share_bps,
+			       p.institutional_tech_share_bps, p.buyer_fee_bps, p.gst_rate_bps,
+			       p.legal_signoff_ref, p.legal_signoff_date,
+			       f.payable_account_id, f.bonus_escrow_account_id
+			FROM harbour.species sp
+			JOIN core.commission_policies p ON p.tenant_id = sp.tenant_id AND p.policy_id = $3
+			JOIN harbour.fishermen f ON f.tenant_id = sp.tenant_id AND f.fisherman_id = $4
+			WHERE sp.tenant_id = $1 AND sp.species_id = $2
+		`, claims.TenantID, speciesID, tr.ActivePolicyID, fishermanID).Scan(
+			&floorPrice,
+			&polID, &commMode, &pol.CommissionBps, &pol.AuctioneerShareBps,
+			&pol.HMSShareBps, &pol.FisherBonusShareBps, &pol.CoopShareBps,
+			&pol.InstitutionalTechShareBps, &pol.BuyerFeeBps, &pol.GSTRateBps,
+			&signRef, &signDate,
+			&fishPayAcc, &fishBonAcc,
+		); err != nil {
 			return err
 		}
 		floorWarn := false
@@ -902,25 +923,6 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 			if tr.FloorEnforcement == "WARN" {
 				floorWarn = true
 			}
-		}
-
-		// 7. Load policy & compute exact Act 16 settlement via big.Int money engine
-		var pol money.CommissionPolicy
-		var polID, commMode string
-		var signRef, signDate *string
-		if err := tx.QueryRow(ctx, `
-			SELECT policy_id, commercial_mode, commission_bps, auctioneer_share_bps,
-			       hms_share_bps, fisher_bonus_share_bps, coop_share_bps,
-			       institutional_tech_share_bps, buyer_fee_bps, gst_rate_bps,
-			       legal_signoff_ref, legal_signoff_date
-			FROM core.commission_policies WHERE policy_id = $1 AND tenant_id = $2
-		`, tr.ActivePolicyID, claims.TenantID).Scan(
-			&polID, &commMode, &pol.CommissionBps, &pol.AuctioneerShareBps,
-			&pol.HMSShareBps, &pol.FisherBonusShareBps, &pol.CoopShareBps,
-			&pol.InstitutionalTechShareBps, &pol.BuyerFeeBps, &pol.GSTRateBps,
-			&signRef, &signDate,
-		); err != nil {
-			return err
 		}
 		pol.CommercialMode = money.CommercialMode(commMode)
 		if signRef != nil {
@@ -945,7 +947,7 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 			return common.ErrUnprocessable("SETTLEMENT_MATH_ERROR", err.Error())
 		}
 
-		// 8. Lock buyer & fisherman accounts + verify buyer liquidity
+		// 8. Lock buyer & verify buyer liquidity
 		var buyerRecAcc string
 		var escrow, credit, unsettled, holds int64
 		if err := tx.QueryRow(ctx, `
@@ -958,12 +960,7 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 			return common.ErrUnprocessable("INSUFFICIENT_BUYER_LIQUIDITY", "Buyer liquidity cannot cover allocation payable")
 		}
 
-		var fishPayAcc, fishBonAcc string
-		if err := tx.QueryRow(ctx, `SELECT payable_account_id, bonus_escrow_account_id FROM harbour.fishermen WHERE fisherman_id = $1 AND tenant_id = $2`, fishermanID, claims.TenantID).Scan(&fishPayAcc, &fishBonAcc); err != nil {
-			return err
-		}
-
-		// 9. Post balanced double-entry SHA-256 ledger journal
+		// 9. Post balanced double-entry SHA-256 ledger journal (5-query batched UNNEST path)
 		allocID := common.NewID("alc")
 		legs := []ledger.Leg{
 			{AccountID: buyerRecAcc, Direction: "D", AmountPaise: split.BuyerPayablePaise},
@@ -993,10 +990,7 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 			return err
 		}
 
-		// 10. Persist allocation row & update lot + buyer
-		var allocSeq int
-		_ = tx.QueryRow(ctx, `SELECT COALESCE(MAX(allocation_seq), 0) + 1 FROM auction.sale_allocations WHERE tenant_id = $1 AND lot_id = $2`, claims.TenantID, lotID).Scan(&allocSeq)
-
+		// 10. Persist allocation row (computing allocation_seq inline) & update lot + buyer
 		var matchedPtr, overridePtr *string
 		if matchedBidID != "" {
 			matchedPtr = &matchedBidID
@@ -1016,9 +1010,11 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 				fencing_token, journal_id, server_latency_ms, created_at, request_hash,
 				matched_bid_id, hammer_override_reason
 			) VALUES (
-				$1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29,$30
+				$1,$2,$3,
+				(SELECT COALESCE(MAX(allocation_seq), 0) + 1 FROM auction.sale_allocations WHERE tenant_id = $2 AND lot_id = $3),
+				$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29
 			)
-		`, allocID, claims.TenantID, lotID, allocSeq, sessID, sessMode, polID, licID, in.BuyerID,
+		`, allocID, claims.TenantID, lotID, sessID, sessMode, polID, licID, in.BuyerID,
 			in.BoxesAllocated, gramsAlloc, in.PricePerKgPaise, split.HammerPaise, split.BuyerPayablePaise,
 			split.FishermanNetPaise, split.BonusEscrowPaise, split.AuctioneerNetPaise, split.HMSNetPaise,
 			split.CoopNetPaise, split.HarbourOSRevenuePaise, split.GSTOnBuyerFeePaise, floorWarn, in.IdempotencyKey,

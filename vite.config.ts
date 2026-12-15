@@ -37,7 +37,6 @@ export default defineConfig(({ command }) => {
     resolve: {
       alias: {
         '@shared': path.resolve(import.meta.dirname, './src/shared'),
-        '@server': path.resolve(import.meta.dirname, './src/server'),
         '@web': path.resolve(import.meta.dirname, './src/web'),
         '@': path.resolve(import.meta.dirname, '.'),
       },

@@ -168,21 +168,27 @@ type CreateTenantInput struct {
 }
 
 type TenantView struct {
-	TenantID          string `json:"tenantId"`
-	Slug              string `json:"slug"`
-	ShortCode         string `json:"shortCode"`
-	NameEn            string `json:"nameEn"`
-	NameMl            string `json:"nameMl"`
-	CentreType        string `json:"centreType"`
-	FloorEnforcement  string `json:"floorEnforcement"`
-	Timezone          string `json:"timezone"`
-	UnsoldLotPolicy   string `json:"unsoldLotPolicy"`
-	BonusReleaseMonth int    `json:"bonusReleaseMonth"`
-	Status            string `json:"status"`
-	StateCode         string `json:"stateCode"`
-	GSTIN             string `json:"gstin,omitempty"`
-	ActivePolicyID    string `json:"activePolicyId"`
-	DefaultFloorID    string `json:"defaultFloorId,omitempty"`
+	TenantID           string  `json:"tenantId"`
+	Slug               string  `json:"slug"`
+	ShortCode          string  `json:"shortCode"`
+	NameEn             string  `json:"nameEn"`
+	NameMl             string  `json:"nameMl"`
+	CentreType         string  `json:"centreType"`
+	FloorEnforcement   string  `json:"floorEnforcement"`
+	Timezone           string  `json:"timezone"`
+	UnsoldLotPolicy    string  `json:"unsoldLotPolicy"`
+	BonusReleaseMonth  int     `json:"bonusReleaseMonth"`
+	Status             string  `json:"status"`
+	StateCode          string  `json:"stateCode"`
+	GSTIN              string  `json:"gstin,omitempty"`
+	ActivePolicyID     string  `json:"activePolicyId"`
+	DefaultFloorID     string  `json:"defaultFloorId,omitempty"`
+	SuspensionReason   *string `json:"suspensionReason,omitempty"`
+	ActiveUsersCount   int     `json:"activeUsersCount"`
+	TotalLotsCount     int     `json:"totalLotsCount"`
+	SaasPlanCode       *string `json:"saasPlanCode,omitempty"`
+	SaasBillingStatus  *string `json:"saasBillingStatus,omitempty"`
+	SaasMonthlyFeeText *string `json:"saasMonthlyFeePaise,omitempty"`
 }
 
 func provisionTenantGraphInTx(ctx context.Context, tx pgx.Tx, in CreateTenantInput, now time.Time) error {
@@ -263,21 +269,18 @@ func provisionTenantGraphInTx(ctx context.Context, tx pgx.Tx, in CreateTenantInp
 		return err
 	}
 
-	// Provision statutory accounts
-	accounts := []struct{ id, kind, code, name string }{
-		{hmsAcc, "HMS_FUND", "HMS-MAIN", "Harbour Management Society Fund"},
-		{coopAcc, "COOP_SOCIETY_FUND", "COOP-POOL", "Fishermen Co-op Society Pool"},
-		{revAcc, "HARBOUROS_REVENUE", "PLATFORM-REV", "Platform Service Revenue"},
-		{gstAcc, "GST_PAYABLE", "GST-PAYABLE", "Output GST Payable"},
-		{common.NewID("acc-bank"), "BANK_CLEARING", "BANK-CLEARING", "Nodal Bank Clearing Account"},
-	}
-	for _, a := range accounts {
-		if _, err := tx.Exec(ctx, `
-			INSERT INTO ledger.accounts (account_id, tenant_id, kind, code, name_en, owner_entity_id, balance_paise)
-			VALUES ($1, $2, $3, $4, $5, $2, 0)
-		`, a.id, tenantID, a.kind, a.code, a.name); err != nil {
-			return err
-		}
+	// Provision statutory accounts in a single multi-row INSERT
+	bankAcc := common.NewID("acc-bank")
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO ledger.accounts (account_id, tenant_id, kind, code, name_en, owner_entity_id, balance_paise)
+		VALUES
+			($1, $6, 'HMS_FUND', 'HMS-MAIN', 'Harbour Management Society Fund', $6, 0),
+			($2, $6, 'COOP_SOCIETY_FUND', 'COOP-POOL', 'Fishermen Co-op Society Pool', $6, 0),
+			($3, $6, 'HARBOUROS_REVENUE', 'PLATFORM-REV', 'Platform Service Revenue', $6, 0),
+			($4, $6, 'GST_PAYABLE', 'GST-PAYABLE', 'Output GST Payable', $6, 0),
+			($5, $6, 'BANK_CLEARING', 'BANK-CLEARING', 'Nodal Bank Clearing Account', $6, 0)
+	`, hmsAcc, coopAcc, revAcc, gstAcc, bankAcc, tenantID); err != nil {
+		return err
 	}
 
 	// Genesis hash chain head
@@ -371,15 +374,28 @@ func (s *Service) CreateTenant(ctx context.Context, actorUserID string, in Creat
 }
 
 func loadTenantViewInTx(ctx context.Context, tx pgx.Tx, tenantID string, out *TenantView) error {
-	var gstin *string
+	var gstin, defFloor *string
 	err := tx.QueryRow(ctx, `
-		SELECT tenant_id, slug, short_code, name_en, name_ml, centre_type, floor_enforcement,
-		       timezone, unsold_lot_policy, bonus_release_month, status, state_code, gstin, active_policy_id
-		FROM core.tenants WHERE tenant_id = $1
+		SELECT t.tenant_id, t.slug, t.short_code, t.name_en, t.name_ml, t.centre_type, t.floor_enforcement,
+		       t.timezone, t.unsold_lot_policy, t.bonus_release_month, t.status, t.state_code, t.gstin,
+		       t.active_policy_id, t.suspension_reason, fl.floor_id,
+		       (SELECT count(*) FROM core.users u WHERE u.tenant_id = t.tenant_id AND u.is_active = true),
+		       (SELECT count(*) FROM auction.lots l WHERE l.tenant_id = t.tenant_id),
+		       sub.plan_code, sub.status, sub.monthly_fee_paise::text
+		FROM core.tenants t
+		LEFT JOIN LATERAL (
+			SELECT floor_id FROM auction.floors WHERE tenant_id = t.tenant_id ORDER BY floor_code ASC LIMIT 1
+		) fl ON true
+		LEFT JOIN LATERAL (
+			SELECT plan_code, status, monthly_fee_paise
+			FROM core.saas_subscriptions WHERE tenant_id = t.tenant_id ORDER BY created_at DESC LIMIT 1
+		) sub ON true
+		WHERE t.tenant_id = $1
 	`, tenantID).Scan(
 		&out.TenantID, &out.Slug, &out.ShortCode, &out.NameEn, &out.NameMl, &out.CentreType,
 		&out.FloorEnforcement, &out.Timezone, &out.UnsoldLotPolicy, &out.BonusReleaseMonth,
-		&out.Status, &out.StateCode, &gstin, &out.ActivePolicyID,
+		&out.Status, &out.StateCode, &gstin, &out.ActivePolicyID, &out.SuspensionReason, &defFloor,
+		&out.ActiveUsersCount, &out.TotalLotsCount, &out.SaasPlanCode, &out.SaasBillingStatus, &out.SaasMonthlyFeeText,
 	)
 	if err != nil {
 		return err
@@ -387,7 +403,9 @@ func loadTenantViewInTx(ctx context.Context, tx pgx.Tx, tenantID string, out *Te
 	if gstin != nil {
 		out.GSTIN = *gstin
 	}
-	_ = tx.QueryRow(ctx, `SELECT floor_id FROM auction.floors WHERE tenant_id = $1 ORDER BY floor_code ASC LIMIT 1`, tenantID).Scan(&out.DefaultFloorID)
+	if defFloor != nil {
+		out.DefaultFloorID = *defFloor
+	}
 	return nil
 }
 
@@ -395,9 +413,22 @@ func (s *Service) ListTenants(ctx context.Context) ([]TenantView, error) {
 	var list []TenantView
 	err := s.Pools.WithPlatform(ctx, true, func(tx pgx.Tx) error {
 		rows, err := tx.Query(ctx, `
-			SELECT tenant_id, slug, short_code, name_en, name_ml, centre_type, floor_enforcement,
-			       timezone, unsold_lot_policy, bonus_release_month, status, state_code, gstin, active_policy_id
-			FROM core.tenants ORDER BY created_at DESC
+			SELECT t.tenant_id, t.slug, t.short_code, t.name_en, t.name_ml, t.centre_type, t.floor_enforcement,
+			       t.timezone, t.unsold_lot_policy, t.bonus_release_month, t.status, t.state_code, t.gstin,
+			       t.active_policy_id, t.suspension_reason,
+			       COALESCE(u_agg.cnt, 0),
+			       COALESCE(l_agg.cnt, 0),
+			       sub.plan_code, sub.status, sub.monthly_fee_paise::text
+			FROM core.tenants t
+			LEFT JOIN (SELECT tenant_id, count(*) AS cnt FROM core.users WHERE is_active = true GROUP BY tenant_id) u_agg
+			  ON u_agg.tenant_id = t.tenant_id
+			LEFT JOIN (SELECT tenant_id, count(*) AS cnt FROM auction.lots GROUP BY tenant_id) l_agg
+			  ON l_agg.tenant_id = t.tenant_id
+			LEFT JOIN LATERAL (
+				SELECT plan_code, status, monthly_fee_paise
+				FROM core.saas_subscriptions WHERE tenant_id = t.tenant_id ORDER BY created_at DESC LIMIT 1
+			) sub ON true
+			ORDER BY t.created_at DESC
 		`)
 		if err != nil {
 			return err
@@ -409,7 +440,8 @@ func (s *Service) ListTenants(ctx context.Context) ([]TenantView, error) {
 			if err := rows.Scan(
 				&v.TenantID, &v.Slug, &v.ShortCode, &v.NameEn, &v.NameMl, &v.CentreType,
 				&v.FloorEnforcement, &v.Timezone, &v.UnsoldLotPolicy, &v.BonusReleaseMonth,
-				&v.Status, &v.StateCode, &gstin, &v.ActivePolicyID,
+				&v.Status, &v.StateCode, &gstin, &v.ActivePolicyID, &v.SuspensionReason,
+				&v.ActiveUsersCount, &v.TotalLotsCount, &v.SaasPlanCode, &v.SaasBillingStatus, &v.SaasMonthlyFeeText,
 			); err != nil {
 				return err
 			}
@@ -420,6 +452,9 @@ func (s *Service) ListTenants(ctx context.Context) ([]TenantView, error) {
 		}
 		return rows.Err()
 	})
+	if list == nil {
+		list = []TenantView{}
+	}
 	return list, err
 }
 
@@ -471,53 +506,39 @@ func (s *Service) ReactivateTenant(ctx context.Context, actorUserID, tenantID st
 	return view, err
 }
 
-// ExportTenantData produces a full tenant JSON archive (used by offboard & harbourctl export-data).
+// ExportTenantData produces a full tenant JSON archive in a single SQL round trip (used by offboard & harbourctl export-data).
 func (s *Service) ExportTenantData(ctx context.Context, tenantID string) (map[string]any, error) {
-	archive := map[string]any{
-		"tenantId":   tenantID,
-		"exportedAt": common.NowUTCISO(s.now()),
-	}
-	tables := []struct {
-		key string
-		sql string
-	}{
-		{"tenant", `SELECT row_to_json(t) FROM core.tenants t WHERE tenant_id = $1`},
-		{"users", `SELECT row_to_json(u) FROM core.users u WHERE tenant_id = $1 ORDER BY user_id`},
-		{"species", `SELECT row_to_json(x) FROM harbour.species x WHERE tenant_id = $1 ORDER BY species_id`},
-		{"fishermen", `SELECT row_to_json(x) FROM harbour.fishermen x WHERE tenant_id = $1 ORDER BY fisherman_id`},
-		{"vessels", `SELECT row_to_json(x) FROM harbour.vessels x WHERE tenant_id = $1 ORDER BY vessel_id`},
-		{"buyers", `SELECT row_to_json(x) FROM harbour.buyers x WHERE tenant_id = $1 ORDER BY buyer_id`},
-		{"lots", `SELECT row_to_json(x) FROM auction.lots x WHERE tenant_id = $1 ORDER BY created_at`},
-		{"allocations", `SELECT row_to_json(x) FROM auction.sale_allocations x WHERE tenant_id = $1 ORDER BY created_at`},
-		{"journals", `SELECT row_to_json(x) FROM ledger.journals x WHERE tenant_id = $1 ORDER BY created_at`},
-		{"entries", `SELECT row_to_json(x) FROM ledger.entries x WHERE tenant_id = $1 ORDER BY entry_seq`},
-		{"auditLogs", `SELECT row_to_json(x) FROM core.audit_logs x WHERE tenant_id = $1 ORDER BY created_at`},
-	}
-
+	var raw []byte
 	err := s.Pools.WithPlatform(ctx, true, func(tx pgx.Tx) error {
-		for _, tbl := range tables {
-			rows, err := tx.Query(ctx, tbl.sql, tenantID)
-			if err != nil {
-				return fmt.Errorf("export %s: %w", tbl.key, err)
-			}
-			var items []json.RawMessage
-			for rows.Next() {
-				var raw []byte
-				if err := rows.Scan(&raw); err != nil {
-					rows.Close()
-					return err
-				}
-				items = append(items, json.RawMessage(raw))
-			}
-			rows.Close()
-			if items == nil {
-				items = []json.RawMessage{}
-			}
-			archive[tbl.key] = items
-		}
-		return nil
+		return tx.QueryRow(ctx, `
+			SELECT json_build_object(
+				'tenant', COALESCE((SELECT json_agg(row_to_json(t)) FROM (SELECT * FROM core.tenants WHERE tenant_id = $1) t), '[]'::json),
+				'users', COALESCE((SELECT json_agg(row_to_json(u)) FROM (
+					SELECT user_id, tenant_id, phone_e164, full_name, role, entity_ref_id, is_active, preferred_locale, sessions_revoked_at
+					FROM core.users WHERE tenant_id = $1 ORDER BY user_id
+				) u), '[]'::json),
+				'species', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM harbour.species WHERE tenant_id = $1 ORDER BY species_id) x), '[]'::json),
+				'fishermen', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM harbour.fishermen WHERE tenant_id = $1 ORDER BY fisherman_id) x), '[]'::json),
+				'vessels', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM harbour.vessels WHERE tenant_id = $1 ORDER BY vessel_id) x), '[]'::json),
+				'buyers', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM harbour.buyers WHERE tenant_id = $1 ORDER BY buyer_id) x), '[]'::json),
+				'lots', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM auction.lots WHERE tenant_id = $1 ORDER BY created_at) x), '[]'::json),
+				'allocations', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM auction.sale_allocations WHERE tenant_id = $1 ORDER BY created_at) x), '[]'::json),
+				'journals', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM ledger.journals WHERE tenant_id = $1 ORDER BY created_at) x), '[]'::json),
+				'entries', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM ledger.entries WHERE tenant_id = $1 ORDER BY entry_seq) x), '[]'::json),
+				'auditLogs', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM core.audit_logs WHERE tenant_id = $1 ORDER BY created_at) x), '[]'::json)
+			)::text
+		`, tenantID).Scan(&raw)
 	})
-	return archive, err
+	if err != nil {
+		return nil, fmt.Errorf("export tenant %s: %w", tenantID, err)
+	}
+	archive := map[string]any{}
+	if err := json.Unmarshal(raw, &archive); err != nil {
+		return nil, err
+	}
+	archive["tenantId"] = tenantID
+	archive["exportedAt"] = common.NowUTCISO(s.now())
+	return archive, nil
 }
 
 func (s *Service) OffboardTenant(ctx context.Context, actorUserID, tenantID, reason string) (map[string]any, error) {
@@ -848,10 +869,13 @@ func (s *Service) GetRoleScopedBootstrap(ctx context.Context, claims auth.Sessio
 		bDate := tr.BusinessDate(now)
 
 		var speciesCount, vesselCount, buyerCount, floorCount int
-		_ = tx.QueryRow(ctx, `SELECT count(*) FROM harbour.species WHERE tenant_id = $1 AND is_active = true`, claims.TenantID).Scan(&speciesCount)
-		_ = tx.QueryRow(ctx, `SELECT count(*) FROM harbour.vessels WHERE tenant_id = $1 AND is_active = true`, claims.TenantID).Scan(&vesselCount)
-		_ = tx.QueryRow(ctx, `SELECT count(*) FROM harbour.buyers WHERE tenant_id = $1 AND is_active = true`, claims.TenantID).Scan(&buyerCount)
-		_ = tx.QueryRow(ctx, `SELECT count(*) FROM auction.floors WHERE tenant_id = $1 AND is_active = true`, claims.TenantID).Scan(&floorCount)
+		_ = tx.QueryRow(ctx, `
+			SELECT
+				(SELECT count(*) FROM harbour.species WHERE tenant_id = $1 AND is_active = true),
+				(SELECT count(*) FROM harbour.vessels WHERE tenant_id = $1 AND is_active = true),
+				(SELECT count(*) FROM harbour.buyers WHERE tenant_id = $1 AND is_active = true),
+				(SELECT count(*) FROM auction.floors WHERE tenant_id = $1 AND is_active = true)
+		`, claims.TenantID).Scan(&speciesCount, &vesselCount, &buyerCount, &floorCount)
 
 		// SQL role-filtered open lots for current business day (no global LIMIT 50!)
 		var lotRows pgx.Rows

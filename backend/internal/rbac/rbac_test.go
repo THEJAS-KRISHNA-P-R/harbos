@@ -5,12 +5,23 @@ import "testing"
 func TestRBACDefaultDenyDemoGatingAndAntiEscalation(t *testing.T) {
 	m := DefaultMatrix()
 
-	// Production (demoMode=false): engineering proofs & persona-switch MUST return DenyNotFoundDemoDisabled (404)
-	if dec := m.Authorize("POST", "/api/v1/engineering/proofs/{proofKind}", RoleSuperAdmin, true, false); dec != DenyNotFoundDemoDisabled {
-		t.Fatalf("expected DenyNotFoundDemoDisabled for proofs in prod, got %v", dec)
+	// Removed demo/engineering endpoints are permanently unmapped (default-deny 404 even if demoMode=true)
+	if dec := m.Authorize("POST", "/api/v1/engineering/proofs/{proofKind}", RoleSuperAdmin, true, true); dec != DenyUnmappedRoute {
+		t.Fatalf("expected DenyUnmappedRoute for removed proofs endpoint, got %v", dec)
 	}
-	if dec := m.Authorize("POST", "/api/v1/auth/persona-switch", "", false, false); dec != DenyNotFoundDemoDisabled {
-		t.Fatalf("expected DenyNotFoundDemoDisabled for persona-switch in prod, got %v", dec)
+	if dec := m.Authorize("POST", "/api/v1/auth/persona-switch", "", false, true); dec != DenyUnmappedRoute {
+		t.Fatalf("expected DenyUnmappedRoute for removed persona-switch endpoint, got %v", dec)
+	}
+	if dec := m.Authorize("GET", "/api/v1/demo/operators", "", false, true); dec != DenyUnmappedRoute {
+		t.Fatalf("expected DenyUnmappedRoute for removed demo/operators endpoint, got %v", dec)
+	}
+
+	// First-run setup endpoints are publicly reachable (locked at service layer after first admin)
+	if dec := m.Authorize("GET", "/api/v1/setup/status", "", false, false); dec != Allow {
+		t.Fatalf("expected Allow for /api/v1/setup/status, got %v", dec)
+	}
+	if dec := m.Authorize("POST", "/api/v1/setup/bootstrap", "", false, false); dec != Allow {
+		t.Fatalf("expected Allow for /api/v1/setup/bootstrap, got %v", dec)
 	}
 
 	// Unmapped route -> default deny
