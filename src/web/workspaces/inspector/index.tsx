@@ -355,7 +355,7 @@ export const InspectorWorkspace: React.FC<{
     <div className="flex flex-col gap-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate">
+          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate text-balance-heading">
             {t('workspaces.inspectorTitle')}
           </h1>
           <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
@@ -406,7 +406,7 @@ export const InspectorWorkspace: React.FC<{
           featured
           label={t('inspector.exportGradeA')}
           value={String(data.lots.filter((l) => l.inspection_grade === 'A_EXPORT').length)}
-          unit="LOTS"
+          unit="lots"
           sublabel="Export certified"
         />
         <Metric
@@ -418,7 +418,7 @@ export const InspectorWorkspace: React.FC<{
                 l.inspection_grade === 'A_DOMESTIC' || l.inspection_grade === 'B_PROCESS'
             ).length
           )}
-          unit="LOTS"
+          unit="lots"
           sublabel="Cleared for auction"
         />
         <Metric
@@ -427,7 +427,7 @@ export const InspectorWorkspace: React.FC<{
           value={String(
             data.lots.filter((l) => l.inspection_grade === 'REJECTED_UNFIT').length
           )}
-          unit="BLOCKED"
+          unit="blocked"
           sublabel="Quarantined unfit"
         />
       </section>
@@ -460,7 +460,7 @@ export const InspectorWorkspace: React.FC<{
             </div>
           ) : (
             aiAdvisory && (
-              <div className="p-3.5 rounded-[var(--radius-card)] bg-[var(--info-bg)] border border-[var(--info)]/40 text-[var(--info)] flex flex-col gap-1">
+              <div className="animate-tab-panel-in p-3.5 rounded-[var(--radius-card)] bg-[var(--info-bg)] border border-[var(--info)]/40 text-[var(--info)] flex flex-col gap-1">
                 <div className="text-xs font-bold tracking-wide">
                   {aiAdvisory.advisoryDisclaimer}
                 </div>
@@ -498,7 +498,11 @@ export const InspectorWorkspace: React.FC<{
               aria-label="Lots to inspect"
               className="p-2 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"
             >
-              {data.lots.map((lot) => {
+              {data.lots.length === 0 ? (
+                <p className="col-span-full py-3 px-2 text-center text-xs text-[var(--text-muted)]">
+                  No landed lots awaiting quality inspection yet — tag a catch in Weighing &amp; Lots first.
+                </p>
+              ) : data.lots.map((lot) => {
                 const sp = data.species.find((s) => s.species_id === lot.species_id);
                 const active = lot.lot_id === selectedLot?.lot_id;
                 return (
@@ -508,7 +512,7 @@ export const InspectorWorkspace: React.FC<{
                     role="radio"
                     aria-checked={active}
                     onClick={() => handleSelectLot(lot)}
-                    className={`min-h-[48px] p-2 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex items-center justify-between gap-2 active:translate-y-[0.5px] ${
+                    className={`harbour-press harbour-hover-lift min-h-[48px] p-2 rounded-[var(--radius-control)] border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                       active
                         ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
                         : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'
@@ -574,7 +578,7 @@ export const InspectorWorkspace: React.FC<{
                     role="radio"
                     aria-checked={selected}
                     onClick={() => setGrade(choice.value)}
-                    className={`min-h-[54px] p-2.5 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex flex-col justify-between gap-1 active:translate-y-[0.5px] ${
+                    className={`harbour-press harbour-hover-lift min-h-[54px] p-2.5 rounded-[var(--radius-control)] border text-left transition-colors cursor-pointer flex flex-col justify-between gap-1 ${
                       selected
                         ? choice.danger
                           ? 'bg-[var(--danger-bg)] border-[var(--danger)] ring-1 ring-[var(--danger)] text-[var(--danger-fg)]'
@@ -627,7 +631,7 @@ export const InspectorWorkspace: React.FC<{
                   type="button"
                   aria-label="Decrease temperature by 0.5 degrees"
                   onClick={() => setCoreTempC((prev) => stepTemperatureC(prev, -0.5))}
-                  className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all shrink-0"
+                  className="harbour-press harbour-hit-target w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
                 >
                   <Minus className="w-3.5 h-3.5" />
                 </button>
@@ -637,13 +641,13 @@ export const InspectorWorkspace: React.FC<{
                   step="0.1"
                   value={coreTempC}
                   onChange={(e) => setCoreTempC(e.target.value)}
-                  className="flex-1 min-w-0 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+                  className="flex-1 min-w-0 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--text-primary)] transition-colors focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
                 />
                 <button
                   type="button"
                   aria-label="Increase temperature by 0.5 degrees"
                   onClick={() => setCoreTempC((prev) => stepTemperatureC(prev, 0.5))}
-                  className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all shrink-0"
+                  className="harbour-press harbour-hit-target w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer transition-colors shrink-0"
                 >
                   <Plus className="w-3.5 h-3.5" />
                 </button>

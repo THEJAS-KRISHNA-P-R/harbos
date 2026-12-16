@@ -14,7 +14,16 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Menu,
+  ChevronDown,
 } from 'lucide-react';
+import {
+  isSettled,
+  prefersReducedMotion,
+  rubberband,
+  shouldDismiss,
+  springParams,
+  stepSpring,
+} from '../lib/motion.ts';
 import {
   HarbourCrestIcon,
   DockScaleIcon,
@@ -195,7 +204,7 @@ export const Button: React.FC<ButtonProps> = ({
     <button
       type={type}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-1.5 font-semibold tracking-[-0.01em] whitespace-nowrap transition-all duration-[150ms] active:translate-y-[0.5px] cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
+      className={`harbour-press inline-flex items-center justify-center gap-1.5 font-semibold tracking-[-0.01em] whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
       {...rest}
     >
       {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" /> : icon}
@@ -231,7 +240,7 @@ export const IconButton: React.FC<IconButtonProps> = ({
       type={type}
       aria-label={label}
       title={label}
-      className={`w-8 h-8 rounded-[var(--radius-control)] inline-flex items-center justify-center transition-all active:translate-y-[0.5px] cursor-pointer ${variantClasses[variant]} ${className}`}
+      className={`harbour-press harbour-hit-target w-8 h-8 rounded-[var(--radius-control)] inline-flex items-center justify-center cursor-pointer ${variantClasses[variant]} ${className}`}
       {...rest}
     >
       {icon}
@@ -277,7 +286,7 @@ export const Input: React.FC<InputProps> = ({
         id={inputId}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined}
-        className={`w-full rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border transition-all focus:outline-none focus:ring-2 focus:ring-[var(--brand)]/15 ${
+        className={`w-full rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--brand)]/15 ${
           error
             ? 'border-[var(--danger)] focus:border-[var(--danger)]'
             : 'border-[var(--control-border)] hover:border-[var(--navy-400)] focus:border-[var(--brand)]'
@@ -340,7 +349,7 @@ export const Select: React.FC<SelectProps> = ({
       ) : null}
       <select
         id={selectId}
-        className={`w-full ${radiusClass} bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--control-border)] hover:border-[var(--brand)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15 transition-all cursor-pointer ${heightClass} ${className}`}
+        className={`w-full ${radiusClass} bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--control-border)] hover:border-[var(--brand)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15 transition-colors cursor-pointer ${heightClass} ${className}`}
         {...rest}
       >
         {options.map((opt) => (
@@ -444,6 +453,115 @@ export const Card: React.FC<CardProps> = ({
         </footer>
       )}
     </section>
+  );
+};
+
+/* ============================================================================
+ * 3b. PageHeader & Disclosure (Unified Executive Workspace Header + Smooth Accordion)
+ * ============================================================================ */
+export interface PageHeaderProps {
+  title: string;
+  subtitle?: string;
+  meta?: ReadonlyArray<string>;
+  actions?: React.ReactNode;
+  className?: string;
+}
+
+export const PageHeader: React.FC<PageHeaderProps> = ({
+  title,
+  subtitle,
+  meta,
+  actions,
+  className = '',
+}) => {
+  return (
+    <header
+      className={`flex flex-wrap items-start sm:items-end justify-between gap-3 pb-1 ${className}`}
+    >
+      <div className="min-w-0 flex-1">
+        <h1 className="text-[20px] sm:text-[22px] font-bold tracking-[-0.025em] text-[var(--text-primary)] leading-tight text-balance-heading">
+          {title}
+        </h1>
+        {subtitle && (
+          <p className="text-[13px] text-[var(--text-muted)] mt-0.5 leading-snug">
+            {subtitle}
+          </p>
+        )}
+        {meta && meta.length > 0 && (
+          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] font-medium text-[var(--text-muted)] tabular-nums">
+            {meta.map((entry, idx) => (
+              <React.Fragment key={`${entry}-${idx}`}>
+                {idx > 0 && <span aria-hidden="true">·</span>}
+                <span>{entry}</span>
+              </React.Fragment>
+            ))}
+          </div>
+        )}
+      </div>
+      {actions && (
+        <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full no-print">
+          {actions}
+        </div>
+      )}
+    </header>
+  );
+};
+
+export interface DisclosureProps {
+  open: boolean;
+  onToggle: () => void;
+  title: string;
+  summary?: string;
+  children: React.ReactNode;
+  testId?: string;
+  className?: string;
+}
+
+export const Disclosure: React.FC<DisclosureProps> = ({
+  open,
+  onToggle,
+  title,
+  summary,
+  children,
+  testId,
+  className = '',
+}) => {
+  return (
+    <div
+      data-testid={testId}
+      className={`rounded-[var(--radius-panel)] border border-[var(--border-hair)] bg-[var(--bg-surface)] overflow-hidden ${className}`}
+    >
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={onToggle}
+        className="harbour-press w-full min-h-[42px] px-3.5 py-2.5 flex items-center justify-between gap-3 text-left bg-[var(--bg-tint)]/55 hover:bg-[var(--tint-hover)] cursor-pointer"
+      >
+        <div className="min-w-0 flex items-baseline gap-2 flex-wrap">
+          <span className="text-[12.5px] font-semibold text-[var(--text-primary)]">
+            {title}
+          </span>
+          {summary && (
+            <span className="text-[11.5px] text-[var(--text-muted)] truncate">
+              {summary}
+            </span>
+          )}
+        </div>
+        <ChevronDown
+          className={`w-4 h-4 text-[var(--text-muted)] shrink-0 transition-transform duration-150 ${
+            open ? 'rotate-180' : ''
+          }`}
+          aria-hidden="true"
+        />
+      </button>
+      <div className="harbour-accordion" data-open={open ? 'true' : 'false'}>
+        <div className="harbour-accordion-inner">
+          <div className="p-3.5 border-t border-[var(--border-hair)]">
+            {children}
+          </div>
+        </div>
+      </div>
+    </div>
   );
 };
 
@@ -592,11 +710,11 @@ export const WorkflowStepStrip: React.FC<{
           <Tag
             key={item.step}
             {...(isInteractive ? { type: 'button' as const, onClick: item.onClick } : {})}
-            className={`p-4 rounded-[var(--radius-card)] border text-left flex flex-col justify-between gap-2.5 shadow-[var(--shadow-card)] transition-all ${
+            className={`p-4 rounded-[var(--radius-card)] border text-left flex flex-col justify-between gap-2.5 shadow-[var(--shadow-card)] ${
               item.active
                 ? 'bg-[var(--brand-soft)]/70 border-[var(--brand)] ring-1 ring-[var(--brand)]/15'
                 : 'bg-[var(--bg-surface)] border-[var(--border-hair)] hover:border-[var(--navy-300)] hover:shadow-[var(--shadow-card-hover)]'
-            } ${isInteractive ? 'cursor-pointer active:scale-[0.99]' : ''}`}
+            } ${isInteractive ? 'harbour-press harbour-hover-lift cursor-pointer' : ''}`}
           >
             <div className="flex items-center justify-between gap-2 w-full">
               <span
@@ -1083,7 +1201,7 @@ export function DataTable<T>({
 }
 
 /* ============================================================================
- * 7. Drawer (Right, 560px, Portaled to document.body, --shadow-overlay)
+ * 7. Drawer (Right, critically damped edge-anchored arrival, swipe-to-dismiss spring, S4/S5/S19)
  * ============================================================================ */
 export interface DrawerProps {
   open: boolean;
@@ -1102,6 +1220,55 @@ export const Drawer: React.FC<DrawerProps> = ({
   children,
   footer,
 }) => {
+  const [rendered, setRendered] = useState(open);
+  const [exiting, setExiting] = useState(false);
+  const panelRef = useRef<HTMLElement>(null);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+  const springRafRef = useRef<number | null>(null);
+  const dragRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startX: number;
+    lastX: number;
+    lastTime: number;
+    vx: number;
+    offsetX: number;
+  }>({ active: false, pointerId: -1, startX: 0, lastX: 0, lastTime: 0, vx: 0, offsetX: 0 });
+
+  const stopSpring = useCallback((): void => {
+    if (springRafRef.current !== null) {
+      cancelAnimationFrame(springRafRef.current);
+      springRafRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (open) {
+      prevFocusRef.current = document.activeElement as HTMLElement | null;
+      setRendered(true);
+      setExiting(false);
+    } else if (rendered) {
+      setExiting(true);
+      const safetyTimer = window.setTimeout(() => {
+        setRendered(false);
+        setExiting(false);
+      }, 210);
+      return () => window.clearTimeout(safetyTimer);
+    }
+    return undefined;
+  }, [open, rendered]);
+
+  useEffect(() => {
+    if (!rendered) {
+      stopSpring();
+      const prev = prevFocusRef.current;
+      if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
+        prev.focus({ preventScroll: true });
+      }
+      prevFocusRef.current = null;
+    }
+  }, [rendered, stopSpring]);
+
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent): void => {
@@ -1111,18 +1278,118 @@ export const Drawer: React.FC<DrawerProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, onClose]);
 
-  if (!open || typeof document === 'undefined') return null;
+  const runReleaseSpring = useCallback(
+    (startX: number, startVx: number, targetX: number, dismissOnSettle: boolean): void => {
+      stopSpring();
+      const el = panelRef.current;
+      if (!el) return;
+      if (prefersReducedMotion()) {
+        if (dismissOnSettle) {
+          onClose();
+        } else {
+          el.style.transform = '';
+        }
+        return;
+      }
+      const { stiffness, damping } = springParams(22, 1.0); // zeta=1: zero overshoot for edge-anchored drawer (S19)
+      let state = { x: startX, v: startVx };
+      let lastTs = performance.now();
+      const tick = (now: number): void => {
+        const dt = Math.min(32, Math.max(0, now - lastTs));
+        lastTs = now;
+        state = stepSpring(state, targetX, stiffness, damping, dt);
+        if (isSettled(state, targetX)) {
+          springRafRef.current = null;
+          if (dismissOnSettle) {
+            el.style.transform = `translateX(${Math.round(targetX)}px)`;
+            onClose();
+          } else {
+            el.style.transform = '';
+          }
+          return;
+        }
+        el.style.transform = `translateX(${state.x.toFixed(2)}px)`;
+        springRafRef.current = requestAnimationFrame(tick);
+      };
+      springRafRef.current = requestAnimationFrame(tick);
+    },
+    [onClose, stopSpring]
+  );
+
+  const handleDragStart = (e: React.PointerEvent<HTMLElement>): void => {
+    if ((e.target as HTMLElement).closest('button, a, input, select')) return;
+    stopSpring();
+    const el = panelRef.current;
+    if (!el) return;
+    el.style.animation = 'none';
+    e.currentTarget.setPointerCapture(e.pointerId);
+    dragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      lastX: e.clientX,
+      lastTime: e.timeStamp,
+      vx: 0,
+      offsetX: 0,
+    };
+  };
+
+  const handleDragMove = (e: React.PointerEvent<HTMLElement>): void => {
+    const d = dragRef.current;
+    if (!d.active || d.pointerId !== e.pointerId || !panelRef.current) return;
+    const dx = e.clientX - d.startX;
+    const dt = Math.max(1, e.timeStamp - d.lastTime);
+    const instantVx = (e.clientX - d.lastX) / dt;
+    d.vx = d.vx * 0.4 + instantVx * 0.6;
+    d.lastX = e.clientX;
+    d.lastTime = e.timeStamp;
+    const offset = dx >= 0 ? dx : -rubberband(-dx, 44);
+    d.offsetX = offset;
+    panelRef.current.style.transform = `translateX(${offset.toFixed(2)}px)`;
+  };
+
+  const handleDragEnd = (e: React.PointerEvent<HTMLElement>, cancelled = false): void => {
+    const d = dragRef.current;
+    if (!d.active || d.pointerId !== e.pointerId) return;
+    d.active = false;
+    const width = panelRef.current?.getBoundingClientRect().width ?? 560;
+    if (!cancelled && shouldDismiss(d.offsetX, d.vx, width)) {
+      runReleaseSpring(d.offsetX, Math.max(0.25, d.vx), width, true);
+    } else {
+      runReleaseSpring(d.offsetX, d.vx, 0, false);
+    }
+  };
+
+  if (!rendered || typeof document === 'undefined') return null;
 
   return createPortal(
     <div
-      className="fixed inset-0 z-50 flex justify-end bg-[var(--scrim)]"
+      className={`fixed inset-0 z-50 flex justify-end bg-[var(--scrim)] ${exiting ? 'animate-scrim-out' : 'animate-scrim-in'}`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="drawer-title"
     >
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
-      <aside className="relative z-10 w-full max-w-[660px] h-full bg-[var(--bg-surface)] border-l border-[var(--border-hair)] shadow-[var(--shadow-overlay)] flex flex-col justify-between overflow-hidden animate-drawer-in">
-        <header className="px-5 sm:px-6 py-4 bg-[var(--bg-surface)] border-b border-[var(--border-hair)] flex items-center justify-between gap-3 shrink-0">
+      <aside
+        ref={panelRef}
+        onAnimationEnd={(e) => {
+          if (e.target === e.currentTarget && exiting) {
+            setRendered(false);
+            setExiting(false);
+          }
+        }}
+        className={`relative z-10 w-full max-w-[660px] h-[100dvh] bg-[var(--bg-surface)] border-l border-[var(--border-hair)] shadow-[var(--shadow-overlay)] flex flex-col justify-between overflow-hidden overscroll-contain ${
+          exiting ? 'animate-drawer-out' : 'animate-drawer-in'
+        }`}
+      >
+        <header
+          onPointerDown={handleDragStart}
+          onPointerMove={handleDragMove}
+          onPointerUp={(e) => handleDragEnd(e, false)}
+          onPointerCancel={(e) => handleDragEnd(e, true)}
+          style={{ touchAction: 'none' }}
+          className="px-5 sm:px-6 py-4 bg-[var(--bg-surface)] border-b border-[var(--border-hair)] flex items-center justify-between gap-3 shrink-0 cursor-grab active:cursor-grabbing"
+        >
           <div className="min-w-0">
             <h2
               id="drawer-title"
@@ -1144,7 +1411,7 @@ export const Drawer: React.FC<DrawerProps> = ({
             Close
           </Button>
         </header>
-        <div className="px-5 sm:px-6 py-5 overflow-y-auto flex-1">{children}</div>
+        <div className="px-5 sm:px-6 py-5 overflow-y-auto overscroll-contain flex-1">{children}</div>
         {footer && (
           <footer className="px-5 sm:px-6 py-3.5 bg-[var(--bg-sunken)]/70 border-t border-[var(--border-hair)] flex flex-wrap items-center justify-end gap-2 sm:gap-2.5 shrink-0">
             {footer}
@@ -1157,7 +1424,7 @@ export const Drawer: React.FC<DrawerProps> = ({
 };
 
 /* ============================================================================
- * 8. Modal (Portaled to document.body, 16px radius, --shadow-overlay)
+ * 8. Modal (Portaled to document.body, animationend exit, dvh + overscroll-contain, S5/S9/S14)
  * ============================================================================ */
 export interface ModalProps {
   open: boolean;
@@ -1176,6 +1443,36 @@ export const Modal: React.FC<ModalProps> = ({
   children,
   footer,
 }) => {
+  const [rendered, setRendered] = useState(open);
+  const [exiting, setExiting] = useState(false);
+  const prevFocusRef = useRef<HTMLElement | null>(null);
+
+  useEffect(() => {
+    if (open) {
+      prevFocusRef.current = document.activeElement as HTMLElement | null;
+      setRendered(true);
+      setExiting(false);
+    } else if (rendered) {
+      setExiting(true);
+      const safetyTimer = window.setTimeout(() => {
+        setRendered(false);
+        setExiting(false);
+      }, 210);
+      return () => window.clearTimeout(safetyTimer);
+    }
+    return undefined;
+  }, [open, rendered]);
+
+  useEffect(() => {
+    if (!rendered) {
+      const prev = prevFocusRef.current;
+      if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
+        prev.focus({ preventScroll: true });
+      }
+      prevFocusRef.current = null;
+    }
+  }, [rendered]);
+
   useEffect(() => {
     if (!open) return;
     const handleKeyDown = (e: KeyboardEvent): void => {
@@ -1185,12 +1482,14 @@ export const Modal: React.FC<ModalProps> = ({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, [open, onClose]);
 
-  if (!open || typeof document === 'undefined') return null;
+  if (!rendered || typeof document === 'undefined') return null;
 
   return createPortal(
     <div
       data-modal-overlay="true"
-      className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[var(--scrim)]"
+      className={`fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-[var(--scrim)] ${
+        exiting ? 'animate-scrim-out' : 'animate-scrim-in'
+      }`}
       role="dialog"
       aria-modal="true"
       aria-labelledby="modal-title"
@@ -1198,7 +1497,15 @@ export const Modal: React.FC<ModalProps> = ({
       <div className="fixed inset-0" onClick={onClose} aria-hidden="true" />
       <div
         data-modal-dialog="true"
-        className="relative z-10 w-full max-w-xl max-h-[92vh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-hero)] shadow-[var(--shadow-overlay)] overflow-hidden"
+        onAnimationEnd={(e) => {
+          if (e.target === e.currentTarget && exiting) {
+            setRendered(false);
+            setExiting(false);
+          }
+        }}
+        className={`relative z-10 w-full max-w-xl max-h-[92dvh] flex flex-col bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-hero)] shadow-[var(--shadow-overlay)] overflow-hidden overscroll-contain ${
+          exiting ? 'animate-modal-out' : 'animate-modal-in'
+        }`}
       >
         <header className="px-5 py-4 sm:px-6 sm:py-4.5 bg-[var(--bg-surface)] border-b border-[var(--border-hair)] flex items-start justify-between gap-3 shrink-0">
           <div className="min-w-0">
@@ -1222,7 +1529,7 @@ export const Modal: React.FC<ModalProps> = ({
             Close
           </Button>
         </header>
-        <div data-modal-body="true" className="p-5 sm:p-6 overflow-y-auto flex-1">{children}</div>
+        <div data-modal-body="true" className="p-5 sm:p-6 overflow-y-auto overscroll-contain flex-1">{children}</div>
         {footer && (
           <footer className="px-5 py-3.5 sm:px-6 bg-[var(--bg-tint)]/60 border-t border-[var(--border-hair)] flex items-center justify-end gap-2.5 shrink-0">
             {footer}
@@ -1235,7 +1542,7 @@ export const Modal: React.FC<ModalProps> = ({
 };
 
 /* ============================================================================
- * 9. Toast (aria-live="polite", non-green semantic tones)
+ * 9. Toast (aria-live="polite", non-green semantic tones, smooth exit on animationend)
  * ============================================================================ */
 export interface ToastProps {
   tone?: 'ok' | 'warn' | 'danger' | 'info';
@@ -1250,6 +1557,34 @@ export const Toast: React.FC<ToastProps> = ({
   message,
   onDismiss,
 }) => {
+  const [exiting, setExiting] = useState(false);
+  const dismissedRef = useRef(false);
+  const timerRef = useRef<number | null>(null);
+
+  const finalizeDismiss = useCallback((): void => {
+    if (dismissedRef.current) return;
+    dismissedRef.current = true;
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    onDismiss?.();
+  }, [onDismiss]);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
+  }, []);
+
+  const handleDismissClick = (): void => {
+    if (!onDismiss || exiting) return;
+    setExiting(true);
+    timerRef.current = window.setTimeout(finalizeDismiss, 210);
+  };
+
   const toneStyles: Record<'ok' | 'warn' | 'danger' | 'info', string> = {
     ok: 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] border-[var(--navy-200)]',
     warn: 'bg-[var(--warning-bg)] text-[var(--warning)] border-[var(--warning)]/40',
@@ -1264,11 +1599,22 @@ export const Toast: React.FC<ToastProps> = ({
     info: <Info className="w-5 h-5 shrink-0 mt-0.5" aria-hidden="true" />,
   };
 
+  const animClass = exiting
+    ? 'animate-toast-out'
+    : tone === 'danger'
+      ? 'animate-error-shake'
+      : 'animate-toast-in';
+
   return (
     <div
       role="status"
       aria-live="polite"
-      className={`px-4 sm:px-5 py-3.5 rounded-[var(--radius-card)] border flex items-start justify-between gap-3 animate-utr-row-in ${toneStyles[tone]}`}
+      onAnimationEnd={(e) => {
+        if (e.target === e.currentTarget && exiting) {
+          finalizeDismiss();
+        }
+      }}
+      className={`px-4 sm:px-5 py-3.5 rounded-[var(--radius-card)] border flex items-start justify-between gap-3 ${animClass} ${toneStyles[tone]}`}
     >
       <div className="flex items-start gap-2.5 min-w-0">
         {toneIcons[tone]}
@@ -1278,7 +1624,7 @@ export const Toast: React.FC<ToastProps> = ({
         </div>
       </div>
       {onDismiss && (
-        <Button variant="ghost" size="sm" onClick={onDismiss}>
+        <Button variant="ghost" size="sm" onClick={handleDismissClick}>
           Dismiss
         </Button>
       )}
@@ -1287,7 +1633,7 @@ export const Toast: React.FC<ToastProps> = ({
 };
 
 /* ============================================================================
- * 10. Tabs, Skeleton, EmptyState
+ * 10. Tabs (Compositor-only spring-retargeting sliding indicator, B4/S3/S8)
  * ============================================================================ */
 export interface TabItem {
   id: string;
@@ -1302,20 +1648,52 @@ export interface TabsProps {
 }
 
 export const Tabs: React.FC<TabsProps> = ({ items, activeId, onChange }) => {
-  const listRef = React.useRef<HTMLDivElement>(null);
-  const [fadeRight, setFadeRight] = React.useState(false);
-  const updateFade = React.useCallback((): void => {
+  const listRef = useRef<HTMLDivElement>(null);
+  const [fadeRight, setFadeRight] = useState(false);
+  const [indicator, setIndicator] = useState<{ left: number; width: number; ready: boolean }>({
+    left: 0,
+    width: 0,
+    ready: false,
+  });
+
+  const updateFade = useCallback((): void => {
     const el = listRef.current;
     if (el) setFadeRight(el.scrollWidth - el.clientWidth - el.scrollLeft > 4);
   }, []);
-  React.useEffect(() => {
-    const el = listRef.current;
-    el?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({
+
+  const syncIndicator = useCallback((): void => {
+    const list = listRef.current;
+    if (!list) return;
+    const activeBtn = list.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!activeBtn) return;
+    // Land on whole pixels to avoid sub-pixel landing snaps (S8)
+    const left = Math.round(activeBtn.offsetLeft);
+    const width = Math.round(activeBtn.offsetWidth);
+    setIndicator((prev) =>
+      prev.left === left && prev.width === width && prev.ready ? prev : { left, width, ready: true }
+    );
+  }, []);
+
+  useEffect(() => {
+    const list = listRef.current;
+    list?.querySelector<HTMLElement>('[aria-selected="true"]')?.scrollIntoView({
       inline: 'center',
       block: 'nearest',
     });
+    syncIndicator();
     updateFade();
-  }, [activeId, updateFade]);
+  }, [activeId, items, syncIndicator, updateFade]);
+
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => {
+      syncIndicator();
+      updateFade();
+    });
+    ro.observe(list);
+    return () => ro.disconnect();
+  }, [syncIndicator, updateFade]);
 
   return (
     <div className="relative min-w-0 max-w-full border-b border-[var(--border-hair)]">
@@ -1323,7 +1701,7 @@ export const Tabs: React.FC<TabsProps> = ({ items, activeId, onChange }) => {
         ref={listRef}
         role="tablist"
         onScroll={updateFade}
-        className="flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar max-w-full"
+        className="relative flex items-center gap-1 sm:gap-2 overflow-x-auto no-scrollbar max-w-full"
       >
         {items.map((item) => {
           const active = item.id === activeId;
@@ -1334,10 +1712,10 @@ export const Tabs: React.FC<TabsProps> = ({ items, activeId, onChange }) => {
               type="button"
               aria-selected={active}
               onClick={() => onChange(item.id)}
-              className={`relative h-10 px-3 sm:px-3.5 text-[13px] whitespace-nowrap shrink-0 transition-colors cursor-pointer inline-flex items-center gap-1.5 border-b-2 -mb-px ${
+              className={`harbour-press relative h-10 px-3 sm:px-3.5 text-[13px] whitespace-nowrap shrink-0 cursor-pointer inline-flex items-center gap-1.5 ${
                 active
-                  ? 'border-[var(--brand)] text-[var(--text-primary)] font-semibold'
-                  : 'border-transparent text-[var(--text-muted)] font-medium hover:text-[var(--text-primary)]'
+                  ? 'text-[var(--text-primary)] font-semibold'
+                  : 'text-[var(--text-muted)] font-medium hover:text-[var(--text-primary)]'
               }`}
             >
               <span className="whitespace-nowrap">{item.label}</span>
@@ -1353,6 +1731,15 @@ export const Tabs: React.FC<TabsProps> = ({ items, activeId, onChange }) => {
             </button>
           );
         })}
+        <span
+          aria-hidden="true"
+          data-testid="tabs-sliding-indicator"
+          className="harbour-tab-indicator pointer-events-none absolute bottom-0 left-0 h-[2px] w-px bg-[var(--brand)]"
+          style={{
+            opacity: indicator.ready ? 1 : 0,
+            transform: `translateX(${indicator.left}px) scaleX(${indicator.width})`,
+          }}
+        />
       </div>
       {fadeRight && (
         <span
@@ -1452,7 +1839,7 @@ export const Keypad: React.FC<KeypadProps> = ({
             type="button"
             aria-label={k === 'BACK' ? 'Backspace' : k === 'C' ? 'Clear' : undefined}
             onClick={() => handleKey(k)}
-            className="min-h-[36px] sm:min-h-[38px] rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] active:translate-y-[0.5px] text-[14px] font-semibold tabular-nums text-[var(--text-primary)] flex items-center justify-center cursor-pointer transition-all"
+            className="harbour-press min-h-[44px] sm:min-h-[42px] rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] text-[15px] font-semibold tabular-nums text-[var(--text-primary)] flex items-center justify-center cursor-pointer"
           >
             {k === 'BACK' ? <Delete className="w-4 h-4" aria-hidden="true" /> : k}
           </button>
@@ -1487,7 +1874,7 @@ export const SpeciesTile: React.FC<SpeciesTileProps> = ({
     <button
       type="button"
       onClick={onSelect}
-      className={`min-h-[54px] px-3 py-2 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex flex-col justify-between gap-1 active:translate-y-[0.5px] ${
+      className={`harbour-press harbour-hover-lift min-h-[58px] px-3 py-2.5 rounded-[var(--radius-control)] border text-left cursor-pointer flex flex-col justify-between gap-1 ${
         selected
           ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)] shadow-[var(--shadow-subtle)]'
           : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)] hover:bg-[var(--bg-surface)]'
@@ -1663,6 +2050,106 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
     return false;
   });
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileNavRendered, setMobileNavRendered] = useState(false);
+  const [mobileNavExiting, setMobileNavExiting] = useState(false);
+  const mobileDrawerRef = useRef<HTMLElement>(null);
+  const mobilePrevFocusRef = useRef<HTMLElement | null>(null);
+  const mobileDragRef = useRef<{
+    active: boolean;
+    pointerId: number;
+    startX: number;
+    lastX: number;
+    lastTime: number;
+    vx: number;
+    offsetX: number;
+  }>({ active: false, pointerId: -1, startX: 0, lastX: 0, lastTime: 0, vx: 0, offsetX: 0 });
+
+  useEffect(() => {
+    if (mobileNavOpen) {
+      mobilePrevFocusRef.current = document.activeElement as HTMLElement | null;
+      setMobileNavRendered(true);
+      setMobileNavExiting(false);
+    } else if (mobileNavRendered) {
+      setMobileNavExiting(true);
+      const timer = window.setTimeout(() => {
+        setMobileNavRendered(false);
+        setMobileNavExiting(false);
+      }, 210);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [mobileNavOpen, mobileNavRendered]);
+
+  useEffect(() => {
+    if (!mobileNavRendered) {
+      const prev = mobilePrevFocusRef.current;
+      if (prev && typeof prev.focus === 'function' && document.contains(prev)) {
+        prev.focus({ preventScroll: true });
+      }
+      mobilePrevFocusRef.current = null;
+    }
+  }, [mobileNavRendered]);
+
+  useEffect(() => {
+    if (!mobileNavOpen) return;
+    const handleKeyDown = (e: KeyboardEvent): void => {
+      if (e.key === 'Escape') setMobileNavOpen(false);
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [mobileNavOpen]);
+
+  const handleMobileDragStart = (e: React.PointerEvent<HTMLElement>): void => {
+    if ((e.target as HTMLElement).closest('button, a, input, select')) return;
+    const el = mobileDrawerRef.current;
+    if (!el) return;
+    el.style.animation = 'none';
+    e.currentTarget.setPointerCapture(e.pointerId);
+    mobileDragRef.current = {
+      active: true,
+      pointerId: e.pointerId,
+      startX: e.clientX,
+      lastX: e.clientX,
+      lastTime: e.timeStamp,
+      vx: 0,
+      offsetX: 0,
+    };
+  };
+
+  const handleMobileDragMove = (e: React.PointerEvent<HTMLElement>): void => {
+    const d = mobileDragRef.current;
+    if (!d.active || d.pointerId !== e.pointerId || !mobileDrawerRef.current) return;
+    const dx = e.clientX - d.startX;
+    const dt = Math.max(1, e.timeStamp - d.lastTime);
+    const instantVx = (e.clientX - d.lastX) / dt;
+    d.vx = d.vx * 0.4 + instantVx * 0.6;
+    d.lastX = e.clientX;
+    d.lastTime = e.timeStamp;
+    // Swipe left (negative dx) dismisses; right swipe rubber-bands gently
+    const offset = dx <= 0 ? dx : rubberband(dx, 32);
+    d.offsetX = offset;
+    mobileDrawerRef.current.style.transform = `translateX(${offset.toFixed(2)}px)`;
+  };
+
+  const handleMobileDragEnd = (e: React.PointerEvent<HTMLElement>, cancelled = false): void => {
+    const d = mobileDragRef.current;
+    if (!d.active || d.pointerId !== e.pointerId) return;
+    d.active = false;
+    const el = mobileDrawerRef.current;
+    const width = el?.getBoundingClientRect().width ?? 276;
+    if (!cancelled && shouldDismiss(-d.offsetX, -d.vx, width)) {
+      setMobileNavOpen(false);
+    } else if (el) {
+      el.style.transition = 'transform 220ms var(--ease-out)';
+      el.style.transform = 'translateX(0)';
+      window.setTimeout(() => {
+        if (mobileDrawerRef.current) {
+          mobileDrawerRef.current.style.transition = '';
+          mobileDrawerRef.current.style.transform = '';
+        }
+      }, 230);
+    }
+  };
 
   const navGroups: ReadonlyArray<{
     id: 'operations' | 'clearing' | 'governance';
@@ -1677,17 +2164,19 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
   const showBottomNav = navItems.length > 1;
 
   return (
-    <div className="min-h-screen flex flex-col md:flex-row bg-[var(--bg-app)] text-[var(--text-primary)] overflow-x-clip">
+    <div className="min-h-screen min-h-[100dvh] flex flex-col md:flex-row bg-[var(--bg-app)] text-[var(--text-primary)] overflow-x-clip">
       <TopProgressBar
         active={refreshing}
         label={refreshingLabel}
         placement="fixed"
       />
       <SpeciesGlyphSprite />
-      {/* Mobile Slide-Over Navigation Drawer (< 768px) */}
-      {mobileNavOpen && (
+      {/* Mobile Slide-Over Navigation Drawer (< 768px) — zero-overshoot spring arrival + swipe-left dismiss */}
+      {mobileNavRendered && (
         <div
-          className="fixed inset-0 z-50 md:hidden flex bg-[var(--scrim)]"
+          className={`fixed inset-0 z-50 md:hidden flex bg-[var(--scrim)] ${
+            mobileNavExiting ? 'animate-scrim-out' : 'animate-scrim-in'
+          }`}
           role="dialog"
           aria-modal="true"
           aria-label="Mobile Navigation Menu"
@@ -1697,7 +2186,22 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
             onClick={() => setMobileNavOpen(false)}
             aria-hidden="true"
           />
-          <aside className="relative z-10 w-[276px] max-w-[85vw] h-full bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] border-r border-[var(--sidebar-border)] p-3.5 flex flex-col justify-between overflow-y-auto">
+          <aside
+            ref={mobileDrawerRef}
+            onPointerDown={handleMobileDragStart}
+            onPointerMove={handleMobileDragMove}
+            onPointerUp={(e) => handleMobileDragEnd(e, false)}
+            onPointerCancel={(e) => handleMobileDragEnd(e, true)}
+            onAnimationEnd={(e) => {
+              if (e.target === e.currentTarget && mobileNavExiting) {
+                setMobileNavRendered(false);
+                setMobileNavExiting(false);
+              }
+            }}
+            className={`relative z-10 w-[280px] max-w-[85vw] h-[100dvh] bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] border-r border-[var(--sidebar-border)] shadow-[var(--shadow-overlay)] p-3.5 pb-[calc(14px+env(safe-area-inset-bottom))] flex flex-col justify-between overflow-y-auto overscroll-contain ${
+              mobileNavExiting ? 'animate-drawer-left-out' : 'animate-drawer-left-in'
+            }`}
+          >
             <div className="flex flex-col gap-4">
               <div className="flex items-center justify-between gap-2 px-1">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -1715,7 +2219,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                   type="button"
                   onClick={() => setMobileNavOpen(false)}
                   aria-label="Close mobile menu"
-                  className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--sidebar-surface)] border border-[var(--border-hair)] inline-flex items-center justify-center text-[var(--sidebar-text-muted)] hover:text-[var(--sidebar-text)] hover:border-[var(--brand)] cursor-pointer transition-colors"
+                  className="harbour-press harbour-hit-target w-8 h-8 rounded-[var(--radius-control)] bg-[var(--sidebar-surface)] border border-[var(--border-hair)] inline-flex items-center justify-center text-[var(--sidebar-text-muted)] hover:text-[var(--sidebar-text)] hover:border-[var(--brand)] cursor-pointer"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1736,7 +2240,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                       key={grp.id}
                       className="flex flex-col gap-0.5 pt-3 border-t border-[var(--sidebar-border)]/70 first:pt-0 first:border-t-0"
                     >
-                      <div className="px-3 pb-1 text-[11px] font-semibold tracking-[0.03em] text-[var(--sidebar-text-muted)]">
+                      <div className="px-3 pb-1 text-[11px] font-semibold tracking-[0.02em] text-[var(--sidebar-text-muted)]">
                         {grp.title}
                       </div>
                       {groupItems.map((item) => {
@@ -1750,10 +2254,10 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                               onSelectNav(item.id);
                               setMobileNavOpen(false);
                             }}
-                            className={`h-10 w-full px-3 rounded-[var(--radius-control)] flex items-center justify-between gap-2 text-left text-[13px] transition-colors cursor-pointer ${
+                            className={`harbour-press min-h-[44px] w-full px-3 rounded-[var(--radius-control)] flex items-center justify-between gap-2 text-left text-[13px] cursor-pointer ${
                               active
-                                ? 'bg-[var(--sidebar-active)] text-[var(--brand)] font-bold'
-                                : 'text-[var(--sidebar-text-muted)] font-semibold hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)]'
+                                ? 'bg-[var(--sidebar-active)] text-[var(--brand)] font-semibold'
+                                : 'text-[var(--sidebar-text-muted)] font-medium hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)]'
                             }`}
                           >
                             <span className="flex items-center gap-2.5 min-w-0">
@@ -1782,7 +2286,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                     setMobileNavOpen(false);
                     operatorCard.onOpenProfile();
                   }}
-                  className="p-2 w-full rounded-[var(--radius-control)] hover:bg-[var(--sidebar-hover)] flex items-center gap-2.5 text-left transition-colors cursor-pointer"
+                  className="harbour-press p-2 w-full rounded-[var(--radius-control)] hover:bg-[var(--sidebar-hover)] flex items-center gap-2.5 text-left cursor-pointer"
                 >
                   <span className="w-8 h-8 rounded-full bg-[var(--brand)] text-white text-[11px] font-semibold inline-flex items-center justify-center shrink-0">
                     {operatorCard.initials}
@@ -1805,7 +2309,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
       {/* Crisp Pure-White Sidebar on Tablet (md: 768px+) & Desktop */}
       <aside
         aria-label="Primary Sidebar"
-        className={`hidden md:flex shrink-0 bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] border-r border-[var(--sidebar-border)] flex-col justify-between sticky top-0 self-start h-screen h-dvh transition-[width,padding] duration-200 no-print ${
+        className={`hidden md:flex shrink-0 bg-[var(--sidebar-bg)] text-[var(--sidebar-text)] border-r border-[var(--sidebar-border)] flex-col justify-between sticky top-0 self-start h-screen h-dvh no-print ${
           sidebarCollapsed ? 'w-[68px] p-2 items-center' : 'w-[236px] xl:w-[244px] p-3.5'
         }`}
       >
@@ -1834,7 +2338,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
               onClick={() => setSidebarCollapsed((prev) => !prev)}
               aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
               title={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
-              className="w-7 h-7 shrink-0 rounded-[var(--radius-control)] bg-transparent text-[var(--sidebar-text-muted)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)] inline-flex items-center justify-center transition-colors cursor-pointer"
+              className="harbour-press harbour-hit-target w-7 h-7 shrink-0 rounded-[var(--radius-control)] bg-transparent text-[var(--sidebar-text-muted)] hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)] inline-flex items-center justify-center cursor-pointer"
             >
               {sidebarCollapsed ? (
                 <PanelLeftOpen className="w-3.5 h-3.5" />
@@ -1874,7 +2378,8 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                         onClick={() => onSelectNav(item.id)}
                         title={labelText}
                         aria-label={labelText}
-                        className={`relative h-9 rounded-[var(--radius-control)] flex items-center transition-colors cursor-pointer ${
+                        aria-current={active ? 'page' : undefined}
+                        className={`harbour-press relative h-9 rounded-[var(--radius-control)] flex items-center cursor-pointer ${
                           sidebarCollapsed
                             ? 'w-9 mx-auto justify-center px-0'
                             : 'w-full px-2.5 justify-between gap-2 text-left'
@@ -1884,6 +2389,12 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                             : 'text-[var(--sidebar-text-muted)] font-medium hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)]'
                         }`}
                       >
+                        {active && !sidebarCollapsed && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full bg-[var(--brand)]"
+                          />
+                        )}
                         <span
                           className={`flex items-center min-w-0 ${
                             sidebarCollapsed ? 'justify-center' : 'gap-2.5'
@@ -1916,7 +2427,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
               onClick={operatorCard.onOpenProfile}
               title={`Operator Profile: ${operatorCard.fullName} (${operatorCard.roleBadge})`}
               aria-label={`Open Operator Profile for ${operatorCard.fullName}`}
-              className={`rounded-[var(--radius-control)] hover:bg-[var(--sidebar-hover)] transition-colors cursor-pointer text-left ${
+              className={`harbour-press rounded-[var(--radius-control)] hover:bg-[var(--sidebar-hover)] cursor-pointer text-left ${
                 sidebarCollapsed
                   ? 'w-9 h-9 mx-auto flex items-center justify-center p-0'
                   : 'px-2 py-2 w-full flex items-center gap-2.5'
@@ -1955,7 +2466,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
               </span>
             )}
           </div>
-          <div className="flex items-center gap-1 shrink-0">
+          <div className="flex items-center gap-1 sm:gap-1.5 shrink-0">
             {headerRight}
           </div>
         </header>
@@ -1965,9 +2476,9 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
           <nav
             aria-label="Mobile Workspace Navigation"
             data-testid="mobile-bottom-nav"
-            className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[var(--border-hair)] shadow-[var(--shadow-overlay)] pb-[env(safe-area-inset-bottom)] no-print"
+            className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/98 backdrop-blur-md border-t border-[var(--border-hair)] shadow-[var(--shadow-overlay)] pb-[env(safe-area-inset-bottom)] no-print"
           >
-            <ul className="flex items-stretch justify-around px-1.5 pt-1.5 pb-1.5 gap-1">
+            <ul className="flex items-stretch justify-around px-1.5 pt-1 pb-1.5 gap-1">
               {(navItems.length > 5 ? navItems.slice(0, 4) : navItems).map((item) => {
                 const active = item.id === activeNavId;
                 const labelText = item.labelEn;
@@ -1979,7 +2490,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                       onClick={() => onSelectNav(item.id)}
                       aria-current={active ? 'page' : undefined}
                       aria-label={labelText}
-                      className="w-full min-h-[50px] flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-[0.97] transition-transform"
+                      className="harbour-press w-full min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer"
                     >
                       <span
                         className={`h-7 w-11 rounded-[var(--radius-control)] inline-flex items-center justify-center transition-colors ${
@@ -2009,7 +2520,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
                     type="button"
                     onClick={() => setMobileNavOpen(true)}
                     aria-label="More workspaces"
-                    className="w-full min-h-[50px] flex flex-col items-center justify-center gap-1 cursor-pointer active:scale-[0.97] transition-transform"
+                    className="harbour-press w-full min-h-[48px] flex flex-col items-center justify-center gap-0.5 cursor-pointer"
                   >
                     <span className="h-7 w-11 rounded-[var(--radius-control)] inline-flex items-center justify-center text-[var(--text-secondary)]">
                       <Menu className="w-4 h-4" />
@@ -2085,7 +2596,7 @@ export const DocksideShell: React.FC<ShellLayoutProps> = ({
               key={item.id}
               type="button"
               onClick={() => onSelectNav(item.id)}
-              className={`min-h-[60px] flex-1 max-w-[260px] px-2.5 sm:px-4 rounded-[var(--radius-control)] flex items-center justify-center gap-1.5 sm:gap-2.5 text-xs sm:text-sm font-bold whitespace-nowrap transition-all cursor-pointer ${
+              className={`harbour-press min-h-[60px] flex-1 max-w-[260px] px-2.5 sm:px-4 rounded-[var(--radius-control)] flex items-center justify-center gap-1.5 sm:gap-2.5 text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer ${
                 active
                   ? 'bg-gradient-to-r from-[var(--accent-bright)] to-[var(--brand)] text-white shadow-[var(--shadow-cta)]'
                   : 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] hover:bg-[var(--navy-100)]'

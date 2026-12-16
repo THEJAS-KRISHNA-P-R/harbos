@@ -16,10 +16,27 @@ export const WorkspaceExportMenu: React.FC<WorkspaceExportMenuProps> = ({
   onExport,
 }) => {
   const [open, setOpen] = useState(false);
+  const [rendered, setRendered] = useState(false);
+  const [exiting, setExiting] = useState(false);
   const containerRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
   const csvBtnRef = useRef<HTMLButtonElement>(null);
   const pdfBtnRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (open) {
+      setRendered(true);
+      setExiting(false);
+    } else if (rendered) {
+      setExiting(true);
+      const timer = window.setTimeout(() => {
+        setRendered(false);
+        setExiting(false);
+      }, 150);
+      return () => window.clearTimeout(timer);
+    }
+    return undefined;
+  }, [open, rendered]);
 
   useEffect(() => {
     if (!open) return;
@@ -71,7 +88,7 @@ export const WorkspaceExportMenu: React.FC<WorkspaceExportMenuProps> = ({
         aria-label={`Export ${workspaceLabel}`}
         title={`Export ${workspaceLabel} as CSV or PDF`}
         onClick={() => setOpen((prev) => !prev)}
-        className={`h-8 px-2.5 rounded-[var(--radius-control)] inline-flex items-center justify-center gap-1.5 text-[12.5px] font-medium transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+        className={`harbour-press harbour-hit-target h-8 px-2.5 rounded-[var(--radius-control)] inline-flex items-center justify-center gap-1.5 text-[12.5px] font-medium cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed whitespace-nowrap ${
           open
             ? 'bg-[var(--brand-soft)] text-[var(--brand)] font-semibold'
             : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--tint-hover)] hover:text-[var(--text-primary)]'
@@ -87,15 +104,23 @@ export const WorkspaceExportMenu: React.FC<WorkspaceExportMenuProps> = ({
         />
       </button>
 
-      {open && (
+      {rendered && (
         <div
           role="menu"
           aria-label={`Export format for ${workspaceLabel}`}
           data-testid="workspace-export-menu"
-          className="absolute right-0 mt-2 w-64 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] shadow-[var(--shadow-overlay)] p-1.5 z-50 flex flex-col gap-1"
+          onAnimationEnd={(e) => {
+            if (e.target === e.currentTarget && exiting) {
+              setRendered(false);
+              setExiting(false);
+            }
+          }}
+          className={`absolute right-0 mt-2 w-64 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] shadow-[var(--shadow-overlay)] p-1.5 z-50 flex flex-col gap-1 ${
+            exiting ? 'animate-popover-out pointer-events-none' : 'animate-popover-in'
+          }`}
         >
           <div className="px-2.5 py-1.5 border-b border-[var(--border-hair)] flex items-center justify-between gap-2">
-            <span className="text-[11px] font-bold uppercase tracking-[0.06em] text-[var(--text-muted)] truncate">
+            <span className="text-[11.5px] font-semibold text-[var(--text-muted)] truncate">
               {workspaceLabel}
             </span>
             <span className="text-[11px] font-mono-code text-[var(--text-secondary)] shrink-0">
@@ -109,7 +134,7 @@ export const WorkspaceExportMenu: React.FC<WorkspaceExportMenuProps> = ({
             role="menuitem"
             data-testid="export-option-csv"
             onClick={() => handleSelectFormat('csv')}
-            className="w-full px-2.5 py-2 rounded-[var(--radius-control)] text-left flex items-start gap-2.5 hover:bg-[var(--brand-soft)] focus:bg-[var(--brand-soft)] focus:outline-none transition-colors cursor-pointer"
+            className="harbour-press w-full px-2.5 py-2 rounded-[var(--radius-control)] text-left flex items-start gap-2.5 hover:bg-[var(--brand-soft)] focus:bg-[var(--brand-soft)] focus:outline-none cursor-pointer"
           >
             <span className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] inline-flex items-center justify-center text-[var(--brand)] shrink-0 mt-0.5">
               <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
@@ -130,7 +155,7 @@ export const WorkspaceExportMenu: React.FC<WorkspaceExportMenuProps> = ({
             role="menuitem"
             data-testid="export-option-pdf"
             onClick={() => handleSelectFormat('pdf')}
-            className="w-full px-2.5 py-2 rounded-[var(--radius-control)] text-left flex items-start gap-2.5 hover:bg-[var(--brand-soft)] focus:bg-[var(--brand-soft)] focus:outline-none transition-colors cursor-pointer"
+            className="harbour-press w-full px-2.5 py-2 rounded-[var(--radius-control)] text-left flex items-start gap-2.5 hover:bg-[var(--brand-soft)] focus:bg-[var(--brand-soft)] focus:outline-none cursor-pointer"
           >
             <span className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] inline-flex items-center justify-center text-[var(--brand)] shrink-0 mt-0.5">
               <FileText className="w-4 h-4" aria-hidden="true" />

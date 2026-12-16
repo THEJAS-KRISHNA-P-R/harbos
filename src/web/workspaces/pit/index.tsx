@@ -8,7 +8,6 @@ import {
   Printer,
   Minus,
   Plus,
-  SlidersHorizontal,
   AlertTriangle,
   RefreshCw,
   ArchiveRestore,
@@ -26,6 +25,7 @@ import {
   DataTable,
   Modal,
   Toast,
+  Disclosure,
   SpeciesGlyph,
   SkeletonCardGrid,
   WorkspaceSkeleton,
@@ -523,7 +523,7 @@ export const PitWorkspace: React.FC<{
       {/* Frameless Pit Header matching all workspaces */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate">
+          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate text-balance-heading">
             {t('workspaces.pitTitle')}
           </h1>
           <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
@@ -538,7 +538,7 @@ export const PitWorkspace: React.FC<{
               data-testid="pit-floor-selector"
               value={effectiveFloorId}
               onChange={(e) => setSelectedFloorId(e.target.value)}
-              className="h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] text-xs font-semibold text-[var(--text-primary)]"
+              className="h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] text-xs font-semibold text-[var(--text-primary)] transition-colors focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
             >
               {floors.map((f) => (
                 <option key={f.floorId ?? f.floorCode} value={f.floorId ?? ''}>
@@ -642,7 +642,11 @@ export const PitWorkspace: React.FC<{
               data-testid="pit-lot-picker"
               className="p-2 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 grid grid-cols-1 sm:grid-cols-2 gap-2"
             >
-              {mergedLots.map((lot) => {
+              {mergedLots.length === 0 ? (
+                <p className="col-span-full py-3 px-2 text-center text-xs text-[var(--text-muted)]">
+                  No landed lots awaiting auction yet — weigh and tag a catch in Weighing &amp; Lots first.
+                </p>
+              ) : mergedLots.map((lot) => {
                 const sp = data.species.find((s) => s.species_id === lot.species_id);
                 const vessel = data.vessels.find((v) => v.vessel_id === lot.vessel_id);
                 const selected = lot.lot_id === currentLot?.lot_id;
@@ -655,7 +659,7 @@ export const PitWorkspace: React.FC<{
                     role="radio"
                     aria-checked={selected}
                     onClick={() => handleSelectLot(lot.lot_id)}
-                    className={`min-h-[58px] p-2.5 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex flex-col gap-1 active:translate-y-[0.5px] ${
+                    className={`harbour-press harbour-hover-lift min-h-[58px] p-2.5 rounded-[var(--radius-control)] border text-left transition-colors cursor-pointer flex flex-col gap-1 ${
                       selected
                         ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
                         : unfit
@@ -753,7 +757,11 @@ export const PitWorkspace: React.FC<{
                 data-testid="pit-buyer-picker"
                 className="p-2 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 grid grid-cols-1 sm:grid-cols-2 gap-2"
               >
-                {data.buyers.map((b) => {
+                {data.buyers.length === 0 ? (
+                  <p className="col-span-full py-3 px-2 text-center text-xs text-[var(--text-muted)]">
+                    No wholesale buyers registered yet — add buyer paddles in Harbour &amp; Ledger → Masterdata.
+                  </p>
+                ) : data.buyers.map((b) => {
                   const avail =
                     BigInt(b.escrow_balance_paise) +
                     BigInt(b.approved_credit_paise) -
@@ -767,7 +775,7 @@ export const PitWorkspace: React.FC<{
                       role="radio"
                       aria-checked={selected}
                       onClick={() => setSelectedBuyerId(b.buyer_id)}
-                      className={`min-h-[46px] p-2 rounded-[var(--radius-control)] border text-left transition-all cursor-pointer flex items-center justify-between gap-2 active:translate-y-[0.5px] ${
+                      className={`harbour-press harbour-hover-lift min-h-[48px] p-2 rounded-[var(--radius-control)] border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
                         selected
                           ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
                           : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'
@@ -828,7 +836,7 @@ export const PitWorkspace: React.FC<{
                     onClick={() =>
                       setBoxesRequested(String(clampBoxCount(numericBoxes - 1, maxBoxes)))
                     }
-                    className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+                    className="harbour-press harbour-hit-target w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer transition-colors"
                   >
                     <Minus className="w-3.5 h-3.5" />
                   </button>
@@ -839,7 +847,7 @@ export const PitWorkspace: React.FC<{
                     max={maxBoxes}
                     value={boxesRequested}
                     onChange={(e) => setBoxesRequested(e.target.value)}
-                    className="w-14 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+                    className="w-14 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)] transition-colors focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
                   />
                   <button
                     type="button"
@@ -847,7 +855,7 @@ export const PitWorkspace: React.FC<{
                     onClick={() =>
                       setBoxesRequested(String(clampBoxCount(numericBoxes + 1, maxBoxes)))
                     }
-                    className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+                    className="harbour-press harbour-hit-target w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--brand)] hover:bg-[var(--btn-surface-hover)] hover:border-[var(--navy-300)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer transition-colors"
                   >
                     <Plus className="w-3.5 h-3.5" />
                   </button>
@@ -873,31 +881,18 @@ export const PitWorkspace: React.FC<{
           </Card>
 
           {/* Secondary / Advanced Pit Options Collapsed by Default */}
-          <details
+          <Disclosure
             open={
               advancedOptionsOpen ||
               auctionMode === 'HMS_DIRECT_TAKEOVER' ||
               fencingToken !== liveSessionToken
             }
-            className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] p-4"
+            onToggle={() => setAdvancedOptionsOpen((prev) => !prev)}
+            title={t('workspaces.pitMoreOptions')}
+            summary={`${currentLicence?.auctioneer_name ?? 'Auctioneer'} · Lease #${fencingToken}`}
+            testId="pit-advanced-options-disclosure"
           >
-            <summary
-              onClick={(e) => {
-                e.preventDefault();
-                setAdvancedOptionsOpen((prev) => !prev);
-              }}
-              className="cursor-pointer min-h-[44px] flex items-center justify-between gap-2 text-sm font-semibold text-[var(--text-primary)]"
-            >
-              <span className="inline-flex items-center gap-2">
-                <SlidersHorizontal className="w-4 h-4 text-[var(--brand)]" />
-                <span>{t('workspaces.pitMoreOptions')}</span>
-              </span>
-              <span className="text-xs font-mono-code text-[var(--text-muted)]">
-                {currentLicence?.auctioneer_name ?? 'Auctioneer'} · Lease #{fencingToken}
-              </span>
-            </summary>
-
-            <div className="mt-4 pt-4 border-t border-[var(--border-hair)] flex flex-col gap-3.5">
+            <div className="flex flex-col gap-3.5">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                 <Select
                   label="Auction mode"
@@ -1094,7 +1089,7 @@ export const PitWorkspace: React.FC<{
                 </div>
               </div>
             </div>
-          </details>
+          </Disclosure>
         </div>
 
         {/* Right Column: Active Lot Live Summary + Numeric Keypad + One-Tap Confirm */}
@@ -1176,7 +1171,7 @@ export const PitWorkspace: React.FC<{
               {isCurrentLotOnBlock && (
                 <div
                   data-testid="pit-on-block-banner"
-                  className="flex items-center justify-between gap-2 text-xs font-semibold text-[var(--brand-fg)] bg-[var(--brand)] rounded-[var(--radius-control)] px-3 py-1.5"
+                  className="animate-tab-panel-in flex items-center justify-between gap-2 text-xs font-semibold text-[var(--brand-fg)] bg-[var(--brand)] rounded-[var(--radius-control)] px-3 py-1.5"
                 >
                   <span className="inline-flex items-center gap-1.5">
                     <Radio className="w-3.5 h-3.5 shrink-0" />
@@ -1234,7 +1229,7 @@ export const PitWorkspace: React.FC<{
               {activeLotBids.length > 0 && (
                 <div
                   data-testid="pit-incoming-bids-strip"
-                  className="rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] p-2.5 flex flex-col gap-2"
+                  className="animate-tab-panel-in rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] p-2.5 flex flex-col gap-2"
                 >
                   <div className="flex items-center justify-between text-[11px] font-semibold text-[var(--text-secondary)]">
                     <span className="inline-flex items-center gap-1">

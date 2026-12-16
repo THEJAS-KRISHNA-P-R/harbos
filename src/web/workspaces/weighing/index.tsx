@@ -573,7 +573,7 @@ export const WeighingWorkspace: React.FC<{
       {/* Lightweight Action Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
         <div className="min-w-0">
-          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate">
+          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate text-balance-heading">
             {t('workspaces.weighingTitle')}
           </h1>
           <p className="text-xs text-[var(--text-muted)] truncate mt-0.5">
@@ -687,14 +687,14 @@ export const WeighingWorkspace: React.FC<{
           borderless
           label={t('weighing.taggedLotsToday')}
           value={String(data.lots.length)}
-          unit="LOTS"
+          unit="lots"
           sublabel="Signed dockside QR tags"
         />
         <Metric
           borderless
           label={t('weighing.offlineQueue')}
           value={String(effectiveQueuedCount)}
-          unit="PENDING"
+          unit="pending"
           sublabel={
             isOfflineMode
               ? 'Offline capture active'
@@ -755,17 +755,23 @@ export const WeighingWorkspace: React.FC<{
               {t('weighing.selectSpeciesPrompt')}
             </div>
             <div className="p-2 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 grid grid-cols-2 lg:grid-cols-4 gap-2">
-              {data.species.map((sp) => (
-                <SpeciesTile
-                  key={sp.species_id}
-                  code={sp.code}
-                  nameEn={sp.name_en}
-                  nameMl={sp.name_ml}
-                  floorPriceFormatted={formatInrFromPaise(sp.floor_price_paise_per_kg)}
-                  selected={selectedSpeciesId === sp.species_id}
-                  onSelect={() => setSelectedSpeciesId(sp.species_id)}
-                />
-              ))}
+              {data.species.length === 0 ? (
+                <p className="col-span-full py-3 px-2 text-center text-xs text-[var(--text-muted)]">
+                  No catch species registered yet — add species in Harbour &amp; Ledger → Masterdata.
+                </p>
+              ) : (
+                data.species.map((sp) => (
+                  <SpeciesTile
+                    key={sp.species_id}
+                    code={sp.code}
+                    nameEn={sp.name_en}
+                    nameMl={sp.name_ml}
+                    floorPriceFormatted={formatInrFromPaise(sp.floor_price_paise_per_kg)}
+                    selected={selectedSpeciesId === sp.species_id}
+                    onSelect={() => setSelectedSpeciesId(sp.species_id)}
+                  />
+                ))
+              )}
             </div>
           </div>
 
@@ -777,8 +783,9 @@ export const WeighingWorkspace: React.FC<{
               <button
                 type="button"
                 data-testid="toggle-tare-panel-btn"
+                aria-expanded={tarePanelOpen}
                 onClick={() => setTarePanelOpen((prev) => !prev)}
-                className="text-xs font-semibold text-[var(--brand)] hover:underline inline-flex items-center gap-1 cursor-pointer"
+                className="harbour-press harbour-hit-target text-xs font-semibold text-[var(--brand)] hover:underline inline-flex items-center gap-1 cursor-pointer"
               >
                 <Calculator className="w-3.5 h-3.5" />
                 {tarePanelOpen ? 'Hide Gross/Ice Tare Calculator' : 'Gross / Ice Tare Calculator'}
@@ -800,12 +807,14 @@ export const WeighingWorkspace: React.FC<{
               onZeroScale={handleZeroScale}
             />
 
-            {tarePanelOpen && (
-              <CrateTareCalculatorPanel
-                boxes={Math.max(1, Number(totalBoxes) || 1)}
-                onApplyNetKg={handleApplyTareNetKg}
-              />
-            )}
+            <div className="harbour-accordion" data-open={tarePanelOpen ? 'true' : 'false'}>
+              <div className="harbour-accordion-inner">
+                <CrateTareCalculatorPanel
+                  boxes={Math.max(1, Number(totalBoxes) || 1)}
+                  onApplyNetKg={handleApplyTareNetKg}
+                />
+              </div>
+            </div>
 
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
               <Input
@@ -839,7 +848,7 @@ export const WeighingWorkspace: React.FC<{
           </div>
 
           {weightSource === 'MANUAL' && (
-            <div className="p-4 rounded-[var(--radius-card)] bg-[var(--warning-bg)] border border-[var(--warning)]/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="animate-tab-panel-in p-4 rounded-[var(--radius-card)] bg-[var(--warning-bg)] border border-[var(--warning)]/40 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div className="flex items-center gap-2.5 text-[var(--warning)]">
                 <ShieldAlert className="w-5 h-5 shrink-0" />
                 <span className="text-sm font-semibold">
@@ -912,14 +921,14 @@ export const WeighingWorkspace: React.FC<{
             </div>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-2 sm:gap-3 pt-1 sm:pt-2">
+          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-[var(--border-hair)]">
             <Button
               type="button"
               variant="secondary"
               size="dock"
               icon={<Scale className="w-4 h-4 sm:w-5 sm:h-5" />}
               onClick={handleSimulateScaleRead}
-              className="w-full sm:w-auto"
+              className="w-full sm:w-auto min-h-[46px]"
             >
               {t('workspaces.weighingScaleBtn')}
             </Button>
@@ -929,7 +938,7 @@ export const WeighingWorkspace: React.FC<{
               size="dock"
               loading={submitting}
               icon={<QrCode className="w-4 h-4 sm:w-5 sm:h-5" />}
-              className="w-full sm:w-auto"
+              className="w-full sm:w-auto min-h-[46px]"
             >
               {isOfflineMode
                 ? t('workspaces.weighingOfflineSubmit')

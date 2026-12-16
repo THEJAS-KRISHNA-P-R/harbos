@@ -603,15 +603,15 @@ export const PlatformWorkspace: React.FC<{
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-5">
       {/* Executive Control Plane Header + Structured Tabs */}
-      <div className="flex flex-col gap-2.5">
-        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-2.5">
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-base sm:text-[18px] font-bold text-[var(--text-primary)] tracking-[-0.015em] truncate">
+            <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] text-balance-heading truncate">
               {t('platform.title')}
             </h1>
-            <p className="text-xs text-[var(--text-muted)] mt-0.5 truncate">
+            <p className="text-[12.5px] text-[var(--text-muted)] mt-1 leading-snug truncate">
               Active tenant:{' '}
               <span className="font-semibold text-[var(--text-secondary)]">
                 {data.tenant?.name_en ?? 'Active Harbour'}
@@ -737,49 +737,63 @@ export const PlatformWorkspace: React.FC<{
         />
       )}
 
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-2.5 sm:gap-3.5">
+      <section
+        aria-label="Platform Telemetry Summary"
+        className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] overflow-hidden grid grid-cols-2 md:grid-cols-4 divide-y md:divide-y-0 md:divide-x divide-[var(--border-hair)]"
+      >
         <Metric
+          borderless
           label="Provisioned Tenants"
           value={String(data.allTenants.length)}
-          unit="RLS ISOLATED"
+          unit="RLS isolated"
           sublabel={data.tenant?.name_en ?? 'Active harbour'}
         />
         {loadingMigrations && !migrationsInfo ? (
-          <SkeletonMetric />
+          <div className="p-3.5">
+            <SkeletonMetric />
+          </div>
         ) : (
           <Metric
+            borderless
             label={t('platform.metricMigrations')}
             value={`${appliedCount} / ${appliedCount}`}
-            unit="APPLIED"
+            unit="applied"
             sublabel="Row-Level Security active"
           />
         )}
         {loadingMetrics && !scaleMetrics ? (
-          <SkeletonMetric />
+          <div className="p-3.5">
+            <SkeletonMetric />
+          </div>
         ) : (
           <Metric
+            borderless
             label={t('platform.metricLatency')}
             value={String(scaleMetrics?.p95LatencyMs ?? 1.5)}
-            unit="MS"
+            unit="ms"
             sublabel={`p50: ${scaleMetrics?.p50LatencyMs ?? 0.8} ms`}
           />
         )}
         {loadingMetrics && !scaleMetrics ? (
-          <SkeletonMetric />
+          <div className="p-3.5">
+            <SkeletonMetric />
+          </div>
         ) : (
           <Metric
+            borderless
             label={t('platform.metricCache')}
             value={`${scaleMetrics?.cacheHitRatioPct ?? 0}%`}
             sublabel="Read-path cache hit rate"
           />
         )}
-      </div>
+      </section>
 
       {/* TAB 0: OBSERVABILITY & SDK — Desktop-First 2-Column Command Grid */}
       {activeTab === 'scalability' && (
         <div
+          key="tab-scalability"
           data-testid="platform-office-grid"
-          className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start"
+          className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start animate-tab-panel-in"
         >
           <div className="xl:col-span-8 flex flex-col gap-5 min-w-0">
             <React.Suspense fallback={<PerformanceDashboardSkeleton />}>
@@ -836,7 +850,11 @@ export const PlatformWorkspace: React.FC<{
             <Card
               title={t('platform.sdkPanelTitle')}
               subtitle={t('platform.sdkPanelSubtitle')}
-              actions={<Badge tone="info" label={`SDK v${HARBOUROS_SDK_VERSION}`} />}
+              actions={
+                <span className="text-[11.5px] font-mono-code font-medium text-[var(--text-muted)]">
+                  SDK v{HARBOUROS_SDK_VERSION}
+                </span>
+              }
             >
               <div className="flex flex-col gap-3">
                 {isDemoMode && (
@@ -897,7 +915,7 @@ export const PlatformWorkspace: React.FC<{
 
       {/* TAB 1: SQL MIGRATION CHAIN & DOUBLE-ENTRY AUDIT — Side-by-Side Desktop Split */}
       {activeTab === 'sql-migrations' && (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start">
+        <div key="tab-sql-migrations" className="grid grid-cols-1 xl:grid-cols-2 gap-5 items-start animate-tab-panel-in">
           <Card
             title={t('platform.migrationsTitle')}
             subtitle={t('platform.migrationsSubtitle')}
@@ -938,8 +956,9 @@ export const PlatformWorkspace: React.FC<{
 
       {/* TAB: TENANTS & FLEET CONTROL PLANE */}
       {activeTab === 'governance' && (
-        <div className="flex flex-col gap-5">
+        <div key="tab-governance" className="flex flex-col gap-5 animate-tab-panel-in">
           {showQuickProvision && (
+            <div className="animate-tab-panel-in">
             <Card
               title="Quick Bare Tenant Provision"
               subtitle="Creates an isolated tenant record with a default statutory policy — use Guided Onboarding for full operators and starter species"
@@ -978,6 +997,7 @@ export const PlatformWorkspace: React.FC<{
                 </Button>
               </form>
             </Card>
+            </div>
           )}
 
           <Card
@@ -1042,7 +1062,7 @@ export const PlatformWorkspace: React.FC<{
 
       {/* TAB: ACCESS & SECURITY (Session Monitor + Role Workspace Matrix) */}
       {activeTab === 'security' && (
-        <div className="flex flex-col gap-5">
+        <div key="tab-security" className="flex flex-col gap-5 animate-tab-panel-in">
           <AdminSessionHistoryCard
             token={token}
             scopeLabel="All Provisioned Harbours (Super Admin)"
@@ -1101,7 +1121,7 @@ export const PlatformWorkspace: React.FC<{
 
       {/* TAB: POLICIES & IMMUTABLE LEDGER */}
       {activeTab === 'policies' && (
-        <div className="flex flex-col gap-5">
+        <div key="tab-policies" className="flex flex-col gap-5 animate-tab-panel-in">
           <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
             <div className="xl:col-span-5">
               <Card

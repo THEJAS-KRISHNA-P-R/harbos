@@ -812,10 +812,9 @@ export const HarbourWorkspace: React.FC<{
       title={t('harbour.auditLogsTitle')}
       actions={
         <div className="flex flex-wrap items-center gap-2">
-          <Badge
-            tone="info"
-            label={`${auditSelection.visibleRows.length} / ${allAuditLogs.length}`}
-          />
+          <span className="text-xs font-mono-code text-[var(--text-muted)] tabular-nums">
+            {auditSelection.visibleRows.length} / {allAuditLogs.length} entries
+          </span>
           {auditSelection.archivedInDatasetCount > 0 && (
             <Button
               variant="outline"
@@ -923,9 +922,9 @@ export const HarbourWorkspace: React.FC<{
     <div className="flex flex-col gap-5">
       {/* Executive Page Header + Underline Workspace Tabs */}
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-3">
           <div className="min-w-0">
-            <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate">
+            <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] text-balance-heading truncate">
               {data.tenant?.name_en ?? 'Harbour Operations'}
             </h1>
             <p className="text-[12.5px] text-[var(--text-muted)] mt-1 leading-snug">
@@ -939,7 +938,7 @@ export const HarbourWorkspace: React.FC<{
               </span>
             </p>
           </div>
-          <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+          <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 shrink-0">
             <Button
               variant="ghost"
               size="sm"
@@ -959,7 +958,7 @@ export const HarbourWorkspace: React.FC<{
               Shift Briefing
             </Button>
             <Button
-              variant="ghost"
+              variant="outline"
               size="sm"
               icon={<FileDown className="w-3.5 h-3.5" />}
               onClick={handleExportSection22ReturnCsv}
@@ -967,7 +966,7 @@ export const HarbourWorkspace: React.FC<{
               {t('harbour.exportReturnCsv')}
             </Button>
             <Button
-              variant="outline"
+              variant="primary"
               size="sm"
               loading={mutating}
               icon={<Landmark className="w-3.5 h-3.5" />}
@@ -1070,20 +1069,13 @@ export const HarbourWorkspace: React.FC<{
               <span>Act 16 Double-Entry Clearing House</span>
               <span aria-hidden="true" className="hidden sm:inline opacity-45">·</span>
               <span
-                className={`inline-flex items-center gap-1.5 font-semibold ${
+                className={`inline-flex items-center gap-1 font-semibold ${
                   data.ledgerVerification.verified
                     ? 'text-[var(--decor-aqua)]'
                     : 'text-[var(--danger-fg)]'
                 }`}
               >
-                <span
-                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    data.ledgerVerification.verified
-                      ? 'bg-[var(--decor-aqua)]'
-                      : 'bg-[var(--danger)]'
-                  }`}
-                  aria-hidden="true"
-                />
+                <ShieldCheck className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
                 {data.ledgerVerification.verified ? 'SHA-256 Chain Verified' : 'Integrity Alert'}
               </span>
             </div>
@@ -1170,7 +1162,7 @@ export const HarbourWorkspace: React.FC<{
       </section>
 
       {activeTab === 'today' && (
-        <div className="flex flex-col gap-5">
+        <div key="tab-today" className="flex flex-col gap-5 animate-tab-panel-in">
           <HarbourClearingCharts
             data={data}
             reconciliationRatePct={executiveSummary.reconciliationRatePct}
@@ -1197,25 +1189,34 @@ export const HarbourWorkspace: React.FC<{
               </span>
             </div>
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 divide-y sm:divide-y-0 sm:divide-x divide-[var(--border-hair)]">
-              {executiveSummary.pipeline.map((stage, idx) => (
-                <div key={stage.id} className="px-5 py-4 flex flex-col gap-1 min-w-0">
-                  <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--text-muted)] truncate">
-                    <span className="font-mono-code text-[11px] text-[var(--brand)] font-semibold shrink-0">
-                      0{idx + 1}
-                    </span>
-                    <span className="truncate">{stage.label}</span>
-                  </div>
-                  <div className="flex items-baseline gap-1.5 min-w-0">
-                    <span className="text-[18px] font-bold tabular-nums tracking-[-0.02em] text-[var(--text-primary)]">
-                      {stage.count}
-                    </span>
-                    <span className="text-[12px] font-medium text-[var(--text-secondary)] truncate">
-                      {stage.secondaryValue}
-                    </span>
-                  </div>
-                  <p className="text-[11.5px] text-[var(--text-muted)] truncate">{stage.detail}</p>
-                </div>
-              ))}
+              {executiveSummary.pipeline.map((stage, idx) => {
+                const targetTab: 'today' | 'masterdata' | 'accounting' | 'reports' | 'audit' =
+                  idx >= 3 ? 'accounting' : idx === 2 ? 'reports' : 'today';
+                return (
+                  <button
+                    key={stage.id}
+                    type="button"
+                    onClick={() => setActiveTab(targetTab)}
+                    className="harbour-press px-5 py-4 flex flex-col gap-1 min-w-0 text-left hover:bg-[var(--bg-tint)]/70 cursor-pointer"
+                  >
+                    <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--text-muted)] truncate">
+                      <span className="font-mono-code text-[11px] text-[var(--brand)] font-semibold shrink-0">
+                        0{idx + 1}
+                      </span>
+                      <span className="truncate">{stage.label}</span>
+                    </div>
+                    <div className="flex items-baseline gap-1.5 min-w-0">
+                      <span className="text-[18px] font-bold tabular-nums tracking-[-0.02em] text-[var(--text-primary)]">
+                        {stage.count}
+                      </span>
+                      <span className="text-[12px] font-medium text-[var(--text-secondary)] truncate">
+                        {stage.secondaryValue}
+                      </span>
+                    </div>
+                    <p className="text-[11.5px] text-[var(--text-muted)] truncate">{stage.detail}</p>
+                  </button>
+                );
+              })}
             </div>
           </section>
 
@@ -1472,14 +1473,14 @@ export const HarbourWorkspace: React.FC<{
       )}
 
       {activeTab === 'masterdata' && (
-        <div className="flex flex-col gap-5">
+        <div key="tab-masterdata" className="flex flex-col gap-5 animate-tab-panel-in">
           <MasterdataCsvPanel data={data} token={token} onRefresh={onRefresh} />
           <NotificationTemplatesPanel token={token} />
         </div>
       )}
 
       {activeTab === 'accounting' && (
-        <div className="flex flex-col gap-5">
+        <div key="tab-accounting" className="flex flex-col gap-5 animate-tab-panel-in">
             <BeneficiaryBankAccountsPanel data={data} token={token} onRefresh={onRefresh} />
 
             <BonusEscrowReleasePanel token={token} onRefresh={onRefresh} />
@@ -1636,7 +1637,7 @@ export const HarbourWorkspace: React.FC<{
                   <form
                     onSubmit={handleRequestReversal}
                     data-testid="request-reversal-form"
-                    className="p-3.5 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] grid grid-cols-1 md:grid-cols-12 gap-3 items-end"
+                    className="p-3.5 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] grid grid-cols-1 md:grid-cols-12 gap-3 items-end animate-tab-panel-in"
                   >
                     <div className="md:col-span-4">
                       <Select
@@ -1711,7 +1712,7 @@ export const HarbourWorkspace: React.FC<{
       )}
 
       {activeTab === 'reports' && (
-        <div className="flex flex-col gap-6">
+        <div key="tab-reports" className="flex flex-col gap-5 animate-tab-panel-in">
           <ReportsShadowPanel data={data} token={token} />
           <Card
             title="Statutory Compliance Exports & Auctioneer Return"
@@ -1749,7 +1750,7 @@ export const HarbourWorkspace: React.FC<{
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div className="p-5 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase text-[var(--text-secondary)]">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
                     Licensed Auctioneer Return
                   </span>
                   <Badge tone="ok" label="READY" />
@@ -1768,7 +1769,7 @@ export const HarbourWorkspace: React.FC<{
 
               <div className="p-5 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-bold uppercase text-[var(--text-secondary)]">
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
                     HMS Daily Apportionment & Escrow Certificate
                   </span>
                   <Badge tone="ok" label="SHA-256 ANCHORED" />
@@ -1787,7 +1788,7 @@ export const HarbourWorkspace: React.FC<{
       )}
 
       {activeTab === 'audit' && (
-        <div className="flex flex-col gap-6">
+        <div key="tab-audit" className="flex flex-col gap-5 animate-tab-panel-in">
           <OperatorManagementPanel token={token} onRefresh={onRefresh} />
           <AdminSessionHistoryCard
             token={token}

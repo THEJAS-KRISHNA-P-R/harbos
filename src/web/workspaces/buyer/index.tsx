@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Gavel, FileDown, Printer, Minus, Plus, ArchiveRestore, Radio, Timer, Truck } from 'lucide-react';
+import { Gavel, FileDown, Printer, Minus, Plus, ArchiveRestore, Radio, Timer, Truck, ShieldCheck } from 'lucide-react';
 import {
   Button,
   Card,
@@ -420,7 +420,7 @@ export const BuyerWorkspace: React.FC<{
     <div className="flex flex-col gap-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
         <div className="min-w-0">
-          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate">
+          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate text-balance-heading">
             {t('workspaces.buyerTitle')}
           </h1>
           <p className="text-[12.5px] text-[var(--text-muted)] mt-1 truncate">
@@ -472,8 +472,8 @@ export const BuyerWorkspace: React.FC<{
         className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] overflow-hidden"
       >
         <div className="p-5 sm:p-6 flex flex-col gap-1">
-          <div className="inline-flex items-center gap-2 text-[12px] font-medium text-[var(--text-muted)]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--decor-aqua)] shrink-0" aria-hidden="true" />
+          <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)]">
+            <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
             <span>{t('workspaces.buyerLimitHero')}</span>
           </div>
           <p
@@ -514,7 +514,7 @@ export const BuyerWorkspace: React.FC<{
         <section
           aria-label="Live lot currently on the auction block"
           data-testid="buyer-live-block-card"
-          className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--brand)]/40 shadow-[var(--shadow-card)] p-5 flex flex-col gap-3.5"
+          className="animate-tab-panel-in rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--brand)]/40 shadow-[var(--shadow-card)] p-5 flex flex-col gap-3.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -555,7 +555,7 @@ export const BuyerWorkspace: React.FC<{
                   aria-label="Select auction floor"
                   value={selectedFloorId || floor?.floorId || ''}
                   onChange={(e) => setSelectedFloorId(e.target.value)}
-                  className="h-8 px-2 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] text-xs font-semibold text-[var(--text-primary)]"
+                  className="h-8 px-2 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] text-xs font-semibold text-[var(--text-primary)] transition-colors focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
                 >
                   {floors.map((f) => (
                     <option key={f.floorId ?? f.floorCode} value={f.floorId ?? ''}>
@@ -628,7 +628,7 @@ export const BuyerWorkspace: React.FC<{
               onClick={() =>
                 setBidPriceRupees((prev) => String(Math.max(50, (Number(prev) || 500) - 10)))
               }
-              className="w-8 h-8 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+              className="harbour-press harbour-hit-target w-8 h-8 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer transition-colors"
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
@@ -637,7 +637,7 @@ export const BuyerWorkspace: React.FC<{
               aria-label="Remote bid rupees per kg"
               value={bidPriceRupees}
               onChange={(e) => setBidPriceRupees(e.target.value)}
-              className="w-20 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)]"
+              className="w-20 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)] transition-colors focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
             />
             <button
               type="button"
@@ -645,7 +645,7 @@ export const BuyerWorkspace: React.FC<{
               onClick={() =>
                 setBidPriceRupees((prev) => String((Number(prev) || 500) + 10))
               }
-              className="w-8 h-8 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+              className="harbour-press harbour-hit-target w-8 h-8 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
@@ -659,7 +659,7 @@ export const BuyerWorkspace: React.FC<{
               onClick={() =>
                 setBidBoxes((prev) => String(Math.max(1, (Number(prev) || 1) - 1)))
               }
-              className="w-8 h-8 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+              className="harbour-press harbour-hit-target w-8 h-8 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer transition-colors"
             >
               <Minus className="w-3.5 h-3.5" />
             </button>
@@ -669,7 +669,7 @@ export const BuyerWorkspace: React.FC<{
               min={1}
               value={bidBoxes}
               onChange={(e) => setBidBoxes(e.target.value)}
-              className="w-14 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)]"
+              className="w-14 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)] transition-colors focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
             />
             <button
               type="button"
@@ -677,7 +677,7 @@ export const BuyerWorkspace: React.FC<{
               onClick={() =>
                 setBidBoxes((prev) => String((Number(prev) || 1) + 1))
               }
-              className="w-8 h-8 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer active:translate-y-[0.5px] transition-all"
+              className="harbour-press harbour-hit-target w-8 h-8 rounded-[var(--radius-control)] bg-white border border-[var(--border-hair)] text-[var(--brand)] hover:border-[var(--navy-300)] hover:bg-[var(--tint-hover)] shadow-[var(--shadow-btn)] inline-flex items-center justify-center cursor-pointer transition-colors"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>

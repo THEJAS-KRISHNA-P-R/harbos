@@ -575,7 +575,7 @@ export const WorkspaceSkeleton: React.FC<{
       aria-label={label}
       data-testid="workspace-skeleton"
       data-workspace={preset.kind}
-      className="flex flex-col gap-4 sm:gap-5"
+      className="flex flex-col gap-4 sm:gap-5 skeleton-reveal-delayed"
     >
       <span className="sr-only">{label}</span>
 

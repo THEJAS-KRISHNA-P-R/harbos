@@ -348,8 +348,10 @@ export const HarbourClearingCharts: React.FC<{
               </div>
               <div className="h-2 w-full rounded-[var(--radius-pill)] bg-[var(--bg-sunken)] overflow-hidden">
                 <div
-                  className="h-full rounded-[var(--radius-pill)] bg-[var(--status-ok)] transition-all duration-300"
-                  style={{ width: `${Math.min(100, Math.max(4, reconciliationRatePct))}%` }}
+                  className="h-full w-full origin-left rounded-[var(--radius-pill)] bg-[var(--status-ok)] transition-transform duration-300"
+                  style={{
+                    transform: `scaleX(${Math.min(1, Math.max(0.04, reconciliationRatePct / 100))})`,
+                  }}
                 />
               </div>
             </div>

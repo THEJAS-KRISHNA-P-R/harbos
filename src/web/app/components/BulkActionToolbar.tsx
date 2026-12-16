@@ -69,14 +69,14 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 shrink-0">
+      <div className="flex flex-wrap items-center gap-3 shrink-0">
         {onApproveSelected && (
           <button
             type="button"
             disabled={busy}
             data-testid="bulk-action-approve"
             onClick={onApproveSelected}
-            className="h-8 px-3.5 rounded-[var(--radius-control)] bg-white text-[var(--brand)] hover:bg-[var(--tint-hover)] font-extrabold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
+            className="harbour-press h-8.5 px-3.5 rounded-[var(--radius-control)] bg-white text-[var(--brand)] hover:bg-[var(--tint-hover)] font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed shadow-sm"
           >
             <CheckCircle2 className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{busy ? 'Processing…' : approveLabel}</span>
@@ -89,7 +89,7 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
             disabled={busy}
             data-testid="bulk-action-archive"
             onClick={onArchiveSelected}
-            className="h-8 px-3.5 rounded-[var(--radius-control)] bg-white/12 hover:bg-white/22 text-white border border-white/25 font-bold text-xs inline-flex items-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+            className="harbour-press h-8.5 px-3.5 rounded-[var(--radius-control)] bg-white/12 hover:bg-white/22 text-white border border-white/25 font-semibold text-xs inline-flex items-center gap-1.5 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
           >
             <Archive className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
             <span>{archiveLabel}</span>
@@ -103,7 +103,7 @@ export const BulkActionToolbar: React.FC<BulkActionToolbarProps> = ({
           onClick={onClearSelection}
           aria-label="Clear selection"
           title="Clear selection"
-          className="h-8 w-8 rounded-[var(--radius-control)] text-white/85 hover:text-white hover:bg-black/20 inline-flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+          className="harbour-press harbour-hit-target h-8 w-8 rounded-[var(--radius-control)] text-white/85 hover:text-white hover:bg-black/20 inline-flex items-center justify-center cursor-pointer disabled:opacity-50"
         >
           <X className="w-4 h-4" aria-hidden="true" />
         </button>

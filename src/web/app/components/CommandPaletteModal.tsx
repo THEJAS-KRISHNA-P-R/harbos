@@ -100,8 +100,6 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     activeEl?.scrollIntoView({ block: 'nearest' });
   }, [selectedIndex]);
 
-  if (!open) return null;
-
   const workspaceResults = items.filter((i) => i.category === 'WORKSPACE');
   const otherResults = items.filter((i) => i.category !== 'WORKSPACE');
   const orderedVisibleItems: ReadonlyArray<CommandPaletteItem> = [
@@ -133,29 +131,30 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         aria-selected={isSelected}
         onClick={() => onExecuteItem(item)}
         onMouseEnter={() => setSelectedIndex(flatIndex)}
-        className={`w-full p-3 rounded-[var(--radius-card)] border text-left flex items-center justify-between gap-3 cursor-pointer transition-all ${
+        className={`harbour-press w-full px-3 py-2.5 rounded-[var(--radius-panel)] border text-left flex items-center justify-between gap-3 cursor-pointer ${
           isSelected
             ? 'bg-[var(--brand-soft)] border-[var(--brand)]'
-            : 'bg-[var(--bg-surface)] border-[var(--border-hair)] hover:border-[var(--border-strong)]'
+            : 'bg-[var(--bg-surface)] border-[var(--border-hair)] hover:border-[var(--navy-300)]'
         }`}
       >
         <div className="min-w-0">
           <div className="flex items-center gap-2">
-            <span className="text-[10px] font-bold font-mono-code uppercase px-2 py-0.5 rounded-[var(--radius-chip)] bg-[var(--bg-sunken)] text-[var(--text-secondary)] whitespace-nowrap shrink-0 leading-none">
-              {item.category === 'WORKSPACE' && groupLabel
-                ? groupLabel
-                : item.category.replace(/_/g, ' ')}
-            </span>
-            <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+            <span className="text-[12.5px] font-semibold text-[var(--text-primary)] truncate">
               {item.title}
             </span>
+            <span className="text-[11px] font-medium text-[var(--text-muted)] whitespace-nowrap shrink-0">
+              ·{' '}
+              {item.category === 'WORKSPACE' && groupLabel
+                ? groupLabel
+                : item.category.replace(/_/g, ' ').toLowerCase()}
+            </span>
             {isCurrentWorkspace && (
-              <span className="text-[10px] font-semibold text-[var(--brand)] shrink-0">
+              <span className="text-[11px] font-semibold text-[var(--brand)] shrink-0">
                 Current
               </span>
             )}
           </div>
-          <div className="text-[11px] text-[var(--text-secondary)] truncate mt-0.5">
+          <div className="text-[11.5px] text-[var(--text-secondary)] truncate mt-0.5">
             {item.subtitle}
           </div>
         </div>
@@ -226,7 +225,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               }
             }}
             placeholder="Quick jump to any workspace (Operations, Clearing, Governance) or search lots, batches…"
-            className="w-full h-9 pl-9 pr-3.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+            className="w-full h-10 pl-9 pr-3.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15 transition-colors"
           />
         </div>
 
@@ -241,7 +240,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               role="tab"
               aria-selected={scope === 'all'}
               onClick={() => setScope('all')}
-              className={`h-8 px-3 rounded-[var(--radius-chip)] text-xs font-semibold transition-colors cursor-pointer ${
+              className={`harbour-press h-8 px-3 rounded-[var(--radius-control)] text-xs font-semibold cursor-pointer ${
                 scope === 'all'
                   ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
                   : 'bg-[var(--bg-tint)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -254,7 +253,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               role="tab"
               aria-selected={scope === 'workspaces'}
               onClick={() => setScope('workspaces')}
-              className={`h-8 px-3 rounded-[var(--radius-chip)] text-xs font-semibold inline-flex items-center gap-1 transition-colors cursor-pointer ${
+              className={`harbour-press h-8 px-3 rounded-[var(--radius-control)] text-xs font-semibold inline-flex items-center gap-1 cursor-pointer ${
                 scope === 'workspaces'
                   ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
                   : 'bg-[var(--bg-tint)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -271,7 +270,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 aria-selected={scope === grp}
                 data-testid={`command-palette-group-${grp}`}
                 onClick={() => setScope(grp)}
-                className={`h-8 px-3 rounded-[var(--radius-chip)] text-xs font-semibold transition-colors cursor-pointer ${
+                className={`harbour-press h-8 px-3 rounded-[var(--radius-control)] text-xs font-semibold cursor-pointer ${
                   scope === grp
                     ? 'bg-[var(--brand)] text-[var(--brand-fg)]'
                     : 'bg-[var(--bg-tint)] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
@@ -283,7 +282,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           </div>
         )}
 
-        <div className="flex flex-col gap-2 max-h-80 overflow-y-auto pr-0.5">
+        <div className="flex flex-col gap-2 max-h-80 overflow-y-auto overscroll-contain pr-0.5">
           {orderedVisibleItems.length === 0 ? (
             <div className="p-6 text-center text-xs text-[var(--text-muted)]">
               No workspaces, lots, payout batches, or commands match &ldquo;{query}&rdquo;.
@@ -292,8 +291,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             <>
               {workspaceResults.length > 0 && (
                 <div className="flex flex-col gap-1.5">
-                  <div className="px-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
-                    Quick Jump · Workspaces
+                  <div className="px-1 text-[11px] font-semibold text-[var(--text-muted)]">
+                    Workspaces
                   </div>
                   {workspaceResults.map((item, idx) => renderItemRow(item, idx))}
                 </div>
@@ -301,7 +300,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
               {otherResults.length > 0 && (
                 <div className="flex flex-col gap-1.5 pt-1">
-                  <div className="px-1 text-[10px] font-bold uppercase tracking-[0.08em] text-[var(--text-muted)]">
+                  <div className="px-1 text-[11px] font-semibold text-[var(--text-muted)]">
                     Actions & Records
                   </div>
                   {otherResults.map((item, idx) =>

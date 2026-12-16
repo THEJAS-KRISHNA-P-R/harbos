@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Volume2, FileDown, CheckCircle2, Anchor, Printer, ArchiveRestore } from 'lucide-react';
+import { Volume2, FileDown, CheckCircle2, Anchor, Printer, ArchiveRestore, ShieldCheck } from 'lucide-react';
 import {
   Button,
   Card,
@@ -259,7 +259,7 @@ export const FisherWorkspace: React.FC<{
     <div className="flex flex-col gap-5">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate">
+          <h1 className="text-[20px] sm:text-[22px] leading-tight font-bold text-[var(--text-primary)] tracking-[-0.025em] truncate text-balance-heading">
             {t('workspaces.fisherTitle')}
           </h1>
           <p className="text-[12.5px] text-[var(--text-muted)] mt-1 truncate">
@@ -267,7 +267,7 @@ export const FisherWorkspace: React.FC<{
             {vessel ? ` · ${vessel.vessel_name_en} (${vessel.registration_no})` : ''}
           </p>
         </div>
-        <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
           <Button
             variant="primary"
             size="sm"
@@ -287,7 +287,7 @@ export const FisherWorkspace: React.FC<{
             {locale === 'ml' ? 'Listen (EN)' : 'കേൾക്കുക (മലയാളം)'}
           </Button>
           <Button
-            variant="secondary"
+            variant="outline"
             size="sm"
             icon={<Printer className="w-3.5 h-3.5" />}
             onClick={() => {
@@ -298,7 +298,7 @@ export const FisherWorkspace: React.FC<{
             {t('actions.printSettlement')}
           </Button>
           <Button
-            variant="secondary"
+            variant="outline"
             size="sm"
             data-testid="fisher-signed-pdf-btn"
             disabled={pdfBusy || !fisherman?.fisherman_id}
@@ -365,8 +365,8 @@ export const FisherWorkspace: React.FC<{
         className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] overflow-hidden"
       >
         <div className="p-5 sm:p-6 flex flex-col gap-1">
-          <div className="inline-flex items-center gap-2 text-[12px] font-medium text-[var(--text-muted)]">
-            <span className="w-1.5 h-1.5 rounded-full bg-[var(--decor-aqua)] shrink-0" aria-hidden="true" />
+          <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)]">
+            <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
             <span>{t('workspaces.fisherHeroLabel')}</span>
           </div>
           <p
@@ -524,12 +524,12 @@ export const FisherWorkspace: React.FC<{
           ) : undefined
         }
         sunkenFooter={
-          <div className="flex items-center justify-between">
-            <span className="flex items-center gap-1.5">
-              <CheckCircle2 className="w-4 h-4 text-[var(--brand)]" />
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="flex items-center gap-1.5 min-w-0">
+              <CheckCircle2 className="w-4 h-4 text-[var(--brand)] shrink-0" />
               <span>Protected under {ACT_16_2021_CITATIONS.UNAUTHORIZED_DEDUCTION_PROHIBITION}: Zero unauthorized deductions</span>
             </span>
-            <span className="flex items-center gap-1 font-mono-code">
+            <span className="flex items-center gap-1 font-mono-code shrink-0">
               <Anchor className="w-3.5 h-3.5" />
               <span>{vessel?.registration_no}</span>
             </span>

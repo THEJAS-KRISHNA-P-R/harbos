@@ -1355,7 +1355,7 @@ export const App: React.FC = () => {
         }}
         aria-label={locale === 'en' ? 'Switch to Malayalam' : 'Switch to English'}
         title={locale === 'en' ? 'Switch to Malayalam (മലയാളം)' : 'Switch to English'}
-        className="h-8 px-2.5 rounded-[var(--radius-control)] bg-transparent hover:bg-[var(--tint-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 text-[12.5px] font-medium cursor-pointer shrink-0 transition-colors"
+        className="harbour-press harbour-hit-target h-8 px-2.5 rounded-[var(--radius-control)] bg-transparent hover:bg-[var(--tint-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] inline-flex items-center justify-center gap-1.5 text-[12.5px] font-medium cursor-pointer shrink-0 whitespace-nowrap"
       >
         <Languages className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" aria-hidden="true" />
         <span>{locale === 'en' ? 'മലയാളം' : 'EN'}</span>
@@ -1371,9 +1371,13 @@ export const App: React.FC = () => {
         }}
         aria-label="Open Command Palette"
         title="Command Palette (⌘K)"
-        className="hidden sm:inline-flex h-8 w-8 rounded-[var(--radius-control)] bg-transparent hover:bg-[var(--tint-hover)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] items-center justify-center cursor-pointer shrink-0 transition-colors"
+        className="harbour-press harbour-hit-target hidden sm:inline-flex h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-tint)] hover:bg-[var(--tint-hover-strong)] border border-[var(--border-hair)] text-[var(--text-secondary)] hover:text-[var(--text-primary)] items-center justify-center gap-2 text-[12px] font-medium cursor-pointer shrink-0 whitespace-nowrap"
       >
-        <Search className="w-4 h-4" />
+        <Search className="w-3.5 h-3.5 text-[var(--text-muted)] shrink-0" aria-hidden="true" />
+        <span className="hidden lg:inline">Quick jump</span>
+        <kbd className="hidden lg:inline font-mono-code text-[10.5px] text-[var(--text-muted)]">
+          ⌘K
+        </kbd>
       </button>
 
       {screenMode === 'workspace' && (
@@ -1387,16 +1391,16 @@ export const App: React.FC = () => {
         </div>
       )}
 
-      <span className="hidden sm:block h-4 w-px bg-[var(--border-hair)] mx-1 shrink-0" aria-hidden="true" />
+      <span className="hidden sm:block h-4 w-px bg-[var(--border-hair)] mx-0.5 shrink-0" aria-hidden="true" />
 
       {canAccessLedger && (
         <button
           type="button"
           onClick={() => setLedgerDrawerOpen(true)}
           aria-label="Open Ledger Inspector"
-          className="hidden sm:inline-flex h-8 px-3 rounded-[var(--radius-control)] bg-[var(--brand-soft)] hover:bg-[var(--navy-100)] text-[var(--brand)] items-center justify-center gap-1.5 text-[12.5px] font-semibold transition-colors cursor-pointer shrink-0"
+          className="harbour-press hidden sm:inline-flex h-8 px-3 rounded-[var(--radius-control)] bg-[var(--brand-soft)] hover:bg-[var(--navy-100)] text-[var(--brand)] items-center justify-center gap-1.5 text-[12.5px] font-semibold cursor-pointer shrink-0 whitespace-nowrap"
         >
-          <BookOpen className="w-3.5 h-3.5 shrink-0" />
+          <BookOpen className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
           <span>Ledger</span>
         </button>
       )}
@@ -1410,7 +1414,7 @@ export const App: React.FC = () => {
         }}
         title={`${shortOperatorName} (${activeRoleMeta.shortBadge})`}
         aria-label="Open Operator Profile & Session Settings"
-        className="ml-0.5 h-8 w-8 rounded-full bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-[11px] font-semibold inline-flex items-center justify-center transition-colors cursor-pointer shrink-0"
+        className="harbour-press harbour-hit-target ml-0.5 h-8 w-8 rounded-full bg-[var(--brand)] hover:bg-[var(--brand-hover)] text-white text-[11px] font-semibold inline-flex items-center justify-center cursor-pointer shrink-0"
       >
         {activeInitials}
       </button>
@@ -1730,83 +1734,85 @@ export const App: React.FC = () => {
               <WorkspaceSkeleton workspace={activeWorkspace} label={t('workspaces.loadingWorkspace')} />
             }
           >
-            {activeWorkspace === 'weighing' && (
-              <WeighingWorkspace
-                data={bootstrap}
-                token={token}
-                loading={false}
-                refreshing={bootstrapRefreshing || replayingQueue}
-                browserOnline={isOnline}
-                queuedWeighingCount={queuedWeighingCount}
-                onQueueWeighingAction={handleQueueWeighingAction}
-                onReplayQueue={
-                  activeTenantId
-                    ? () => replayPendingQueue(token, activeTenantId)
-                    : undefined
-                }
-                onRefresh={() => loadBootstrap(token)}
-              />
-            )}
-            {activeWorkspace === 'pit' && (
-              <PitWorkspace
-                data={bootstrap}
-                token={token}
-                realtimeTick={realtimeTick}
-                loading={false}
-                refreshing={bootstrapRefreshing}
-                onRefresh={() => loadBootstrap(token)}
-              />
-            )}
-            {activeWorkspace === 'buyer' && (
-              <BuyerWorkspace
-                data={bootstrap}
-                token={token}
-                realtimeTick={realtimeTick}
-                currentUserEntityRefId={user?.entityRefId ?? null}
-                loading={false}
-                refreshing={bootstrapRefreshing}
-                onRefresh={() => loadBootstrap(token)}
-              />
-            )}
-            {activeWorkspace === 'fisher' && (
-              <FisherWorkspace
-                data={bootstrap}
-                currentUserEntityRefId={user?.entityRefId ?? null}
-                loading={false}
-                refreshing={bootstrapRefreshing}
-              />
-            )}
-            {activeWorkspace === 'inspector' && (
-              <InspectorWorkspace
-                data={bootstrap}
-                token={token}
-                loading={false}
-                refreshing={bootstrapRefreshing}
-                onRefresh={() => loadBootstrap(token)}
-              />
-            )}
-            {activeWorkspace === 'harbour' && (
-              <HarbourWorkspace
-                data={bootstrap}
-                token={token}
-                loading={false}
-                refreshing={bootstrapRefreshing || replayingQueue}
-                browserOnline={isOnline}
-                queuedLedgerApprovalIds={queuedLedgerApprovalIds}
-                onQueueApproveLedger={handleQueueApproveLedger}
-                onRefresh={() => loadBootstrap(token)}
-              />
-            )}
-            {activeWorkspace === 'platform' && (
-              <PlatformWorkspace
-                data={bootstrap}
-                token={token}
-                loading={tenantSwitching}
-                onRefresh={() => loadBootstrap(token)}
-                onSwitchTenant={handleSwitchTenant}
-                onOpenOnboarding={() => setOnboardingOpen(true)}
-              />
-            )}
+            <div key={activeWorkspace} className="animate-workspace-enter min-w-0">
+              {activeWorkspace === 'weighing' && (
+                <WeighingWorkspace
+                  data={bootstrap}
+                  token={token}
+                  loading={false}
+                  refreshing={bootstrapRefreshing || replayingQueue}
+                  browserOnline={isOnline}
+                  queuedWeighingCount={queuedWeighingCount}
+                  onQueueWeighingAction={handleQueueWeighingAction}
+                  onReplayQueue={
+                    activeTenantId
+                      ? () => replayPendingQueue(token, activeTenantId)
+                      : undefined
+                  }
+                  onRefresh={() => loadBootstrap(token)}
+                />
+              )}
+              {activeWorkspace === 'pit' && (
+                <PitWorkspace
+                  data={bootstrap}
+                  token={token}
+                  realtimeTick={realtimeTick}
+                  loading={false}
+                  refreshing={bootstrapRefreshing}
+                  onRefresh={() => loadBootstrap(token)}
+                />
+              )}
+              {activeWorkspace === 'buyer' && (
+                <BuyerWorkspace
+                  data={bootstrap}
+                  token={token}
+                  realtimeTick={realtimeTick}
+                  currentUserEntityRefId={user?.entityRefId ?? null}
+                  loading={false}
+                  refreshing={bootstrapRefreshing}
+                  onRefresh={() => loadBootstrap(token)}
+                />
+              )}
+              {activeWorkspace === 'fisher' && (
+                <FisherWorkspace
+                  data={bootstrap}
+                  currentUserEntityRefId={user?.entityRefId ?? null}
+                  loading={false}
+                  refreshing={bootstrapRefreshing}
+                />
+              )}
+              {activeWorkspace === 'inspector' && (
+                <InspectorWorkspace
+                  data={bootstrap}
+                  token={token}
+                  loading={false}
+                  refreshing={bootstrapRefreshing}
+                  onRefresh={() => loadBootstrap(token)}
+                />
+              )}
+              {activeWorkspace === 'harbour' && (
+                <HarbourWorkspace
+                  data={bootstrap}
+                  token={token}
+                  loading={false}
+                  refreshing={bootstrapRefreshing || replayingQueue}
+                  browserOnline={isOnline}
+                  queuedLedgerApprovalIds={queuedLedgerApprovalIds}
+                  onQueueApproveLedger={handleQueueApproveLedger}
+                  onRefresh={() => loadBootstrap(token)}
+                />
+              )}
+              {activeWorkspace === 'platform' && (
+                <PlatformWorkspace
+                  data={bootstrap}
+                  token={token}
+                  loading={tenantSwitching}
+                  onRefresh={() => loadBootstrap(token)}
+                  onSwitchTenant={handleSwitchTenant}
+                  onOpenOnboarding={() => setOnboardingOpen(true)}
+                />
+              )}
+            </div>
           </React.Suspense>
         </ErrorBoundary>
       )}
