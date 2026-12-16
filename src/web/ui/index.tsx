@@ -25,7 +25,6 @@ import {
   stepSpring,
 } from '../lib/motion.ts';
 import {
-  HarbourCrestIcon,
   DockScaleIcon,
   AuctionGavelBellIcon,
   BuyerCrateEscrowIcon,
@@ -33,28 +32,14 @@ import {
   ThermometerFishGradeIcon,
   HarbourLedgerVaultIcon,
   StatutorySealIcon,
-  PelagicFishIcon,
-  TrawlerVesselIcon,
   type CustomIconProps,
 } from './custom-icons.tsx';
-import {
-  MaritimeCrestSvgEmblem,
-  HarbourQuayDawnSvgDecor,
-  DocksideWeighingScaleSvgDecor,
-  AuctionPitAmphitheatreSvgDecor,
-  StatutoryLedgerWaterfallSvgDecor,
-  ColdChainInspectorSvgDecor,
-  type SvgDecorProps,
-} from './svg-decor.tsx';
+import { MaritimeCrestSvgEmblem } from './svg-decor.tsx';
 import {
   SpeciesGlyphSprite,
   SpeciesGlyph,
   resolveSpeciesGlyphId,
-  DawnHarbourHeroScene,
-  WorkspaceHeaderIllustration,
-  MomentIllustrationScene,
   type KeralaSpeciesGlyphId,
-  type MomentIllustrationVariant,
 } from './illustrations/index.tsx';
 import { extractManglishName, humanizeCode } from '@web/lib/ui-formatters.ts';
 import {
@@ -129,7 +114,6 @@ export {
   type SkeletonCardGridVariant,
   type SkeletonCardGridColumns,
   type WorkspaceSkeletonKind,
-  HarbourCrestIcon,
   DockScaleIcon,
   AuctionGavelBellIcon,
   BuyerCrateEscrowIcon,
@@ -137,24 +121,12 @@ export {
   ThermometerFishGradeIcon,
   HarbourLedgerVaultIcon,
   StatutorySealIcon,
-  PelagicFishIcon,
-  TrawlerVesselIcon,
   type CustomIconProps,
   MaritimeCrestSvgEmblem,
-  HarbourQuayDawnSvgDecor,
-  DocksideWeighingScaleSvgDecor,
-  AuctionPitAmphitheatreSvgDecor,
-  StatutoryLedgerWaterfallSvgDecor,
-  ColdChainInspectorSvgDecor,
-  type SvgDecorProps,
   SpeciesGlyphSprite,
   SpeciesGlyph,
   resolveSpeciesGlyphId,
-  DawnHarbourHeroScene,
-  WorkspaceHeaderIllustration,
-  MomentIllustrationScene,
   type KeralaSpeciesGlyphId,
-  type MomentIllustrationVariant,
 };
 
 /* ============================================================================
@@ -457,55 +429,8 @@ export const Card: React.FC<CardProps> = ({
 };
 
 /* ============================================================================
- * 3b. PageHeader & Disclosure (Unified Executive Workspace Header + Smooth Accordion)
+ * 3b. Disclosure (Smooth CSS Grid-Rows Accordion)
  * ============================================================================ */
-export interface PageHeaderProps {
-  title: string;
-  subtitle?: string;
-  meta?: ReadonlyArray<string>;
-  actions?: React.ReactNode;
-  className?: string;
-}
-
-export const PageHeader: React.FC<PageHeaderProps> = ({
-  title,
-  subtitle,
-  meta,
-  actions,
-  className = '',
-}) => {
-  return (
-    <header
-      className={`flex flex-wrap items-start sm:items-end justify-between gap-3 pb-1 ${className}`}
-    >
-      <div className="min-w-0 flex-1">
-        <h1 className="text-[20px] sm:text-[22px] font-bold tracking-[-0.025em] text-[var(--text-primary)] leading-tight text-balance-heading">
-          {title}
-        </h1>
-        {subtitle && (
-          <p className="text-[13px] text-[var(--text-muted)] mt-0.5 leading-snug">
-            {subtitle}
-          </p>
-        )}
-        {meta && meta.length > 0 && (
-          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11.5px] font-medium text-[var(--text-muted)] tabular-nums">
-            {meta.map((entry, idx) => (
-              <React.Fragment key={`${entry}-${idx}`}>
-                {idx > 0 && <span aria-hidden="true">·</span>}
-                <span>{entry}</span>
-              </React.Fragment>
-            ))}
-          </div>
-        )}
-      </div>
-      {actions && (
-        <div className="flex flex-wrap items-center gap-2 shrink-0 max-w-full no-print">
-          {actions}
-        </div>
-      )}
-    </header>
-  );
-};
 
 export interface DisclosureProps {
   open: boolean;

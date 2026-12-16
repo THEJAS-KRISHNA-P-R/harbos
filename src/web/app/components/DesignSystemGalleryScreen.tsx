@@ -11,7 +11,6 @@ import {
   SkeletonCardGrid,
   SkeletonTable,
   WorkflowStepStrip,
-  HarbourCrestIcon,
   DockScaleIcon,
   AuctionGavelBellIcon,
   BuyerCrateEscrowIcon,
@@ -19,15 +18,20 @@ import {
   ThermometerFishGradeIcon,
   HarbourLedgerVaultIcon,
   StatutorySealIcon,
+  type DataTableColumn,
+} from '@web/ui/index.tsx';
+import {
+  HarbourCrestIcon,
   PelagicFishIcon,
   TrawlerVesselIcon,
+} from '@web/ui/custom-icons.tsx';
+import {
   HarbourQuayDawnSvgDecor,
   DocksideWeighingScaleSvgDecor,
   AuctionPitAmphitheatreSvgDecor,
   StatutoryLedgerWaterfallSvgDecor,
   ColdChainInspectorSvgDecor,
-  type DataTableColumn,
-} from '@web/ui/index.tsx';
+} from '@web/ui/svg-decor.tsx';
 import type { GoldenVectorRow } from '@web/app/components/LedgerInspectorDrawer.tsx';
 
 export interface DesignSystemGalleryScreenProps {

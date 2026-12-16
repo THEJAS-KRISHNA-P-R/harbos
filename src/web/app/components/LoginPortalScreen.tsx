@@ -1,14 +1,15 @@
 import React, { useEffect, useState } from 'react';
 import { Anchor, ArrowLeft, ArrowRight, MessageSquareText, ShieldCheck } from 'lucide-react';
-import {
-  Button,
-  Input,
-  Toast,
-  MaritimeCrestSvgEmblem,
-  DawnHarbourHeroScene,
-} from '@web/ui/index.tsx';
+import { Toast, MaritimeCrestSvgEmblem } from '@web/ui/index.tsx';
 import { useI18n } from '@web/i18n/index.tsx';
 import { apiRequest, type SessionUser } from '@web/lib/api.ts';
+import {
+  FluidOceanBackdrop,
+  Harbour3DStage,
+  OtpKeycapSlots,
+  TactileButton3D,
+  TactileInput3D,
+} from './Portal3DPrimitives.tsx';
 
 export interface FirstRunCompletePayload {
   accessToken: string;
@@ -56,7 +57,6 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
   const [editingNumber, setEditingNumber] = useState(false);
   const otpStep = (Boolean(authSuccess) || Boolean(devEchoOtp)) && !editingNumber;
 
-  // First-run zero-seed initialization detection
   const [setupStatus, setSetupStatus] = useState<'checking' | 'needs_setup' | 'initialized'>('checking');
   const [harbourNameEn, setHarbourNameEn] = useState('');
   const [shortCode, setShortCode] = useState('');
@@ -146,295 +146,256 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
   };
 
   return (
-    <div className="min-h-screen min-h-[100dvh] flex flex-col lg:grid lg:grid-cols-12 bg-[var(--bg-app)] text-[var(--text-primary)]">
-      {/* Left Brand Panel (Desktop 5 cols) / Top Hero Header (Mobile & Tablet) */}
-      <header className="lg:col-span-5 harbour-hero-gradient text-white rounded-b-[28px] lg:rounded-none px-6 pt-[calc(20px+env(safe-area-inset-top))] pb-14 sm:pb-16 lg:py-12 lg:px-10 xl:px-12 flex flex-col items-center lg:items-start lg:justify-between">
-        <div className="w-full max-w-[460px] lg:max-w-none flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <span className="w-9 h-9 rounded-[var(--radius-control)] bg-white text-[var(--brand)] inline-flex items-center justify-center shadow-md">
-              <MaritimeCrestSvgEmblem size={30} className="shadow-none" />
+    <div className="portal-fluid-canvas relative min-h-screen min-h-[100dvh] flex flex-col text-[var(--text-primary)] overflow-x-clip">
+      <FluidOceanBackdrop />
+
+      {/* Minimal Floating Top Bar */}
+      <header className="relative z-10 w-full max-w-6xl mx-auto px-5 sm:px-8 pt-[calc(18px+env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-4">
+        <div className="flex items-center gap-3">
+          <span className="portal-3d-crest w-10 h-10 rounded-xl inline-flex items-center justify-center shrink-0">
+            <MaritimeCrestSvgEmblem size={28} className="shadow-none" />
+          </span>
+          <div className="leading-tight">
+            <span className="text-base font-extrabold tracking-tight text-[var(--text-primary)] block">
+              HarbourOS
             </span>
-            <div>
-              <span className="text-lg font-extrabold tracking-tight text-white block leading-none">
-                HarbourOS
-              </span>
-              <span className="hidden lg:block text-[11px] font-medium text-[var(--hero-ink-soft)] mt-0.5">
-                {t('login.harbour')}
-              </span>
-            </div>
+            <span className="text-[11px] font-medium text-[var(--text-muted)] block">
+              {t('login.harbour')}
+            </span>
           </div>
         </div>
-
-        <div className="w-full max-w-[420px] flex flex-col items-center lg:items-start mt-5 lg:mt-0">
-          <DawnHarbourHeroScene className="opacity-95 lg:w-[260px]" />
-          <p className="mt-4 lg:hidden text-[11px] font-semibold tracking-[0.08em] text-[var(--hero-ink-soft)]">
-            {t('login.harbour')}
-          </p>
-          <h2 className="mt-1.5 lg:mt-6 max-w-[360px] text-center lg:text-left text-[15px] lg:text-[24px] font-semibold lg:font-bold leading-snug tracking-[-0.02em] text-white text-balance-heading">
-            {t('login.tagline')}
-          </h2>
-
-          <dl className="hidden lg:grid grid-cols-1 gap-3.5 mt-8 pt-6 border-t border-white/15 w-full text-left">
-            <div>
-              <dt className="text-[12.5px] font-semibold text-white">
-                Act 16 Double-Entry Clearing
-              </dt>
-              <dd className="text-[12px] text-[var(--hero-ink-sub)] mt-0.5 leading-relaxed">
-                Exact 95 / 5 statutory settlement waterfall with SHA-256 hash-chained audit integrity.
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[12.5px] font-semibold text-white">
-                Dockside Offline Queue & Live Scale Sync
-              </dt>
-              <dd className="text-[12px] text-[var(--hero-ink-sub)] mt-0.5 leading-relaxed">
-                Capture crate weights and auction hammer bids on the quay with automatic replay.
-              </dd>
-            </div>
-            <div>
-              <dt className="text-[12.5px] font-semibold text-white">
-                Dual-Key Governance & Role Isolation
-              </dt>
-              <dd className="text-[12px] text-[var(--hero-ink-sub)] mt-0.5 leading-relaxed">
-                Row-level tenant isolation across weighing, QC, pit pad, clearing, and passbooks.
-              </dd>
-            </div>
-          </dl>
-        </div>
-
-        <p className="hidden lg:flex items-center gap-2 text-[11.5px] text-[var(--hero-ink-soft)]">
-          <ShieldCheck className="w-4 h-4 shrink-0" aria-hidden="true" />
-          <span>Kerala Marine Fishing Regulation · Statutory Clearing Engine</span>
-        </p>
+        {user && (
+          <button
+            type="button"
+            onClick={onBackToWorkspace}
+            className="harbour-press min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/75 cursor-pointer"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" /> {t('login.backToWorkspace')}
+          </button>
+        )}
       </header>
 
-      {/* Right Workspace Entry Panel (Desktop 7 cols) / Overlapping Card (Mobile) */}
-      <main className="flex-1 lg:col-span-7 w-full max-w-[460px] lg:max-w-none mx-auto -mt-8 lg:mt-0 px-4 sm:px-6 lg:px-12 pb-[calc(24px+env(safe-area-inset-bottom))] lg:py-10 flex flex-col items-center justify-start lg:justify-center gap-4">
-        <div className="w-full max-w-[448px] flex flex-col gap-4 animate-workspace-enter">
-          {setupStatus === 'needs_setup' ? (
-            <section
-              aria-labelledby="setup-title"
-              className="rounded-[var(--radius-hero)] lg:rounded-[20px] bg-[var(--bg-surface)] border border-[var(--border-hair)] shadow-[var(--shadow-overlay)] lg:shadow-[var(--shadow-card)] p-5 sm:p-7 flex flex-col gap-5"
-            >
-              <div>
-                <h1 id="setup-title" className="text-[22px] sm:text-[24px] font-bold tracking-[-0.025em] text-[var(--text-primary)] text-balance-heading">
-                  Initialize Your Harbour
-                </h1>
-                <p className="mt-1.5 text-[13px] text-[var(--text-secondary)] leading-relaxed">
-                  Create your first fishing harbour tenant and primary administrator account. This setup locks permanently once completed.
-                </p>
+      {/* Centered Fluid 3D Stage & Tactile Entry Surface */}
+      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 pt-6 pb-[calc(44px+env(safe-area-inset-bottom))] sm:py-8 flex items-center justify-center">
+        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
+          <div className="hidden lg:block lg:col-span-6">
+            <Harbour3DStage tagline={t('login.tagline')} />
+          </div>
+
+          <div className="lg:col-span-6 w-full max-w-md mx-auto flex flex-col gap-4 animate-workspace-enter">
+            {setupStatus === 'checking' ? (
+              <div
+                aria-busy="true"
+                aria-label="Checking harbour status"
+                className="portal-3d-card rounded-2xl p-6 sm:p-8 min-h-[296px] flex flex-col justify-center gap-4"
+              >
+                <div className="h-7 w-44 rounded-lg bg-[var(--bg-sunken)] animate-pulse" />
+                <div className="h-4 w-64 rounded bg-[var(--bg-sunken)] animate-pulse" />
+                <div className="h-11 w-full rounded-xl bg-[var(--bg-sunken)] animate-pulse mt-2" />
+                <div className="h-11 w-full rounded-xl bg-[var(--bg-sunken)] animate-pulse" />
               </div>
+            ) : setupStatus === 'needs_setup' ? (
+              <section
+                aria-labelledby="setup-title"
+                className="portal-3d-card rounded-2xl p-6 sm:p-8 flex flex-col gap-5"
+              >
+                <div>
+                  <h1
+                    id="setup-title"
+                    className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)] text-balance-heading"
+                  >
+                    Initialize Your Harbour
+                  </h1>
+                  <p className="mt-1.5 text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                    Create your first fishing harbour tenant and primary administrator account.
+                  </p>
+                </div>
 
-              {setupError && (
-                <Toast
-                  tone="danger"
-                  title="Setup validation failed"
-                  message={setupError}
-                  onDismiss={() => setSetupError(null)}
-                />
-              )}
+                {setupError && (
+                  <Toast
+                    tone="danger"
+                    title="Setup validation failed"
+                    message={setupError}
+                    onDismiss={() => setSetupError(null)}
+                  />
+                )}
 
-              <form onSubmit={(e) => void handleFirstRunSubmit(e)} className="flex flex-col gap-3.5">
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-                  <div className="sm:col-span-2">
-                    <Input
-                      label="Fishing Harbour Name"
-                      dockSize
-                      placeholder="e.g. Cochin Fisheries Harbour"
-                      value={harbourNameEn}
-                      onChange={(e) => setHarbourNameEn(e.target.value)}
+                <form onSubmit={(e) => void handleFirstRunSubmit(e)} className="flex flex-col gap-3.5">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
+                    <div className="sm:col-span-2">
+                      <TactileInput3D
+                        label="Fishing Harbour Name"
+                        placeholder="e.g. Cochin Fisheries Harbour"
+                        value={harbourNameEn}
+                        onChange={(e) => setHarbourNameEn(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <TactileInput3D
+                      label="Short Code"
+                      mono
+                      maxLength={6}
+                      placeholder="KCH"
+                      value={shortCode}
+                      onChange={(e) => setShortCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
                       required
                     />
                   </div>
-                  <Input
-                    label="Short Code (2–6)"
-                    dockSize
-                    mono
-                    maxLength={6}
-                    placeholder="e.g. KCH"
-                    value={shortCode}
-                    onChange={(e) => setShortCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                  <TactileInput3D
+                    label="Primary Administrator Name"
+                    placeholder="Full name"
+                    value={adminFullName}
+                    onChange={(e) => setAdminFullName(e.target.value)}
                     required
                   />
-                </div>
-                <Input
-                  label="Primary Administrator Name"
-                  dockSize
-                  placeholder="Full name"
-                  value={adminFullName}
-                  onChange={(e) => setAdminFullName(e.target.value)}
-                  required
-                />
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                  <Input
-                    label="Administrator Mobile (E.164)"
-                    dockSize
-                    mono
-                    type="tel"
-                    inputMode="tel"
-                    placeholder="+919847000001"
-                    value={adminPhoneE164}
-                    onChange={(e) => setAdminPhoneE164(e.target.value)}
-                    required
-                  />
-                  <Input
-                    label="Supervisor Dual-Key PIN"
-                    dockSize
-                    mono
-                    type="password"
-                    inputMode="numeric"
-                    minLength={4}
-                    placeholder="4+ digit PIN"
-                    value={supervisorPin}
-                    onChange={(e) => setSupervisorPin(e.target.value)}
-                    required
-                  />
-                </div>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="dock"
-                  className="w-full mt-1 min-h-[44px]"
-                  loading={setupBusy}
-                  disabled={setupBusy}
-                  icon={<Anchor className="w-4 h-4" />}
-                >
-                  {setupBusy ? 'Initializing Harbour…' : 'Initialize Harbour & Sign In'}
-                </Button>
-              </form>
-
-              <p className="flex items-start gap-2 text-xs text-[var(--text-muted)] pt-1 border-t border-[var(--border-hair)]">
-                <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[var(--decor-aqua)]" aria-hidden="true" />
-                <span>
-                  Zero pre-loaded sample data. All masterdata, lots, and ledger journals start clean for your harbour.
-                </span>
-              </p>
-            </section>
-          ) : (
-            <section
-              aria-labelledby="login-title"
-              className="rounded-[var(--radius-hero)] lg:rounded-[20px] bg-[var(--bg-surface)] border border-[var(--border-hair)] shadow-[var(--shadow-overlay)] lg:shadow-[var(--shadow-card)] p-5 sm:p-7 flex flex-col gap-5"
-            >
-              <div>
-                <h1 id="login-title" className="text-[22px] sm:text-[24px] font-bold tracking-[-0.025em] text-[var(--text-primary)] text-balance-heading">
-                  {t('login.welcome')}
-                </h1>
-                <p className="mt-1.5 text-[13px] text-[var(--text-secondary)] leading-relaxed">
-                  {t('login.subtitle')}
-                </p>
-              </div>
-
-              {authError && (
-                <Toast
-                  tone="danger"
-                  title="Couldn't sign you in"
-                  message={authError}
-                  onDismiss={onDismissAuthError}
-                />
-              )}
-
-              {!otpStep ? (
-                <form
-                  key="phone-step"
-                  onSubmit={(e) => {
-                    setEditingNumber(false);
-                    void onRequestOtp(e);
-                  }}
-                  className="flex flex-col gap-4 animate-tab-panel-in"
-                >
-                  <Input
-                    label={t('login.phoneLabel')}
-                    dockSize
-                    mono
-                    type="tel"
-                    inputMode="tel"
-                    autoComplete="tel"
-                    placeholder="+91 98765 43210"
-                    value={phoneInput}
-                    onChange={(e) => onChangePhoneInput(e.target.value)}
-                    hint={t('login.phoneHint')}
-                  />
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="dock"
-                    className="w-full min-h-[44px]"
-                    icon={<MessageSquareText className="w-4 h-4" />}
-                  >
-                    {t('login.sendCode')}
-                  </Button>
-                </form>
-              ) : (
-                <form
-                  key="otp-step"
-                  onSubmit={(e) => void onVerifyOtp(e)}
-                  className="flex flex-col gap-4 animate-tab-panel-in"
-                >
-                  <div className="flex items-center justify-between gap-3 rounded-[var(--radius-control)] bg-[var(--bg-tint)] border border-[var(--border-hair)] px-3.5 py-2.5">
-                    <div className="min-w-0">
-                      <div className="text-[11.5px] text-[var(--text-secondary)]">
-                        {t('login.codeSentTo')}
-                      </div>
-                      <div className="font-mono-code text-sm font-bold text-[var(--text-primary)] truncate">
-                        {phoneInput}
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setEditingNumber(true);
-                        onDismissAuthSuccess();
-                        onChangeOtpInput('');
-                      }}
-                      className="harbour-press shrink-0 min-h-[40px] px-2.5 rounded-[var(--radius-control)] text-xs font-semibold text-[var(--brand)] hover:bg-[var(--brand-soft)] cursor-pointer"
-                    >
-                      {t('login.changeNumber')}
-                    </button>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
+                    <TactileInput3D
+                      label="Administrator Mobile"
+                      mono
+                      type="tel"
+                      inputMode="tel"
+                      placeholder="+919847000001"
+                      value={adminPhoneE164}
+                      onChange={(e) => setAdminPhoneE164(e.target.value)}
+                      required
+                    />
+                    <TactileInput3D
+                      label="Supervisor PIN"
+                      mono
+                      type="password"
+                      inputMode="numeric"
+                      minLength={4}
+                      placeholder="4+ digit PIN"
+                      value={supervisorPin}
+                      onChange={(e) => setSupervisorPin(e.target.value)}
+                      required
+                    />
                   </div>
-                  <Input
-                    label={t('login.otpLabel')}
-                    dockSize
-                    mono
-                    inputMode="numeric"
-                    autoComplete="one-time-code"
-                    maxLength={6}
-                    placeholder="••••••"
-                    value={otpInput}
-                    onChange={(e) => onChangeOtpInput(e.target.value.replace(/\D/g, ''))}
-                  />
-                  {devEchoOtp && isDevSandbox && (
-                    <p className="text-xs rounded-[var(--radius-control)] bg-[var(--info-bg)] text-[var(--info)] px-3 py-2">
-                      Local OTP code: <span className="font-mono-code font-bold">{devEchoOtp}</span>
-                    </p>
-                  )}
-                  <Button
+                  <TactileButton3D
                     type="submit"
-                    variant="primary"
-                    size="dock"
-                    className="w-full min-h-[44px]"
-                    icon={<ArrowRight className="w-4 h-4" />}
+                    loading={setupBusy}
+                    disabled={setupBusy}
+                    icon={<Anchor className="w-4 h-4" />}
+                    className="mt-1"
                   >
-                    {t('login.verify')}
-                  </Button>
+                    {setupBusy ? 'Initializing Harbour…' : 'Initialize Harbour & Sign In'}
+                  </TactileButton3D>
                 </form>
-              )}
 
-              <p className="flex items-start gap-2 text-xs text-[var(--text-muted)] pt-1 border-t border-[var(--border-hair)]">
-                <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[var(--decor-aqua)]" aria-hidden="true" />
-                <span>{t('login.help')}</span>
-              </p>
-            </section>
-          )}
+                <p className="flex items-start gap-2 text-xs text-[var(--text-muted)] pt-3 border-t border-[var(--border-hair)]">
+                  <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[var(--decor-aqua)]" aria-hidden="true" />
+                  <span>Zero sample data preloaded. Every journal starts clean for your harbour.</span>
+                </p>
+              </section>
+            ) : (
+              <section
+                aria-labelledby="login-title"
+                className="portal-3d-card rounded-2xl p-6 sm:p-8 flex flex-col gap-5"
+              >
+                <div>
+                  <h1
+                    id="login-title"
+                    className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)] text-balance-heading"
+                  >
+                    {t('login.welcome')}
+                  </h1>
+                  <p className="mt-1.5 text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                    {t('login.subtitle')}
+                  </p>
+                </div>
 
-          {user && (
-            <button
-              type="button"
-              onClick={onBackToWorkspace}
-              className="harbour-press self-center min-h-[44px] inline-flex items-center gap-1.5 px-3 rounded-[var(--radius-control)] text-sm font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--tint-hover)] cursor-pointer"
-            >
-              <ArrowLeft className="w-4 h-4" /> {t('login.backToWorkspace')}
-            </button>
-          )}
+                {authError && (
+                  <Toast
+                    tone="danger"
+                    title="Couldn't sign you in"
+                    message={authError}
+                    onDismiss={onDismissAuthError}
+                  />
+                )}
+
+                {!otpStep ? (
+                  <form
+                    key="phone-step"
+                    onSubmit={(e) => {
+                      setEditingNumber(false);
+                      void onRequestOtp(e);
+                    }}
+                    className="flex flex-col gap-4 animate-tab-panel-in"
+                  >
+                    <TactileInput3D
+                      label={t('login.phoneLabel')}
+                      mono
+                      type="tel"
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="+91 98765 43210"
+                      value={phoneInput}
+                      onChange={(e) => onChangePhoneInput(e.target.value)}
+                      hint={t('login.phoneHint')}
+                    />
+                    <TactileButton3D
+                      type="submit"
+                      icon={<MessageSquareText className="w-4 h-4" />}
+                    >
+                      {t('login.sendCode')}
+                    </TactileButton3D>
+                  </form>
+                ) : (
+                  <form
+                    key="otp-step"
+                    onSubmit={(e) => void onVerifyOtp(e)}
+                    className="flex flex-col gap-4 animate-tab-panel-in"
+                  >
+                    <div className="flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-tint)] border border-[var(--border-hair)] px-3.5 py-2.5">
+                      <div className="min-w-0">
+                        <div className="text-[11px] text-[var(--text-secondary)]">
+                          {t('login.codeSentTo')}
+                        </div>
+                        <div className="font-mono-code text-sm font-bold text-[var(--text-primary)] truncate">
+                          {phoneInput}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setEditingNumber(true);
+                          onDismissAuthSuccess();
+                          onChangeOtpInput('');
+                        }}
+                        className="harbour-press shrink-0 min-h-[38px] px-2.5 rounded-lg text-xs font-semibold text-[var(--brand)] hover:bg-[var(--brand-soft)] cursor-pointer"
+                      >
+                        {t('login.changeNumber')}
+                      </button>
+                    </div>
+
+                    <OtpKeycapSlots
+                      label={t('login.otpLabel')}
+                      value={otpInput}
+                      onChange={onChangeOtpInput}
+                    />
+
+                    {devEchoOtp && isDevSandbox && (
+                      <p className="text-xs rounded-xl bg-[var(--info-bg)] text-[var(--info)] px-3.5 py-2">
+                        Local OTP code: <span className="font-mono-code font-bold">{devEchoOtp}</span>
+                      </p>
+                    )}
+
+                    <TactileButton3D
+                      type="submit"
+                      icon={<ArrowRight className="w-4 h-4" />}
+                    >
+                      {t('login.verify')}
+                    </TactileButton3D>
+                  </form>
+                )}
+
+                <p className="flex items-start gap-2 text-xs text-[var(--text-muted)] pt-3 border-t border-[var(--border-hair)]">
+                  <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[var(--decor-aqua)]" aria-hidden="true" />
+                  <span>{t('login.help')}</span>
+                </p>
+              </section>
+            )}
+          </div>
         </div>
       </main>
     </div>

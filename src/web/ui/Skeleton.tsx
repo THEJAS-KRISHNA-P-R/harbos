@@ -614,34 +614,18 @@ export const WorkspaceSkeleton: React.FC<{
         </div>
       )}
 
-      {/* Layout Variant 1: Desktop-first 2-column Office Grid (Harbour & Platform) */}
       {preset.layout === 'office-two-col' && (
-        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 sm:gap-5 items-start">
-          <div className="xl:col-span-8 flex flex-col gap-4 sm:gap-5 min-w-0">
+        <div className="grid grid-cols-1 xl:grid-cols-12 gap-4 items-start">
+          <div className="xl:col-span-8 flex flex-col gap-4 min-w-0">
             {preset.kind === 'platform' ? (
               <PerformanceDashboardSkeleton label={label} />
             ) : (
-              <>
-                <SkeletonCard showHeader showAction>
-                  <SkeletonTable
-                    rows={preset.primaryTableRows}
-                    columns={preset.primaryTableColumns}
-                  />
-                </SkeletonCard>
-                <SkeletonCard showHeader showAction>
-                  <SkeletonTable rows={3} columns={4} />
-                </SkeletonCard>
-              </>
+              <SkeletonCard showHeader showAction>
+                <SkeletonTable rows={preset.primaryTableRows} columns={preset.primaryTableColumns} />
+              </SkeletonCard>
             )}
           </div>
           <aside className="xl:col-span-4 flex flex-col gap-4 min-w-0">
-            <SkeletonCard showHeader>
-              <div className="flex flex-col gap-3">
-                <Skeleton className="h-10 w-full" />
-                <Skeleton className="h-10 w-full" />
-                <Skeleton variant="pill" className="h-10 w-full" />
-              </div>
-            </SkeletonCard>
             <SkeletonCard showHeader>
               <SkeletonList items={3} variant="activity" surface="sunken" />
             </SkeletonCard>
@@ -649,107 +633,33 @@ export const WorkspaceSkeleton: React.FC<{
         </div>
       )}
 
-      {/* Layout Variant 2: Auction Pit Split (Left lot/buyer card grids, Right spotlight + keypad) */}
       {preset.layout === 'pit-split' && (
-        <>
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
-            <div className="lg:col-span-7 flex flex-col gap-4">
-              <SkeletonCard showHeader>
-                <SkeletonCardGrid count={4} columns={2} variant="selectable" />
-              </SkeletonCard>
-              <SkeletonCard showHeader>
-                <SkeletonCardGrid count={2} columns={2} variant="alert" />
-              </SkeletonCard>
-            </div>
-            <div className="lg:col-span-5 flex flex-col gap-3">
-              <div className="rounded-[var(--radius-card)] bg-[var(--decor-aqua-soft)] border border-[var(--border-hair)] p-4 flex flex-col gap-3">
-                <div className="flex items-center justify-between gap-3">
-                  <Skeleton className="h-6 w-40" />
-                  <Skeleton variant="pill" className="h-6 w-20" />
-                </div>
-                <Skeleton className="h-10 w-44" />
-                <Skeleton className="h-9 w-full" />
-              </div>
-              <SkeletonCard showHeader>
-                <div className="flex flex-col gap-3">
-                  <Skeleton className="h-14 w-full" />
-                  <div className="grid grid-cols-3 gap-2">
-                    {Array.from({ length: 9 }).map((_, idx) => (
-                      <Skeleton key={idx} className="h-12 w-full" />
-                    ))}
-                  </div>
-                  <Skeleton variant="pill" className="h-12 w-full" />
-                </div>
-              </SkeletonCard>
-            </div>
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+          <div className="lg:col-span-7">
+            <SkeletonCard showHeader>
+              <SkeletonCardGrid count={4} columns={2} variant="selectable" />
+            </SkeletonCard>
           </div>
-          <SkeletonCard showHeader>
-            <SkeletonTable rows={3} columns={5} />
-          </SkeletonCard>
-        </>
-      )}
-
-      {/* Layout Variant 3: Hero Balance Card + Stacked Cards (Buyer & Fisher) */}
-      {preset.layout === 'hero-stack' && (
-        <>
-          <section className="rounded-[var(--radius-card)] bg-[var(--decor-aqua-soft)] border border-[var(--border-hair)] p-5 sm:p-6 flex flex-col gap-3">
-            <Skeleton className="h-4 w-44" />
-            <Skeleton className="h-12 w-56 max-w-full" />
-            <Skeleton variant="text" className="h-3.5 w-72 max-w-full" />
-            <div className="mt-2 pt-4 border-t border-[var(--border-hair)] grid grid-cols-2 sm:grid-cols-3 gap-3">
-              {Array.from({ length: preset.kind === 'buyer' ? 3 : 2 }).map((_, idx) => (
-                <div key={idx} className="flex flex-col gap-1.5">
-                  <Skeleton variant="text" className="h-3 w-24" />
-                  <Skeleton className="h-5 w-28" />
-                </div>
-              ))}
-            </div>
-          </section>
-          <SkeletonCard showHeader>
-            <SkeletonTable rows={preset.primaryTableRows} columns={preset.primaryTableColumns} />
-          </SkeletonCard>
-          <SkeletonCard showHeader>
-            {preset.kind === 'fisher' ? (
-              <SkeletonList items={4} variant="key-value" surface="sunken" />
-            ) : (
+          <div className="lg:col-span-5">
+            <SkeletonCard showHeader>
               <SkeletonTable rows={3} columns={4} />
-            )}
-          </SkeletonCard>
-        </>
+            </SkeletonCard>
+          </div>
+        </div>
       )}
 
-      {/* Layout Variant 4: Interactive Terminal Form + Registry Table (Weighing & Inspector) */}
-      {preset.layout === 'form-table' && (
+      {(preset.layout === 'hero-stack' || preset.layout === 'form-table' || preset.layout === 'generic') && (
         <>
-          <SkeletonCard showHeader>
-            <div className="flex flex-col gap-4">
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-              </div>
-              <SkeletonCardGrid count={4} columns={4} variant="tile" />
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full" />
-                <Skeleton className="h-12 w-full col-span-2 sm:col-span-1" />
-              </div>
-              <div className="flex justify-end gap-3 pt-1">
-                <Skeleton variant="pill" className="h-12 w-40" />
-                <Skeleton variant="pill" className="h-12 w-48" />
-              </div>
-            </div>
-          </SkeletonCard>
+          {preset.layout === 'hero-stack' && (
+            <section className="rounded-[var(--radius-card)] bg-[var(--decor-aqua-soft)] border border-[var(--border-hair)] p-5 flex flex-col gap-3">
+              <Skeleton className="h-4 w-44" />
+              <Skeleton className="h-10 w-56 max-w-full" />
+            </section>
+          )}
           <SkeletonCard showHeader>
             <SkeletonTable rows={preset.primaryTableRows} columns={preset.primaryTableColumns} />
           </SkeletonCard>
         </>
-      )}
-
-      {/* Generic Fallback */}
-      {preset.layout === 'generic' && (
-        <SkeletonCard showHeader>
-          <SkeletonTable rows={preset.primaryTableRows} columns={preset.primaryTableColumns} />
-        </SkeletonCard>
       )}
     </div>
   );
