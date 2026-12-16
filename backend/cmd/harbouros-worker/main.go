@@ -14,9 +14,11 @@ import (
 
 	"github.com/harbouros/backend/internal/config"
 	"github.com/harbouros/backend/internal/db"
+	"github.com/harbouros/backend/internal/modules/billing"
 	"github.com/harbouros/backend/internal/modules/notifications"
 	"github.com/harbouros/backend/internal/modules/payments"
 	"github.com/harbouros/backend/internal/observability"
+	"github.com/harbouros/backend/internal/worker"
 )
 
 const (
@@ -55,9 +57,11 @@ func main() {
 	reporter := observability.NewErrorReporter(cfg.SentryDSN, cfg.SentryEnvironment, cfg.SentryRelease, nil)
 	var notifSvc *notifications.Service
 	var paySvc *payments.Service
+	var scheduler *worker.Scheduler
 	if pools != nil {
 		notifSvc = notifications.NewService(pools, cfg, nil)
 		paySvc = payments.NewService(pools, cfg)
+		scheduler = worker.NewScheduler(pools, billing.NewService(pools), logger)
 	}
 
 	mux := http.NewServeMux()
@@ -140,6 +144,13 @@ func main() {
 					} else if expired > 0 {
 						hadWork = true
 						logger.Info("reconciled expired payment intents", "count", expired)
+					}
+					if scheduler != nil {
+						if ran, err := scheduler.RunDueJobs(tickCtx); err != nil {
+							reporter.CaptureException(tickCtx, err, map[string]string{"loop": "cron_scheduler"})
+						} else if ran {
+							hadWork = true
+						}
 					}
 				}()
 			}

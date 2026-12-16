@@ -1,0 +1,269 @@
+package worker
+
+import (
+	"context"
+	"log/slog"
+	"sync"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/harbouros/backend/internal/db"
+	"github.com/harbouros/backend/internal/modules/billing"
+	"github.com/harbouros/backend/internal/modules/common"
+)
+
+const (
+	// Distinct 64-bit PostgreSQL advisory lock keys so multiple harbouros-worker
+	// replicas never double-execute periodic cron tasks.
+	lockKeyBillingGrace int64 = 0x4841524200010001
+	lockKeyHousekeeping int64 = 0x4841524200010002
+)
+
+type GraceSweepSummary struct {
+	Acquired            bool
+	TenantsChecked      int
+	TransitionedToGrace int
+	Suspended           int
+}
+
+type HousekeepingSummary struct {
+	Acquired              bool
+	ExpiredChallenges     int64
+	ExpiredRefreshTokens  int64
+	ExpiredIdempotency    int64
+	ExpiredRateLimits     int64
+	CarriedOverUnsoldLots int64
+}
+
+type Scheduler struct {
+	Pools                *db.Pools
+	Billing              *billing.Service
+	Now                  func() time.Time
+	GraceInterval        time.Duration
+	HousekeepingInterval time.Duration
+	Logger               *slog.Logger
+
+	mu                 sync.Mutex
+	lastGraceRun       time.Time
+	lastHousekeepingAt time.Time
+}
+
+func NewScheduler(pools *db.Pools, billingSvc *billing.Service, logger *slog.Logger) *Scheduler {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	return &Scheduler{
+		Pools:                pools,
+		Billing:              billingSvc,
+		Now:                  time.Now,
+		GraceInterval:        1 * time.Hour,
+		HousekeepingInterval: 15 * time.Minute,
+		Logger:               logger,
+	}
+}
+
+func (s *Scheduler) now() time.Time {
+	if s.Now != nil {
+		return s.Now().UTC()
+	}
+	return time.Now().UTC()
+}
+
+// RunWithAdvisoryLock acquires a PostgreSQL session advisory lock on a single checked-out
+// connection, executes fn while holding it, and guarantees unlock before returning the conn.
+func RunWithAdvisoryLock(ctx context.Context, pool *pgxpool.Pool, lockKey int64, fn func(context.Context) error) (bool, error) {
+	if pool == nil {
+		return false, nil
+	}
+	conn, err := pool.Acquire(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer conn.Release()
+
+	var acquired bool
+	if err := conn.QueryRow(ctx, `SELECT pg_try_advisory_lock($1)`, lockKey).Scan(&acquired); err != nil {
+		return false, err
+	}
+	if !acquired {
+		return false, nil
+	}
+	defer func() {
+		unlockCtx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer cancel()
+		_, _ = conn.Exec(unlockCtx, `SELECT pg_advisory_unlock($1)`, lockKey)
+	}()
+	return true, fn(ctx)
+}
+
+// RunBillingGraceSweep evaluates overdue SaaS invoices for every active tenant under an
+// advisory lock so multi-replica workers stay idempotent and conflict-free.
+func (s *Scheduler) RunBillingGraceSweep(ctx context.Context) (GraceSweepSummary, error) {
+	var out GraceSweepSummary
+	if s.Pools == nil || s.Pools.Platform == nil || s.Billing == nil {
+		return out, nil
+	}
+	acquired, err := RunWithAdvisoryLock(ctx, s.Pools.Platform, lockKeyBillingGrace, func(lockCtx context.Context) error {
+		var tenantIDs []string
+		err := s.Pools.WithPlatform(lockCtx, true, func(tx pgx.Tx) error {
+			rows, err := tx.Query(lockCtx, `SELECT tenant_id FROM core.tenants WHERE status = 'ACTIVE' ORDER BY tenant_id ASC`)
+			if err != nil {
+				return err
+			}
+			defer rows.Close()
+			for rows.Next() {
+				var tid string
+				if err := rows.Scan(&tid); err != nil {
+					return err
+				}
+				tenantIDs = append(tenantIDs, tid)
+			}
+			return rows.Err()
+		})
+		if err != nil {
+			return err
+		}
+		for _, tid := range tenantIDs {
+			st, err := s.Billing.EnforceGracePeriod(lockCtx, tid)
+			if err != nil {
+				s.Logger.Warn("scheduled_grace_enforcement_failed", "tenantId", tid, "error", err)
+				continue
+			}
+			out.TenantsChecked++
+			switch st {
+			case "GRACE_PERIOD":
+				out.TransitionedToGrace++
+			case "SUSPENDED":
+				out.Suspended++
+			}
+		}
+		return nil
+	})
+	out.Acquired = acquired
+	return out, err
+}
+
+// RunHousekeeping prunes expired auth/idempotency/rate-limit records past retention and
+// marks prior-day open unsold lots with CARRY_OVER resolution per tenant timezone.
+func (s *Scheduler) RunHousekeeping(ctx context.Context) (HousekeepingSummary, error) {
+	var out HousekeepingSummary
+	if s.Pools == nil || s.Pools.Platform == nil {
+		return out, nil
+	}
+	now := s.now()
+	authCutoff := now.Add(-7 * 24 * time.Hour)
+
+	acquired, err := RunWithAdvisoryLock(ctx, s.Pools.Platform, lockKeyHousekeeping, func(lockCtx context.Context) error {
+		return s.Pools.WithPlatform(lockCtx, false, func(tx pgx.Tx) error {
+			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.otp_challenges WHERE expires_at < $1`, authCutoff); err == nil {
+				out.ExpiredChallenges = tag.RowsAffected()
+			}
+			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.refresh_tokens WHERE expires_at < $1 OR (revoked_at IS NOT NULL AND revoked_at < $1)`, authCutoff); err == nil {
+				out.ExpiredRefreshTokens = tag.RowsAffected()
+			}
+			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.idempotency_keys WHERE expires_at < $1`, now); err == nil {
+				out.ExpiredIdempotency = tag.RowsAffected()
+			}
+			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.auth_rate_limits WHERE expires_at < $1`, now); err == nil {
+				out.ExpiredRateLimits = tag.RowsAffected()
+			}
+
+			// Carry forward prior-business-day open unsold lots per active tenant timezone.
+			rows, err := tx.Query(lockCtx, `SELECT tenant_id, COALESCE(timezone, 'Asia/Kolkata') FROM core.tenants WHERE status = 'ACTIVE'`)
+			if err != nil {
+				return err
+			}
+			type tenantTZ struct {
+				id string
+				tz string
+			}
+			var tenants []tenantTZ
+			for rows.Next() {
+				var item tenantTZ
+				if err := rows.Scan(&item.id, &item.tz); err != nil {
+					rows.Close()
+					return err
+				}
+				tenants = append(tenants, item)
+			}
+			rows.Close()
+			if err := rows.Err(); err != nil {
+				return err
+			}
+
+			for _, item := range tenants {
+				tr := common.TenantRuntime{TenantID: item.id, Timezone: item.tz}
+				today := tr.BusinessDate(now)
+				tag, err := tx.Exec(lockCtx, `
+					UPDATE auction.lots
+					SET unsold_resolution = 'CARRY_OVER'
+					WHERE tenant_id = $1
+					  AND status = 'OPEN'
+					  AND available_boxes > 0
+					  AND business_date IS NOT NULL
+					  AND business_date < $2
+					  AND unsold_resolution IS NULL
+				`, item.id, today)
+				if err == nil {
+					out.CarriedOverUnsoldLots += tag.RowsAffected()
+				}
+			}
+			return nil
+		})
+	})
+	out.Acquired = acquired
+	return out, err
+}
+
+// RunDueJobs checks schedule cadences and executes any periodic jobs that are due.
+// Returns true if any scheduled job ran and mutated/processed state.
+func (s *Scheduler) RunDueJobs(ctx context.Context) (bool, error) {
+	now := s.now()
+	s.mu.Lock()
+	runGrace := s.GraceInterval > 0 && (s.lastGraceRun.IsZero() || now.Sub(s.lastGraceRun) >= s.GraceInterval)
+	runHousekeep := s.HousekeepingInterval > 0 && (s.lastHousekeepingAt.IsZero() || now.Sub(s.lastHousekeepingAt) >= s.HousekeepingInterval)
+	if runGrace {
+		s.lastGraceRun = now
+	}
+	if runHousekeep {
+		s.lastHousekeepingAt = now
+	}
+	s.mu.Unlock()
+
+	didWork := false
+	var firstErr error
+
+	if runGrace {
+		sum, err := s.RunBillingGraceSweep(ctx)
+		if err != nil {
+			firstErr = err
+		} else if sum.Acquired && (sum.TransitionedToGrace > 0 || sum.Suspended > 0) {
+			didWork = true
+			s.Logger.Info("worker_billing_grace_sweep",
+				"tenantsChecked", sum.TenantsChecked,
+				"grace", sum.TransitionedToGrace,
+				"suspended", sum.Suspended,
+			)
+		}
+	}
+
+	if runHousekeep {
+		sum, err := s.RunHousekeeping(ctx)
+		if err != nil && firstErr == nil {
+			firstErr = err
+		} else if err == nil && sum.Acquired && (sum.ExpiredChallenges+sum.ExpiredRefreshTokens+sum.ExpiredIdempotency+sum.ExpiredRateLimits+sum.CarriedOverUnsoldLots > 0) {
+			didWork = true
+			s.Logger.Info("worker_housekeeping_complete",
+				"expiredChallenges", sum.ExpiredChallenges,
+				"expiredRefreshTokens", sum.ExpiredRefreshTokens,
+				"expiredIdempotency", sum.ExpiredIdempotency,
+				"expiredRateLimits", sum.ExpiredRateLimits,
+				"carriedOverUnsoldLots", sum.CarriedOverUnsoldLots,
+			)
+		}
+	}
+
+	return didWork, firstErr
+}

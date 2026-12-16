@@ -6,7 +6,9 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
+	"sort"
 	"strings"
 	"time"
 
@@ -109,6 +111,130 @@ func (p *MSG91Provider) Send(ctx context.Context, req DispatchRequest) (string, 
 	return "msg91-" + common.NewID("m")[2:12], nil
 }
 
+// WhatsAppCloudProvider dispatches verified template messages over the Meta WhatsApp Business Cloud API.
+type WhatsAppCloudProvider struct {
+	AccessToken   string
+	PhoneNumberID string
+	APIBaseURL    string // e.g. https://graph.facebook.com
+	APIVersion    string // e.g. v21.0
+	HTTPClient    *http.Client
+}
+
+func (p *WhatsAppCloudProvider) Send(ctx context.Context, req DispatchRequest) (string, error) {
+	if strings.TrimSpace(p.AccessToken) == "" || strings.TrimSpace(p.PhoneNumberID) == "" {
+		return "", errors.New("WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID must be configured")
+	}
+	baseURL := strings.TrimRight(strings.TrimSpace(p.APIBaseURL), "/")
+	if baseURL == "" {
+		baseURL = "https://graph.facebook.com"
+	}
+	apiVer := strings.TrimSpace(p.APIVersion)
+	if apiVer == "" {
+		apiVer = "v21.0"
+	}
+	client := p.HTTPClient
+	if client == nil {
+		client = defaultMSG91HTTPClient
+	}
+
+	// Meta Cloud API expects E.164 digits without leading '+'.
+	recipientDigits := strings.TrimPrefix(strings.TrimSpace(req.Recipient), "+")
+	templateName := strings.ToLower(strings.TrimSpace(req.TemplateCode))
+	if templateName == "" {
+		templateName = strings.ToLower(strings.TrimSpace(req.DLTTemplateID))
+	}
+	langCode := "en"
+	if strings.EqualFold(req.Locale, "ml") {
+		langCode = "ml"
+	}
+
+	// Deterministic parameter ordering so template variable slots stay reproducible.
+	keys := make([]string, 0, len(req.Variables))
+	for k := range req.Variables {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	params := make([]map[string]any, 0, len(keys))
+	for _, k := range keys {
+		params = append(params, map[string]any{
+			"type": "text",
+			"text": fmt.Sprint(req.Variables[k]),
+		})
+	}
+
+	templateObj := map[string]any{
+		"name":     templateName,
+		"language": map[string]string{"code": langCode},
+	}
+	if len(params) > 0 {
+		templateObj["components"] = []map[string]any{
+			{
+				"type":       "body",
+				"parameters": params,
+			},
+		}
+	}
+
+	payload := map[string]any{
+		"messaging_product": "whatsapp",
+		"recipient_type":    "individual",
+		"to":                recipientDigits,
+		"type":              "template",
+		"template":          templateObj,
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	endpoint := fmt.Sprintf("%s/%s/%s/messages", baseURL, apiVer, strings.TrimSpace(p.PhoneNumberID))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(raw))
+	if err != nil {
+		return "", err
+	}
+	httpReq.Header.Set("Content-Type", "application/json")
+	httpReq.Header.Set("Authorization", "Bearer "+p.AccessToken)
+
+	resp, err := client.Do(httpReq)
+	if err != nil {
+		return "", err
+	}
+	defer resp.Body.Close()
+
+	respBytes, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
+	if resp.StatusCode >= 400 {
+		return "", fmt.Errorf("WhatsApp Cloud API HTTP %d", resp.StatusCode)
+	}
+
+	var parsed struct {
+		Messages []struct {
+			ID string `json:"id"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(respBytes, &parsed); err == nil && len(parsed.Messages) > 0 && parsed.Messages[0].ID != "" {
+		return parsed.Messages[0].ID, nil
+	}
+	return "wamid-" + common.NewID("wa")[3:13], nil
+}
+
+// RouterProvider routes outbox messages by channel (WHATSAPP vs SMS) to their dedicated providers.
+type RouterProvider struct {
+	SMS      Provider
+	WhatsApp Provider
+}
+
+func (r *RouterProvider) Send(ctx context.Context, req DispatchRequest) (string, error) {
+	if strings.EqualFold(req.Channel, "WHATSAPP") {
+		if r.WhatsApp != nil {
+			return r.WhatsApp.Send(ctx, req)
+		}
+		return ConsoleProvider{}.Send(ctx, req)
+	}
+	if r.SMS != nil {
+		return r.SMS.Send(ctx, req)
+	}
+	return ConsoleProvider{}.Send(ctx, req)
+}
+
 type Service struct {
 	Pools    *db.Pools
 	Cfg      config.Config
@@ -118,11 +244,22 @@ type Service struct {
 
 func NewService(pools *db.Pools, cfg config.Config, prov Provider) *Service {
 	if prov == nil {
+		var smsProv Provider = ConsoleProvider{}
 		if cfg.SMSProvider == "msg91" && cfg.MSG91AuthKey != "" {
-			prov = &MSG91Provider{AuthKey: cfg.MSG91AuthKey, HTTPClient: defaultMSG91HTTPClient}
-		} else {
-			prov = ConsoleProvider{}
+			smsProv = &MSG91Provider{AuthKey: cfg.MSG91AuthKey, HTTPClient: defaultMSG91HTTPClient}
 		}
+		var waProv Provider = ConsoleProvider{}
+		if (cfg.WhatsAppProvider == "meta_cloud" || cfg.WhatsAppProvider == "whatsapp_cloud") &&
+			cfg.WhatsAppAccessToken != "" && cfg.WhatsAppPhoneNumberID != "" {
+			waProv = &WhatsAppCloudProvider{
+				AccessToken:   cfg.WhatsAppAccessToken,
+				PhoneNumberID: cfg.WhatsAppPhoneNumberID,
+				APIBaseURL:    cfg.WhatsAppAPIBaseURL,
+				APIVersion:    cfg.WhatsAppAPIVersion,
+				HTTPClient:    defaultMSG91HTTPClient,
+			}
+		}
+		prov = &RouterProvider{SMS: smsProv, WhatsApp: waProv}
 	}
 	return &Service{Pools: pools, Cfg: cfg, Provider: prov, Now: time.Now}
 }

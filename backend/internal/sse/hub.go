@@ -59,8 +59,11 @@ type Hub struct {
 	closed    chan struct{}
 	closeOnce sync.Once
 
-	pgNotifyCh chan string
+	pgNotifyCh       chan string
+	cacheInvalidator func(prefix string)
 }
+
+const bridgeCacheInvalidateType = "__CACHE_INVALIDATE__"
 
 func randomInstanceID() string {
 	var b [8]byte
@@ -91,6 +94,62 @@ func (h *Hub) Close() {
 	h.closeOnce.Do(func() {
 		close(h.closed)
 	})
+}
+
+// SetRemoteCacheInvalidator registers a callback triggered when another replica
+// publishes a cache invalidation prefix over PostgreSQL LISTEN/NOTIFY.
+func (h *Hub) SetRemoteCacheInvalidator(fn func(prefix string)) {
+	h.mu.Lock()
+	h.cacheInvalidator = fn
+	h.mu.Unlock()
+}
+
+// PublishCacheInvalidation notifies peer replicas to drop cached keys matching prefix.
+func (h *Hub) PublishCacheInvalidation(prefix string) {
+	prefix = strings.TrimSpace(prefix)
+	if prefix == "" {
+		return
+	}
+	h.mu.RLock()
+	ch := h.pgNotifyCh
+	h.mu.RUnlock()
+	if ch == nil {
+		return
+	}
+	raw, err := json.Marshal(bridgeMessage{
+		Origin:  h.instanceID,
+		Type:    bridgeCacheInvalidateType,
+		Payload: prefix,
+	})
+	if err != nil || len(raw) > maxNotifyPayload {
+		return
+	}
+	select {
+	case ch <- string(raw):
+	default:
+		// Non-blocking: peer TTLs are short (2-15s) so dropping under extreme saturation is safe.
+	}
+}
+
+func (h *Hub) handleBridgeMessage(msg bridgeMessage) {
+	if msg.Origin == h.instanceID {
+		return
+	}
+	if msg.Type == bridgeCacheInvalidateType {
+		if msg.Payload != "" {
+			h.mu.RLock()
+			fn := h.cacheInvalidator
+			h.mu.RUnlock()
+			if fn != nil {
+				fn(msg.Payload)
+			}
+		}
+		return
+	}
+	if msg.TenantID == "" {
+		return
+	}
+	h.broadcastLocal(msg.TenantID, msg.FloorID, msg.Type, msg.Payload)
 }
 
 // StartPGBridge enables multi-instance SSE fan-out over PostgreSQL LISTEN/NOTIFY.
@@ -191,10 +250,7 @@ func (h *Hub) runListener(ctx context.Context, connStr string) {
 			if err := json.Unmarshal([]byte(n.Payload), &msg); err != nil {
 				continue
 			}
-			if msg.Origin == h.instanceID || msg.TenantID == "" {
-				continue
-			}
-			h.broadcastLocal(msg.TenantID, msg.FloorID, msg.Type, msg.Payload)
+			h.handleBridgeMessage(msg)
 		}
 	}
 }

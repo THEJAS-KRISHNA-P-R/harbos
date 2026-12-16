@@ -7,6 +7,7 @@ import type {
   InspectionGrade,
 } from '@shared/ids.ts';
 import type { OperatorRow } from '@web/lib/operator-directory.ts';
+import { BoundedEtagCache, buildEtagCacheKey } from '@web/lib/realtime-sync.ts';
 
 export { formatInrFromPaise, formatKgFromGrams } from '@shared/domain/money.ts';
 export {
@@ -542,13 +543,25 @@ export {
 } from '@shared/sdk/harbouros-sdk.ts';
 
 const inFlightGetRequests = new Map<string, Promise<unknown>>();
+const etagResponseCache = new BoundedEtagCache(64);
 let inMemoryAccessToken: string | null = null;
 let onTokenRefreshedCallback: ((newToken: string) => void) | null = null;
+
+export function clearApiEtagCache(): void {
+  etagResponseCache.clear();
+}
+
+export function getApiEtagCacheStats(): { size: number; hits: number; misses: number } {
+  return etagResponseCache.stats();
+}
 
 export function setInMemoryAccessToken(
   token: string | null,
   onRefreshed?: (newToken: string) => void
 ): void {
+  if (inMemoryAccessToken !== token) {
+    etagResponseCache.clear();
+  }
   inMemoryAccessToken = token;
   if (onRefreshed) {
     onTokenRefreshedCallback = onRefreshed;
@@ -566,11 +579,13 @@ export async function apiRequest<T>(
     token?: string | null;
     body?: unknown;
     idempotencyKey?: string;
+    skipEtagCache?: boolean;
   } = {}
 ): Promise<T> {
   const method = options.method ?? 'GET';
   const effectiveToken = options.token ?? inMemoryAccessToken;
-  const coalesceKey = method === 'GET' ? `${effectiveToken ?? 'anon'}:${path}` : null;
+  const cacheKey = method === 'GET' ? buildEtagCacheKey(path, effectiveToken) : null;
+  const coalesceKey = cacheKey;
 
   if (coalesceKey) {
     const existing = inFlightGetRequests.get(coalesceKey);
@@ -581,6 +596,7 @@ export async function apiRequest<T>(
 
   const executeFetch = async (bearerToken: string | null | undefined, isRetry = false): Promise<T> => {
     const headers: Record<string, string> = {
+      'Accept': 'application/json',
       'Content-Type': 'application/json',
       'X-HarbourOS-SDK-Version': '2.4.0-statutory',
     };
@@ -591,12 +607,23 @@ export async function apiRequest<T>(
       headers['Idempotency-Key'] = options.idempotencyKey;
     }
 
+    const activeCacheKey = method === 'GET' ? buildEtagCacheKey(path, bearerToken) : null;
+    const cachedEntry =
+      activeCacheKey && !options.skipEtagCache ? etagResponseCache.get<T>(activeCacheKey) : undefined;
+    if (cachedEntry) {
+      headers['If-None-Match'] = cachedEntry.etag;
+    }
+
     const res = await fetch(path, {
       method,
       headers,
       credentials: 'include',
       ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
     });
+
+    if (res.status === 304 && cachedEntry) {
+      return cachedEntry.data;
+    }
 
     if (res.status === 401 && !isRetry && !path.startsWith('/api/v1/auth/')) {
       try {
@@ -628,6 +655,17 @@ export async function apiRequest<T>(
         data.error?.code
       );
     }
+
+    if (method === 'GET' && activeCacheKey && !options.skipEtagCache) {
+      const responseEtag = res.headers.get('etag');
+      if (responseEtag) {
+        etagResponseCache.set(activeCacheKey, responseEtag, data);
+      }
+    } else if (method !== 'GET') {
+      // Clear cached GET snapshots after any mutation so the next refresh fetches fresh state
+      etagResponseCache.clear();
+    }
+
     return data;
   };
 
@@ -703,6 +741,10 @@ export function downloadTextFile(
   mimeType = 'text/csv;charset=utf-8;'
 ): void {
   const blob = new Blob([content], { type: mimeType });
+  downloadBlobFile(filename, blob);
+}
+
+export function downloadBlobFile(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
@@ -710,7 +752,70 @@ export function downloadTextFile(
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export async function apiDownloadBinary(
+  path: string,
+  options: { token?: string | null; fallbackFilename?: string } = {}
+): Promise<{
+  filename: string;
+  blob: Blob;
+  digest: string | null;
+  signature: string | null;
+}> {
+  const effectiveToken = options.token ?? inMemoryAccessToken;
+  const execute = async (bearerToken: string | null | undefined, isRetry = false) => {
+    const headers: Record<string, string> = {
+      'X-HarbourOS-SDK-Version': '2.4.0-statutory',
+    };
+    if (bearerToken) {
+      headers['Authorization'] = `Bearer ${bearerToken}`;
+    }
+    const res = await fetch(path, {
+      method: 'GET',
+      headers,
+      credentials: 'include',
+    });
+    if (res.status === 401 && !isRetry) {
+      const refreshRes = await fetch('/api/v1/auth/refresh', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        credentials: 'include',
+      });
+      if (refreshRes.ok) {
+        const refreshData = (await refreshRes.json()) as { accessToken?: string };
+        if (refreshData.accessToken) {
+          inMemoryAccessToken = refreshData.accessToken;
+          onTokenRefreshedCallback?.(refreshData.accessToken);
+          return execute(refreshData.accessToken, true);
+        }
+      }
+    }
+    if (!res.ok) {
+      let msg = `Download failed (${res.status})`;
+      try {
+        const errBody = (await res.json()) as { error?: { message?: string } };
+        if (errBody.error?.message) msg = errBody.error.message;
+      } catch (parseErr: unknown) {
+        if (parseErr instanceof Error && parseErr.message) {
+          msg = `Download failed (${res.status})`;
+        }
+      }
+      throw new ApiHttpError(msg, res.status);
+    }
+    const blob = await res.blob();
+    const disposition = res.headers.get('content-disposition') ?? '';
+    const match = disposition.match(/filename="?([^";]+)"?/i);
+    const filename = match?.[1] ?? options.fallbackFilename ?? 'harbouros-document.pdf';
+    return {
+      filename,
+      blob,
+      digest: res.headers.get('x-harbouros-pdf-digest'),
+      signature: res.headers.get('x-harbouros-pdf-signature'),
+    };
+  };
+  return execute(effectiveToken);
 }
 
 export interface ExportableLogEntry {

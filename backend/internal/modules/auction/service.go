@@ -718,9 +718,12 @@ type AllocationResult struct {
 	CoopNetPaise         int64  `json:"coopNetPaise"`
 	HarbourOSRevenue     int64  `json:"harbourosRevenuePaise"`
 	GSTPaise             int64  `json:"gstPaise"`
-	MatchedBidID         string `json:"matchedBidId,omitempty"`
-	HammerOverrideReason string `json:"hammerOverrideReason,omitempty"`
-	IdempotentReplay     bool   `json:"idempotentReplay"`
+	MatchedBidID          string `json:"matchedBidId,omitempty"`
+	HammerOverrideReason  string `json:"hammerOverrideReason,omitempty"`
+	FloorWarningTriggered bool   `json:"floorWarningTriggered"`
+	RemainingBoxes        int    `json:"remainingBoxes"`
+	ServerLatencyMs       int    `json:"serverLatencyMs"`
+	IdempotentReplay      bool   `json:"idempotentReplay"`
 }
 
 // AllocateLot executes the statutory hammer allocation with full fencing, idempotency,
@@ -749,19 +752,22 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 		var existing AllocationResult
 		var storedHash *string
 		err = tx.QueryRow(ctx, `
-			SELECT allocation_id, lot_id, journal_id, buyer_id, boxes_allocated, grams_allocated,
-			       price_per_kg_paise, hammer_paise, buyer_payable_paise, fisherman_net_paise,
-			       bonus_escrow_paise, auctioneer_paise, hms_net_paise, coop_net_paise,
-			       harbouros_revenue_paise, gst_paise, COALESCE(matched_bid_id,''), COALESCE(hammer_override_reason,''), request_hash
-			FROM auction.sale_allocations
-			WHERE tenant_id = $1 AND idempotency_key = $2
+			SELECT a.allocation_id, a.lot_id, a.journal_id, a.buyer_id, a.boxes_allocated, a.grams_allocated,
+			       a.price_per_kg_paise, a.hammer_paise, a.buyer_payable_paise, a.fisherman_net_paise,
+			       a.bonus_escrow_paise, a.auctioneer_paise, a.hms_net_paise, a.coop_net_paise,
+			       a.harbouros_revenue_paise, a.gst_paise, COALESCE(a.matched_bid_id,''), COALESCE(a.hammer_override_reason,''),
+			       a.floor_warning_triggered, COALESCE(l.available_boxes, 0), a.server_latency_ms, a.request_hash
+			FROM auction.sale_allocations a
+			LEFT JOIN auction.lots l ON l.lot_id = a.lot_id AND l.tenant_id = a.tenant_id
+			WHERE a.tenant_id = $1 AND a.idempotency_key = $2
 		`, claims.TenantID, in.IdempotencyKey).Scan(
 			&existing.AllocationID, &existing.LotID, &existing.JournalID, &existing.BuyerID,
 			&existing.BoxesAllocated, &existing.GramsAllocated, &existing.PricePerKgPaise,
 			&existing.HammerPaise, &existing.BuyerPayablePaise, &existing.FishermanNetPaise,
 			&existing.BonusEscrowPaise, &existing.AuctioneerPaise, &existing.HMSNetPaise,
 			&existing.CoopNetPaise, &existing.HarbourOSRevenue, &existing.GSTPaise,
-			&existing.MatchedBidID, &existing.HammerOverrideReason, &storedHash,
+			&existing.MatchedBidID, &existing.HammerOverrideReason,
+			&existing.FloorWarningTriggered, &existing.RemainingBoxes, &existing.ServerLatencyMs, &storedHash,
 		)
 		if err == nil {
 			if storedHash != nil && *storedHash != "" && *storedHash != reqHash {
@@ -1062,6 +1068,7 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 			AuctioneerPaise: split.AuctioneerNetPaise, HMSNetPaise: split.HMSNetPaise,
 			CoopNetPaise: split.CoopNetPaise, HarbourOSRevenue: split.HarbourOSRevenuePaise,
 			GSTPaise: split.GSTOnBuyerFeePaise, MatchedBidID: matchedBidID, HammerOverrideReason: overrideReason,
+			FloorWarningTriggered: floorWarn, RemainingBoxes: nextBoxes, ServerLatencyMs: latencyMs,
 		}
 		return nil
 	})

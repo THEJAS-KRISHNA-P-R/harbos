@@ -15,6 +15,7 @@ import {
   detectThermalPrinterCapabilities,
   printEscPosOverBluetooth,
   printEscPosOverWebSerial,
+  printEscPosOverWebUsb,
 } from '@web/lib/thermal-printer-bridge.ts';
 
 export interface DocksidePrintSlipProps {
@@ -139,12 +140,14 @@ export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
     setDirectPrintBusy(true);
     setDirectPrintFeedback(null);
     try {
-      const res = printerCaps.serialAvailable
-        ? await printEscPosOverWebSerial(receiptPayload)
-        : await printEscPosOverBluetooth(receiptPayload);
+      const res = printerCaps.usbAvailable
+        ? await printEscPosOverWebUsb(receiptPayload)
+        : printerCaps.serialAvailable
+          ? await printEscPosOverWebSerial(receiptPayload)
+          : await printEscPosOverBluetooth(receiptPayload);
       setDirectPrintFeedback({
         tone: 'ok',
-        message: `Sent ${res.bytesWritten}B to ${res.deviceName}`,
+        message: `Sent ${res.bytesWritten}B via ${res.transport.replace('_', ' ')} to ${res.deviceName}`,
       });
     } catch (err) {
       setDirectPrintFeedback({
@@ -250,11 +253,15 @@ export const DocksidePrintSlip: React.FC<DocksidePrintSlipProps> = ({
             data-testid="slip-direct-thermal-btn"
             disabled={directPrintBusy}
             onClick={() => void handleDirectHardwarePrint()}
-            title="Send ESC/POS directly to paired USB/Serial or Bluetooth thermal printer"
+            title="Send ESC/POS directly to paired WebUSB, USB-Serial, or Bluetooth thermal printer"
             className="h-9 px-3.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--control-border)] hover:border-[var(--brand)] inline-flex items-center gap-1.5 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
           >
             <Usb className="w-3.5 h-3.5 text-[var(--brand)]" />
-            {directPrintBusy ? 'Sending…' : 'Direct USB/BT'}
+            {directPrintBusy
+              ? 'Sending…'
+              : printerCaps.usbAvailable
+                ? 'Direct WebUSB'
+                : 'Direct USB/BT'}
           </button>
         )}
         <button

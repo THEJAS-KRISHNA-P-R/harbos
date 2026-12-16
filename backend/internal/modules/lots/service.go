@@ -55,6 +55,7 @@ type LotView struct {
 	AvailableGrams         int64    `json:"availableGrams"`
 	CoreTempC              float64  `json:"coreTempC"`
 	InspectionGrade        *string  `json:"inspectionGrade,omitempty"`
+	Grade                  *string  `json:"grade,omitempty"`
 	InspectionNotes        string   `json:"inspectionNotes"`
 	WeightSource           string   `json:"weightSource"`
 	QRSignature            string   `json:"qrSignature"`
@@ -512,7 +513,7 @@ type rowScanner interface {
 }
 
 func scanLotRow(r rowScanner, lv *LotView) error {
-	return r.Scan(
+	err := r.Scan(
 		&lv.LotID, &lv.TenantID, &lv.LotCode, &lv.VesselID, &lv.FishermanID, &lv.SpeciesID,
 		&lv.SaleUnitType, &lv.TotalBoxes, &lv.AvailableBoxes, &lv.NetGrams, &lv.AvailableGrams,
 		&lv.CoreTempC, &lv.InspectionGrade, &lv.InspectionNotes, &lv.WeightSource, &lv.QRSignature,
@@ -520,4 +521,8 @@ func scanLotRow(r rowScanner, lv *LotView) error {
 		&lv.OriginalNetGrams, &lv.WeightCorrectionReason, &lv.VoidRequestedBy,
 		&lv.VoidApprovedBy, &lv.VoidReason, &lv.WithdrawnReason, &lv.UnsoldResolution,
 	)
+	if err == nil {
+		lv.Grade = lv.InspectionGrade
+	}
+	return err
 }

@@ -34,6 +34,11 @@ type Config struct {
 	MSG91OTPTemplateID       string
 	MSG91LotSoldTemplateID   string
 	MSG91PayoutTemplateID    string
+	WhatsAppProvider         string // noop | console | meta_cloud
+	WhatsAppAccessToken      string
+	WhatsAppPhoneNumberID    string
+	WhatsAppAPIBaseURL       string
+	WhatsAppAPIVersion       string
 	SentryDSN                string
 	SentryEnvironment        string
 	SentryRelease            string
@@ -148,6 +153,11 @@ func Parse(getenv func(string) string) (Config, error) {
 		MSG91OTPTemplateID:       get("MSG91_OTP_TEMPLATE_ID", ""),
 		MSG91LotSoldTemplateID:   get("MSG91_LOT_SOLD_TEMPLATE_ID", ""),
 		MSG91PayoutTemplateID:    get("MSG91_PAYOUT_READY_TEMPLATE_ID", ""),
+		WhatsAppProvider:         strings.ToLower(get("WHATSAPP_PROVIDER", "noop")),
+		WhatsAppAccessToken:      get("WHATSAPP_ACCESS_TOKEN", ""),
+		WhatsAppPhoneNumberID:    get("WHATSAPP_PHONE_NUMBER_ID", ""),
+		WhatsAppAPIBaseURL:       strings.TrimRight(get("WHATSAPP_API_BASE_URL", "https://graph.facebook.com"), "/"),
+		WhatsAppAPIVersion:       get("WHATSAPP_API_VERSION", "v21.0"),
 		SentryDSN:                get("SENTRY_DSN", ""),
 		SentryEnvironment:        get("SENTRY_ENVIRONMENT", env),
 		SentryRelease:            get("SENTRY_RELEASE", "harbouros-go@1.0.0"),
@@ -214,6 +224,16 @@ func validate(cfg Config) error {
 		}
 		if cfg.PaymentsProvider == "razorpay" && (cfg.RazorpayKeyID == "" || cfg.RazorpayKeySecret == "") {
 			return errors.New("RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are required when PAYMENTS_PROVIDER=razorpay")
+		}
+		if cfg.WhatsAppProvider == "meta_cloud" || cfg.WhatsAppProvider == "whatsapp_cloud" {
+			if !strings.HasPrefix(cfg.WhatsAppAPIBaseURL, "https://") {
+				return errors.New("WHATSAPP_API_BASE_URL must use https:// in production")
+			}
+		}
+	}
+	if cfg.WhatsAppProvider == "meta_cloud" || cfg.WhatsAppProvider == "whatsapp_cloud" {
+		if cfg.WhatsAppAccessToken == "" || cfg.WhatsAppPhoneNumberID == "" {
+			return errors.New("WHATSAPP_ACCESS_TOKEN and WHATSAPP_PHONE_NUMBER_ID are required when WHATSAPP_PROVIDER=meta_cloud")
 		}
 	}
 	return nil

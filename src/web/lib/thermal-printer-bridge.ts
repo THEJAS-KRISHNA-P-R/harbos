@@ -4,12 +4,13 @@ import {
 } from './escpos-receipt.ts';
 
 export interface ThermalPrinterCapabilities {
+  readonly usbAvailable: boolean;
   readonly serialAvailable: boolean;
   readonly bluetoothAvailable: boolean;
 }
 
 export interface DirectPrintResult {
-  readonly transport: 'WEB_SERIAL' | 'WEB_BLUETOOTH';
+  readonly transport: 'WEB_USB' | 'WEB_SERIAL' | 'WEB_BLUETOOTH';
   readonly deviceName: string;
   readonly bytesWritten: number;
   readonly chunksSent: number;
@@ -69,13 +70,148 @@ export function chunkEscPosBytes(
 
 export function detectThermalPrinterCapabilities(): ThermalPrinterCapabilities {
   if (typeof navigator === 'undefined') {
-    return { serialAvailable: false, bluetoothAvailable: false };
+    return { usbAvailable: false, serialAvailable: false, bluetoothAvailable: false };
   }
-  const nav = navigator as unknown as { serial?: unknown; bluetooth?: unknown };
+  const nav = navigator as unknown as { usb?: unknown; serial?: unknown; bluetooth?: unknown };
   return {
+    usbAvailable: typeof nav.usb === 'object' && nav.usb !== null,
     serialAvailable: typeof nav.serial === 'object' && nav.serial !== null,
     bluetoothAvailable: typeof nav.bluetooth === 'object' && nav.bluetooth !== null,
   };
+}
+
+export interface UsbEndpointLike {
+  readonly endpointNumber: number;
+  readonly direction: 'in' | 'out';
+  readonly type: 'bulk' | 'interrupt' | 'isochronous';
+}
+
+export interface UsbAlternateLike {
+  readonly interfaceClass: number;
+  readonly endpoints: ReadonlyArray<UsbEndpointLike>;
+}
+
+export interface UsbInterfaceLike {
+  readonly interfaceNumber: number;
+  readonly alternates: ReadonlyArray<UsbAlternateLike>;
+}
+
+export interface UsbDevicePrinterLike {
+  readonly productName?: string;
+  readonly manufacturerName?: string;
+  readonly configuration?: {
+    readonly configurationValue?: number;
+    readonly interfaces: ReadonlyArray<UsbInterfaceLike>;
+  } | null;
+  open: () => Promise<void>;
+  close: () => Promise<void>;
+  selectConfiguration: (configurationValue: number) => Promise<void>;
+  claimInterface: (interfaceNumber: number) => Promise<void>;
+  releaseInterface?: (interfaceNumber: number) => Promise<void>;
+  transferOut: (endpointNumber: number, data: BufferSource) => Promise<{ status: string }>;
+}
+
+const USB_PRINTER_CLASS_CODE = 0x07;
+
+/**
+ * Locates the bulk-OUT USB interface and endpoint number for a paired ESC/POS thermal
+ * printer (preferring USB Printer Class 0x07, falling back to any bulk-OUT endpoint).
+ */
+export function findUsbPrinterBulkOutEndpoint(
+  interfaces: ReadonlyArray<UsbInterfaceLike>
+): { interfaceNumber: number; endpointNumber: number } | null {
+  let fallback: { interfaceNumber: number; endpointNumber: number } | null = null;
+  for (const iface of interfaces) {
+    for (const alt of iface.alternates) {
+      const bulkOut = alt.endpoints.find((ep) => ep.direction === 'out' && ep.type === 'bulk');
+      if (!bulkOut) continue;
+      if (alt.interfaceClass === USB_PRINTER_CLASS_CODE) {
+        return { interfaceNumber: iface.interfaceNumber, endpointNumber: bulkOut.endpointNumber };
+      }
+      if (!fallback) {
+        fallback = { interfaceNumber: iface.interfaceNumber, endpointNumber: bulkOut.endpointNumber };
+      }
+    }
+  }
+  return fallback;
+}
+
+export async function printEscPosOverWebUsb(
+  payload: EscPosReceiptPayload,
+  usbOverride?: { requestDevice: (opts: unknown) => Promise<UsbDevicePrinterLike> }
+): Promise<DirectPrintResult> {
+  const nav =
+    usbOverride ??
+    (typeof navigator !== 'undefined'
+      ? (navigator as unknown as {
+          usb?: { requestDevice: (opts: unknown) => Promise<UsbDevicePrinterLike> };
+        }).usb
+      : undefined);
+
+  if (!nav) {
+    throw new Error(
+      'WebUSB is not supported in this browser. Use desktop Chrome or Edge, or fall back to Web Serial / Print.'
+    );
+  }
+
+  const bytes = buildEscPosReceiptBytes(payload);
+  const chunks = chunkEscPosBytes(bytes, 512);
+
+  // Request USB Printer Class (0x07) devices plus common ESC/POS thermal vendors (Epson, Star, TVS/Bixolon)
+  const device = await nav.requestDevice({
+    filters: [
+      { classCode: USB_PRINTER_CLASS_CODE },
+      { vendorId: 0x04b8 }, // Seiko Epson
+      { vendorId: 0x0519 }, // Star Micronics
+      { vendorId: 0x1504 }, // Bixolon / Samsung
+      { vendorId: 0x0fe6 }, // ICS / Generic 80mm thermal
+    ],
+  });
+
+  await device.open();
+  let claimedInterface: number | null = null;
+  try {
+    if (!device.configuration) {
+      await device.selectConfiguration(1);
+    }
+    const interfaces = device.configuration?.interfaces ?? [];
+    const target = findUsbPrinterBulkOutEndpoint(interfaces);
+    if (!target) {
+      throw new Error('Selected USB printer does not expose a bulk-OUT ESC/POS endpoint.');
+    }
+
+    await device.claimInterface(target.interfaceNumber);
+    claimedInterface = target.interfaceNumber;
+
+    for (const chunk of chunks) {
+      const copy = new Uint8Array(chunk);
+      const res = await device.transferOut(target.endpointNumber, copy);
+      if (res.status && res.status !== 'ok') {
+        throw new Error(`USB printer transfer failed (${res.status})`);
+      }
+    }
+
+    const label = [device.manufacturerName, device.productName].filter(Boolean).join(' ').trim();
+    return {
+      transport: 'WEB_USB',
+      deviceName: label || 'WebUSB Thermal Printer',
+      bytesWritten: bytes.length,
+      chunksSent: chunks.length,
+    };
+  } finally {
+    if (claimedInterface !== null && device.releaseInterface) {
+      try {
+        await device.releaseInterface(claimedInterface);
+      } catch (err) {
+        void err;
+      }
+    }
+    try {
+      await device.close();
+    } catch (err) {
+      void err;
+    }
+  }
 }
 
 export async function printEscPosOverWebSerial(

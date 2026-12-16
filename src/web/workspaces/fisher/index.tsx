@@ -11,7 +11,9 @@ import {
   type DataTableColumn,
 } from '@web/ui/index.tsx';
 import {
+  apiDownloadBinary,
   apiRequest,
+  downloadBlobFile,
   downloadTextFile,
   formatInrFromPaise,
   formatKgFromGrams,
@@ -95,6 +97,7 @@ export const FisherWorkspace: React.FC<{
   );
   const [perCrewSharePaise, setPerCrewSharePaise] = useState<bigint>(0n);
   const [archiveNotice, setArchiveNotice] = useState<string | null>(null);
+  const [pdfBusy, setPdfBusy] = useState(false);
   const [voucherModalOpen, setVoucherModalOpen] = useState(false);
   const [voucherFormat, setVoucherFormat] = useState<'80mm' | 'A4'>('80mm');
   const [isReprint, setIsReprint] = useState(false);
@@ -179,6 +182,28 @@ export const FisherWorkspace: React.FC<{
       `HarbourOS-Fisherman-Passbook-${fisherman?.fisherman_id ?? 'FSH-01'}.csv`,
       [headers.join(','), ...rows].join('\n')
     );
+  };
+
+  const handleDownloadSignedPassbookPdf = async (): Promise<void> => {
+    if (!fisherman?.fisherman_id) return;
+    setPdfBusy(true);
+    try {
+      const res = await apiDownloadBinary(
+        `/api/v1/fishers/${encodeURIComponent(fisherman.fisherman_id)}/passbook.pdf`,
+        {
+          fallbackFilename: `HarbourOS-Passbook-${fisherman.fisherman_id}.pdf`,
+        }
+      );
+      downloadBlobFile(res.filename, res.blob);
+      const sealPreview = res.signature ? ` · Seal ${res.signature.slice(0, 12)}…` : '';
+      setArchiveNotice(`Downloaded server-signed PDF ${res.filename}${sealPreview}`);
+    } catch (err) {
+      setArchiveNotice(
+        err instanceof Error ? err.message : 'Unable to generate signed passbook PDF'
+      );
+    } finally {
+      setPdfBusy(false);
+    }
   };
 
   const columns: ReadonlyArray<DataTableColumn<AllocationRow>> = [
@@ -271,6 +296,16 @@ export const FisherWorkspace: React.FC<{
             }}
           >
             {t('actions.printSettlement')}
+          </Button>
+          <Button
+            variant="secondary"
+            size="sm"
+            data-testid="fisher-signed-pdf-btn"
+            disabled={pdfBusy || !fisherman?.fisherman_id}
+            icon={<FileDown className="w-3.5 h-3.5" />}
+            onClick={() => void handleDownloadSignedPassbookPdf()}
+          >
+            {pdfBusy ? 'Signing PDF…' : 'Signed PDF'}
           </Button>
           <Button
             variant="ghost"

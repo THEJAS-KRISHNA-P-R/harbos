@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
 	"io"
 	"net/http"
 	"os"
@@ -31,6 +30,7 @@ import (
 	"github.com/harbouros/backend/internal/modules/reports"
 	"github.com/harbouros/backend/internal/modules/tenancy"
 	"github.com/harbouros/backend/internal/observability"
+	"github.com/harbouros/backend/internal/pdf"
 	"github.com/harbouros/backend/internal/rbac"
 	"github.com/harbouros/backend/internal/sse"
 )
@@ -59,6 +59,7 @@ type Server struct {
 	cache         *ttlSingleflightCache
 	apiLimiter    *ipRateLimiter
 	authLimiter   *ipRateLimiter
+	startedAt     time.Time
 }
 
 func New(cfg config.Config, pools *db.Pools, reporter observability.ErrorReporter) *Server {
@@ -90,7 +91,9 @@ func New(cfg config.Config, pools *db.Pools, reporter observability.ErrorReporte
 		cache:         newTTLCache(time.Now),
 		apiLimiter:    newIPRateLimiter(600, 150, time.Now),
 		authLimiter:   newIPRateLimiter(120, 60, time.Now),
+		startedAt:     time.Now().UTC(),
 	}
+	hub.SetRemoteCacheInvalidator(s.cache.InvalidatePrefix)
 	s.registerRoutes()
 	return s
 }
@@ -122,8 +125,15 @@ func (s *Server) SetClock(fn func() time.Time) {
 }
 
 func (s *Server) invalidateTenantCache(tenantID string) {
-	if s.cache != nil && tenantID != "" {
-		s.cache.InvalidatePrefix("tenant:" + tenantID + ":")
+	if tenantID == "" {
+		return
+	}
+	prefix := "tenant:" + tenantID + ":"
+	if s.cache != nil {
+		s.cache.InvalidatePrefix(prefix)
+	}
+	if s.Hub != nil {
+		s.Hub.PublishCacheInvalidation(prefix)
 	}
 }
 
@@ -131,11 +141,21 @@ func (s *Server) invalidatePlatformTenantsCache() {
 	if s.cache != nil {
 		s.cache.InvalidateKey("platform:tenants")
 	}
+	if s.Hub != nil {
+		s.Hub.PublishCacheInvalidation("platform:tenants")
+	}
 }
 
 func (s *Server) invalidateSessionCache(userID string) {
-	if s.cache != nil && userID != "" {
-		s.cache.InvalidateKey("session:" + userID)
+	if userID == "" {
+		return
+	}
+	key := "session:" + userID
+	if s.cache != nil {
+		s.cache.InvalidateKey(key)
+	}
+	if s.Hub != nil {
+		s.Hub.PublishCacheInvalidation(key)
 	}
 }
 
@@ -192,11 +212,16 @@ func (s *Server) registerRoutes() {
 			PhoneE164   string `json:"phoneE164"`
 			ChallengeID string `json:"challengeId"`
 			OTP         string `json:"otp"`
+			OTPCode     string `json:"otpCode"`
 		}
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		res, err := s.Identity.VerifyOTP(r.Context(), body.PhoneE164, body.ChallengeID, body.OTP)
+		otpVal := strings.TrimSpace(body.OTP)
+		if otpVal == "" {
+			otpVal = strings.TrimSpace(body.OTPCode)
+		}
+		res, err := s.Identity.VerifyOTP(r.Context(), body.PhoneE164, body.ChallengeID, otpVal)
 		if err == nil {
 			s.setRefreshCookie(w, res.RefreshToken)
 		}
@@ -252,11 +277,16 @@ func (s *Server) registerRoutes() {
 		}
 		writeRawJSON(w, http.StatusOK, snap.JSONBytes)
 	}))
-	s.mux.HandleFunc("GET /api/v1/metrics", s.guarded("GET", "/api/v1/metrics", func(w http.ResponseWriter, _ *http.Request, _ *auth.SessionClaims) {
+	s.mux.HandleFunc("GET /api/v1/metrics", s.guarded("GET", "/api/v1/metrics", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		s.Metrics.SetSSEClients(s.Hub.ClientCountsByTenant())
 		if s.Pools != nil {
 			st := s.Pools.Stats()
 			s.Metrics.SetDBPool(st.TotalConns, st.IdleConns, st.AcquiredConns, st.MaxConns)
+		}
+		if strings.Contains(r.Header.Get("Accept"), "application/json") || r.URL.Query().Get("format") == "json" {
+			payload := s.buildObservabilityMetricsJSON(r.Context(), claims)
+			writeJSON(w, http.StatusOK, payload)
+			return
 		}
 		w.Header().Set("Content-Type", "text/plain; version=0.0.4; charset=utf-8")
 		w.WriteHeader(http.StatusOK)
@@ -400,6 +430,11 @@ func (s *Server) registerRoutes() {
 		if !decodeJSON(w, r, &in) {
 			return
 		}
+		if strings.TrimSpace(in.CoopSocietyID) == "" {
+			if socID, socErr := s.ensureDefaultSocietyID(r.Context(), *claims); socErr == nil {
+				in.CoopSocietyID = socID
+			}
+		}
 		res, err := s.Masterdata.CreateFisherman(r.Context(), claims.TenantID, claims.Sub, claims.Role, in)
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
@@ -532,27 +567,52 @@ func (s *Server) registerRoutes() {
 		if !decodeJSON(w, r, &in) {
 			return
 		}
-		res, err := s.Auction.StartDutchClock(r.Context(), *claims, in)
-		if err == nil {
-			s.invalidateTenantCache(claims.TenantID)
+		if strings.TrimSpace(in.FloorID) == "" {
+			if floors, fErr := s.Auction.ListFloors(r.Context(), claims.TenantID); fErr == nil && len(floors) > 0 {
+				in.FloorID = floors[0].FloorID
+			}
 		}
-		s.respond(w, r, http.StatusOK, res, err)
+		res, err := s.Auction.StartDutchClock(r.Context(), *claims, in)
+		if err != nil {
+			s.respond(w, r, http.StatusOK, nil, err)
+			return
+		}
+		s.invalidateTenantCache(claims.TenantID)
+		if live, lErr := s.buildLiveAuctionFloorView(r.Context(), claims.TenantID, res.FloorID); lErr == nil {
+			s.respond(w, r, http.StatusOK, live, nil)
+			return
+		}
+		s.respond(w, r, http.StatusOK, res, nil)
 	}))
 	s.mux.HandleFunc("POST /api/v1/auction/floor/dutch/stop", s.guarded("POST", "/api/v1/auction/floor/dutch/stop", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var in auction.StopDutchInput
 		if !decodeJSON(w, r, &in) {
 			return
 		}
-		res, err := s.Auction.StopDutchClock(r.Context(), *claims, in)
-		if err == nil {
-			s.invalidateTenantCache(claims.TenantID)
+		if strings.TrimSpace(in.FloorID) == "" {
+			if floors, fErr := s.Auction.ListFloors(r.Context(), claims.TenantID); fErr == nil && len(floors) > 0 {
+				in.FloorID = floors[0].FloorID
+			}
 		}
-		s.respond(w, r, http.StatusCreated, res, err)
+		res, err := s.Auction.StopDutchClock(r.Context(), *claims, in)
+		if err != nil {
+			s.respond(w, r, http.StatusCreated, nil, err)
+			return
+		}
+		s.invalidateTenantCache(claims.TenantID)
+		s.respond(w, r, http.StatusCreated, s.enrichDutchStopResponse(r.Context(), claims.TenantID, res), nil)
 	}))
 	s.mux.HandleFunc("POST /api/v1/lots/{lotId}/allocate", s.guarded("POST", "/api/v1/lots/{lotId}/allocate", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		var in auction.AllocateLotInput
-		if !decodeJSON(w, r, &in) {
+		var body struct {
+			auction.AllocateLotInput
+			BoxesRequested int `json:"boxesRequested"`
+		}
+		if !decodeJSON(w, r, &body) {
 			return
+		}
+		in := body.AllocateLotInput
+		if in.BoxesAllocated <= 0 && body.BoxesRequested > 0 {
+			in.BoxesAllocated = body.BoxesRequested
 		}
 		if in.IdempotencyKey == "" {
 			in.IdempotencyKey = strings.TrimSpace(r.Header.Get("Idempotency-Key"))
@@ -619,12 +679,17 @@ func (s *Server) registerRoutes() {
 	}))
 	s.mux.HandleFunc("POST /api/v1/payout-batches", s.guarded("POST", "/api/v1/payout-batches", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var body struct {
-			BeneficiaryKind string `json:"beneficiaryKind"`
+			BeneficiaryKind  string   `json:"beneficiaryKind"`
+			BeneficiaryTypes []string `json:"beneficiaryTypes"`
 		}
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		res, err := s.Payouts.GeneratePayoutBatch(r.Context(), *claims, body.BeneficiaryKind)
+		kind := strings.TrimSpace(body.BeneficiaryKind)
+		if kind == "" && len(body.BeneficiaryTypes) > 0 {
+			kind = strings.TrimSpace(body.BeneficiaryTypes[0])
+		}
+		res, err := s.Payouts.GeneratePayoutBatch(r.Context(), *claims, kind)
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/payout-batches/{batchId}/file", s.guarded("GET", "/api/v1/payout-batches/{batchId}/file", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -640,12 +705,31 @@ func (s *Server) registerRoutes() {
 	}))
 	s.mux.HandleFunc("POST /api/v1/payout-batches/{batchId}/reconcile-items", s.guarded("POST", "/api/v1/payout-batches/{batchId}/reconcile-items", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var body struct {
-			Items []payouts.ReconcileItemInput `json:"items"`
+			Items []struct {
+				ItemID        string `json:"itemId"`
+				Status        string `json:"status"`
+				BankUTR       string `json:"bankUtr"`
+				FailureReason string `json:"failureReason"`
+				Reason        string `json:"reason"`
+			} `json:"items"`
 		}
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		res, err := s.Payouts.ReconcileItems(r.Context(), *claims, r.PathValue("batchId"), body.Items)
+		items := make([]payouts.ReconcileItemInput, 0, len(body.Items))
+		for _, it := range body.Items {
+			reason := strings.TrimSpace(it.FailureReason)
+			if reason == "" {
+				reason = strings.TrimSpace(it.Reason)
+			}
+			items = append(items, payouts.ReconcileItemInput{
+				ItemID:        it.ItemID,
+				Status:        it.Status,
+				BankUTR:       it.BankUTR,
+				FailureReason: reason,
+			})
+		}
+		res, err := s.Payouts.ReconcileItems(r.Context(), *claims, r.PathValue("batchId"), items)
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 
@@ -746,8 +830,11 @@ func (s *Server) registerRoutes() {
 			s.respond(w, r, http.StatusOK, nil, err)
 			return
 		}
+		digestHex, sigHex := pdf.SignPayload(pdfBytes, s.Cfg.QRSigningSecret)
 		w.Header().Set("Content-Type", "application/pdf")
 		w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
+		w.Header().Set("X-HarbourOS-PDF-Digest", digestHex)
+		w.Header().Set("X-HarbourOS-PDF-Signature", sigHex)
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write(pdfBytes)
 	}))
@@ -961,19 +1048,6 @@ func (s *Server) respond(w http.ResponseWriter, r *http.Request, okStatus int, b
 	})
 }
 
-func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
-	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
-	if err := dec.Decode(dst); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{"error": map[string]string{"code": "PAYLOAD_TOO_LARGE", "message": "Request body exceeds 1MB"}})
-			return false
-		}
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "INVALID_JSON", "message": "Invalid JSON body"}})
-		return false
-	}
-	return true
-}
 
 type statusRecorder struct {
 	http.ResponseWriter

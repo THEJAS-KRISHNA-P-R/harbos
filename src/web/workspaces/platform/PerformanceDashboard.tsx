@@ -221,7 +221,7 @@ export const PerformanceDashboard: React.FC<{
   };
 
   const rateLimit = metrics?.rateLimiting ?? {
-    engine: 'express-rate-limit v8',
+    engine: 'Go Token-Bucket Rate Limiter',
     authWindowSeconds: 900,
     authMaxRequestsPerWindow: 25,
     apiWindowSeconds: 60,

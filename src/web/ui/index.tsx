@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
@@ -48,6 +48,12 @@ import {
   type MomentIllustrationVariant,
 } from './illustrations/index.tsx';
 import { extractManglishName, humanizeCode } from '@web/lib/ui-formatters.ts';
+import {
+  computeVirtualWindow,
+  DEFAULT_VIRTUAL_OVERSCAN,
+  DEFAULT_VIRTUAL_ROW_HEIGHT,
+  DEFAULT_VIRTUAL_THRESHOLD,
+} from '@web/lib/table-window.ts';
 import {
   Skeleton,
   SkeletonMetric,
@@ -649,6 +655,12 @@ export interface DataTableProps<T> {
   onToggleRowSelection?: ((rowKey: string) => void) | undefined;
   onToggleSelectAll?: ((visibleRowKeys: ReadonlyArray<string>) => void) | undefined;
   selectionAriaLabel?: string | undefined;
+  /** Row count above which smooth scroll windowing activates (default: 60) */
+  virtualizeThreshold?: number | undefined;
+  /** Estimated row height in px used for scroll window math (default: 48) */
+  estimatedRowHeightPx?: number | undefined;
+  /** Max viewport height in px when virtualized (default: 560) */
+  maxViewportHeightPx?: number | undefined;
 }
 
 export function DataTable<T>({
@@ -665,19 +677,96 @@ export function DataTable<T>({
   onToggleRowSelection,
   onToggleSelectAll,
   selectionAriaLabel = 'Select row',
+  virtualizeThreshold = DEFAULT_VIRTUAL_THRESHOLD,
+  estimatedRowHeightPx = DEFAULT_VIRTUAL_ROW_HEIGHT,
+  maxViewportHeightPx = 560,
 }: DataTableProps<T>): React.ReactElement {
   const selectable = Boolean(selectedRowKeys && onToggleRowSelection);
-  const visibleRowKeys = rows.map(getRowKey);
-  const selectedVisibleCount = selectable
-    ? visibleRowKeys.filter((k) => selectedRowKeys!.has(k)).length
-    : 0;
+  const visibleRowKeys = useMemo(() => rows.map(getRowKey), [rows, getRowKey]);
+  const selectedVisibleCount = useMemo(
+    () => (selectable ? visibleRowKeys.filter((k) => selectedRowKeys!.has(k)).length : 0),
+    [selectable, visibleRowKeys, selectedRowKeys]
+  );
   const allVisibleSelected =
     selectable && visibleRowKeys.length > 0 && selectedVisibleCount === visibleRowKeys.length;
   const someVisibleSelected =
     selectable && selectedVisibleCount > 0 && selectedVisibleCount < visibleRowKeys.length;
 
-  const desktopSelectAllRef = React.useRef<HTMLInputElement>(null);
-  const mobileSelectAllRef = React.useRef<HTMLInputElement>(null);
+  const desktopSelectAllRef = useRef<HTMLInputElement>(null);
+  const mobileSelectAllRef = useRef<HTMLInputElement>(null);
+  const desktopScrollRef = useRef<HTMLDivElement>(null);
+  const mobileScrollRef = useRef<HTMLDivElement>(null);
+  const scrollRafRef = useRef<number | null>(null);
+  const [desktopScrollTop, setDesktopScrollTop] = useState(0);
+  const [mobileScrollTop, setMobileScrollTop] = useState(0);
+
+  const isVirtualized = !loading && rows.length > virtualizeThreshold;
+
+  const handleDesktopScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const nextTop = e.currentTarget.scrollTop;
+    if (scrollRafRef.current !== null) {
+      cancelAnimationFrame(scrollRafRef.current);
+    }
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      setDesktopScrollTop(nextTop);
+    });
+  }, []);
+
+  const handleMobileScroll = useCallback((e: React.UIEvent<HTMLDivElement>) => {
+    const nextTop = e.currentTarget.scrollTop;
+    if (scrollRafRef.current !== null) {
+      cancelAnimationFrame(scrollRafRef.current);
+    }
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      setMobileScrollTop(nextTop);
+    });
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+      }
+    };
+  }, []);
+
+  const desktopWindow = useMemo(
+    () =>
+      computeVirtualWindow({
+        totalRows: rows.length,
+        scrollTop: desktopScrollTop,
+        viewportHeight: maxViewportHeightPx,
+        rowHeight: estimatedRowHeightPx,
+        overscan: DEFAULT_VIRTUAL_OVERSCAN,
+        threshold: virtualizeThreshold,
+      }),
+    [rows.length, desktopScrollTop, maxViewportHeightPx, estimatedRowHeightPx, virtualizeThreshold]
+  );
+
+  const mobileWindow = useMemo(
+    () =>
+      computeVirtualWindow({
+        totalRows: rows.length,
+        scrollTop: mobileScrollTop,
+        viewportHeight: maxViewportHeightPx,
+        rowHeight: Math.max(estimatedRowHeightPx * 2, 96),
+        overscan: DEFAULT_VIRTUAL_OVERSCAN,
+        threshold: virtualizeThreshold,
+      }),
+    [rows.length, mobileScrollTop, maxViewportHeightPx, estimatedRowHeightPx, virtualizeThreshold]
+  );
+
+  const desktopSlice = useMemo(
+    () => (desktopWindow.virtualized ? rows.slice(desktopWindow.startIndex, desktopWindow.endIndex) : rows),
+    [rows, desktopWindow.virtualized, desktopWindow.startIndex, desktopWindow.endIndex]
+  );
+
+  const mobileSlice = useMemo(
+    () => (mobileWindow.virtualized ? rows.slice(mobileWindow.startIndex, mobileWindow.endIndex) : rows),
+    [rows, mobileWindow.virtualized, mobileWindow.startIndex, mobileWindow.endIndex]
+  );
 
   useEffect(() => {
     if (desktopSelectAllRef.current) {
@@ -714,11 +803,17 @@ export function DataTable<T>({
     <div className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-subtle)] overflow-hidden">
       {/* Mobile stacked card-row view (< 768px): zero horizontal scrolling */}
       <div
+        ref={mobileScrollRef}
+        onScroll={isVirtualized ? handleMobileScroll : undefined}
         data-testid="datatable-mobile-list"
-        className="md:hidden divide-y divide-[var(--border-hair)] overflow-x-hidden"
+        data-virtualized={mobileWindow.virtualized ? 'true' : 'false'}
+        style={mobileWindow.virtualized ? { maxHeight: `${maxViewportHeightPx}px` } : undefined}
+        className={`md:hidden divide-y divide-[var(--border-hair)] overflow-x-hidden ${
+          mobileWindow.virtualized ? 'overflow-y-auto' : ''
+        }`}
       >
         {selectable && !loading && rows.length > 0 && onToggleSelectAll && (
-          <div className="px-3 py-2 bg-[var(--bg-sunken)] flex items-center justify-between gap-2">
+          <div className="px-3 py-2 bg-[var(--bg-sunken)] flex items-center justify-between gap-2 sticky top-0 z-10">
             <label className="inline-flex items-center gap-2 text-xs font-semibold text-[var(--text-secondary)] cursor-pointer select-none">
               <input
                 ref={mobileSelectAllRef}
@@ -758,7 +853,11 @@ export function DataTable<T>({
             <EmptyState title={emptyTitle} description={emptyDescription} />
           </div>
         ) : (
-          rows.map((row) => {
+          <>
+            {mobileWindow.topSpacerPx > 0 && (
+              <div aria-hidden="true" style={{ height: `${mobileWindow.topSpacerPx}px` }} />
+            )}
+            {mobileSlice.map((row) => {
             const key = getRowKey(row);
             const isSelected = Boolean(selectable && selectedRowKeys!.has(key));
             return (
@@ -844,15 +943,27 @@ export function DataTable<T>({
                 )}
               </div>
             );
-          })
+          })}
+            {mobileWindow.bottomSpacerPx > 0 && (
+              <div aria-hidden="true" style={{ height: `${mobileWindow.bottomSpacerPx}px` }} />
+            )}
+          </>
         )}
       </div>
 
       {/* Tablet & Desktop semantic table (>= 768px) */}
-      <div className="hidden md:block overflow-x-auto">
+      <div
+        ref={desktopScrollRef}
+        onScroll={isVirtualized ? handleDesktopScroll : undefined}
+        data-virtualized={desktopWindow.virtualized ? 'true' : 'false'}
+        style={desktopWindow.virtualized ? { maxHeight: `${maxViewportHeightPx}px` } : undefined}
+        className={`hidden md:block overflow-x-auto ${
+          desktopWindow.virtualized ? 'overflow-y-auto' : ''
+        }`}
+      >
         <table className="w-full border-collapse text-left">
           {caption && <caption className="sr-only">{caption}</caption>}
-          <thead>
+          <thead className={desktopWindow.virtualized ? 'sticky top-0 z-10' : undefined}>
             <tr className="bg-[var(--bg-tint)] border-b border-[var(--border-hair)]">
               {selectable && (
                 <th scope="col" className="w-10 pl-4 pr-1 py-3 text-left">
@@ -904,45 +1015,65 @@ export function DataTable<T>({
                 </td>
               </tr>
             ) : (
-              rows.map((row) => {
-                const key = getRowKey(row);
-                const isSelected = Boolean(selectable && selectedRowKeys!.has(key));
-                return (
-                  <tr
-                    key={key}
-                    onClick={onRowClick ? () => onRowClick(row) : undefined}
-                    className={`transition-colors hover:bg-[var(--bg-tint)]/80 ${
-                      isSelected ? 'bg-[var(--brand-soft)]/50' : ''
-                    } ${onRowClick ? 'cursor-pointer' : ''}`}
-                  >
-                    {selectable && (
-                      <td
-                        className="w-10 pl-4 pr-1 py-3 align-middle"
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <input
-                          type="checkbox"
-                          data-testid={`datatable-select-${key}`}
-                          aria-label={`${selectionAriaLabel} ${key}`}
-                          checked={isSelected}
-                          onChange={() => onToggleRowSelection!(key)}
-                          className="w-4 h-4 rounded accent-[var(--brand)] cursor-pointer align-middle"
-                        />
-                      </td>
-                    )}
-                    {columns.map((col) => (
-                      <td
-                        key={col.key}
-                        className={`px-3.5 py-2.5 text-[12.5px] leading-5 text-[var(--text-primary)] tabular-nums ${
-                          col.align === 'right' ? 'text-right' : 'text-left'
-                        } ${col.mono ? 'font-mono-code text-[11.5px] whitespace-nowrap' : ''}`}
-                      >
-                        {col.render(row)}
-                      </td>
-                    ))}
+              <>
+                {desktopWindow.topSpacerPx > 0 && (
+                  <tr aria-hidden="true">
+                    <td
+                      colSpan={totalColCount}
+                      className="p-0 border-0"
+                      style={{ height: `${desktopWindow.topSpacerPx}px` }}
+                    />
                   </tr>
-                );
-              })
+                )}
+                {desktopSlice.map((row) => {
+                  const key = getRowKey(row);
+                  const isSelected = Boolean(selectable && selectedRowKeys!.has(key));
+                  return (
+                    <tr
+                      key={key}
+                      onClick={onRowClick ? () => onRowClick(row) : undefined}
+                      className={`transition-colors hover:bg-[var(--bg-tint)]/80 ${
+                        isSelected ? 'bg-[var(--brand-soft)]/50' : ''
+                      } ${onRowClick ? 'cursor-pointer' : ''}`}
+                    >
+                      {selectable && (
+                        <td
+                          className="w-10 pl-4 pr-1 py-3 align-middle"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          <input
+                            type="checkbox"
+                            data-testid={`datatable-select-${key}`}
+                            aria-label={`${selectionAriaLabel} ${key}`}
+                            checked={isSelected}
+                            onChange={() => onToggleRowSelection!(key)}
+                            className="w-4 h-4 rounded accent-[var(--brand)] cursor-pointer align-middle"
+                          />
+                        </td>
+                      )}
+                      {columns.map((col) => (
+                        <td
+                          key={col.key}
+                          className={`px-3.5 py-2.5 text-[12.5px] leading-5 text-[var(--text-primary)] tabular-nums ${
+                            col.align === 'right' ? 'text-right' : 'text-left'
+                          } ${col.mono ? 'font-mono-code text-[11.5px] whitespace-nowrap' : ''}`}
+                        >
+                          {col.render(row)}
+                        </td>
+                      ))}
+                    </tr>
+                  );
+                })}
+                {desktopWindow.bottomSpacerPx > 0 && (
+                  <tr aria-hidden="true">
+                    <td
+                      colSpan={totalColCount}
+                      className="p-0 border-0"
+                      style={{ height: `${desktopWindow.bottomSpacerPx}px` }}
+                    />
+                  </tr>
+                )}
+              </>
             )}
           </tbody>
         </table>

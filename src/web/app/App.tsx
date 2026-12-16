@@ -102,6 +102,10 @@ import {
   useHarbourRealtime,
   type RealtimeHarbourEvent,
 } from '@web/lib/useHarbourRealtime.ts';
+import {
+  applyOptimisticRealtimePatch,
+  classifyRealtimeEventRefresh,
+} from '@web/lib/realtime-sync.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 
 const WeighingWorkspace = React.lazy(async () => {
@@ -574,31 +578,55 @@ export const App: React.FC = () => {
 
   // Live multi-device SSE synchronization across weighing, QC, pit pads, and harbour office
   const realtimeRefreshTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const realtimeMaxWaitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [liveSyncNotice, setLiveSyncNotice] = useState<RealtimeHarbourEvent | null>(null);
   const [realtimeTick, setRealtimeTick] = useState(0);
+
+  const flushRealtimeBootstrap = useCallback(() => {
+    if (realtimeRefreshTimerRef.current) {
+      clearTimeout(realtimeRefreshTimerRef.current);
+      realtimeRefreshTimerRef.current = null;
+    }
+    if (realtimeMaxWaitTimerRef.current) {
+      clearTimeout(realtimeMaxWaitTimerRef.current);
+      realtimeMaxWaitTimerRef.current = null;
+    }
+    if (tokenRef.current) {
+      void loadBootstrap(tokenRef.current).catch(() => {
+        setBootstrapRefreshing(false);
+      });
+    }
+  }, [loadBootstrap]);
+
   const handleRealtimeEvent = useCallback(
     (ev: RealtimeHarbourEvent) => {
+      const schedule = classifyRealtimeEventRefresh(ev);
+      if (!schedule.shouldRefresh) {
+        return;
+      }
       setLiveSyncNotice(ev);
       setRealtimeTick((n) => n + 1);
+      setBootstrap((prev) => applyOptimisticRealtimePatch(prev, ev));
+
       if (realtimeRefreshTimerRef.current) {
         clearTimeout(realtimeRefreshTimerRef.current);
       }
-      realtimeRefreshTimerRef.current = setTimeout(() => {
-        realtimeRefreshTimerRef.current = null;
-        if (tokenRef.current) {
-          void loadBootstrap(tokenRef.current).catch(() => {
-            setBootstrapRefreshing(false);
-          });
-        }
-      }, 350);
+      realtimeRefreshTimerRef.current = setTimeout(flushRealtimeBootstrap, schedule.debounceMs);
+
+      if (!realtimeMaxWaitTimerRef.current) {
+        realtimeMaxWaitTimerRef.current = setTimeout(flushRealtimeBootstrap, schedule.maxWaitMs);
+      }
     },
-    [loadBootstrap]
+    [flushRealtimeBootstrap]
   );
 
   useEffect(() => {
     return () => {
       if (realtimeRefreshTimerRef.current) {
         clearTimeout(realtimeRefreshTimerRef.current);
+      }
+      if (realtimeMaxWaitTimerRef.current) {
+        clearTimeout(realtimeMaxWaitTimerRef.current);
       }
     };
   }, []);

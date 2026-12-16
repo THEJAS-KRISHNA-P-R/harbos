@@ -9,6 +9,7 @@ export interface RealtimeHarbourEvent {
   readonly targetId?: string;
   readonly actorName?: string;
   readonly emittedAt: string;
+  readonly payload?: Readonly<Record<string, unknown>>;
 }
 
 export interface ParsedSseResult {

@@ -52,39 +52,8 @@ export default defineConfig(({ command }) => {
       rolldownOptions: {
         output: {
           manualChunks(id: string) {
-            if (
-              id.includes('node_modules/d3-') ||
-              id.includes('node_modules/victory-vendor') ||
-              id.includes('node_modules/internmap') ||
-              id.includes('node_modules/decimal.js-light')
-            ) {
-              return 'vendor-d3';
-            }
-            if (
-              id.includes('node_modules/@reduxjs') ||
-              id.includes('node_modules/react-redux') ||
-              id.includes('node_modules/use-sync-external-store') ||
-              id.includes('node_modules/immer') ||
-              id.includes('node_modules/reselect') ||
-              id.includes('node_modules/es-toolkit') ||
-              id.includes('node_modules/react-smooth') ||
-              id.includes('node_modules/react-transition-group') ||
-              id.includes('node_modules/prop-types') ||
-              id.includes('node_modules/react-is') ||
-              id.includes('node_modules/eventemitter3') ||
-              id.includes('node_modules/clsx') ||
-              id.includes('node_modules/tiny-invariant')
-            ) {
-              return 'vendor-chart-support';
-            }
-            if (id.includes('node_modules/recharts')) {
-              return 'vendor-recharts';
-            }
             if (id.includes('node_modules/lucide-react')) {
               return 'vendor-icons';
-            }
-            if (id.includes('node_modules/zod')) {
-              return 'vendor-zod';
             }
             if (
               id.includes('node_modules/react/') ||
