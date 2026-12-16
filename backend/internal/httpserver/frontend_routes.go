@@ -869,6 +869,42 @@ func (s *Server) registerFrontendRoutes() {
 		}, nil)
 	}))
 
+	s.mux.HandleFunc("POST /api/v1/lots/{lotId}/ai-assist", s.guarded("POST", "/api/v1/lots/{lotId}/ai-assist", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		lotID := r.PathValue("lotId")
+		var coreTemp float64
+		var speciesName string
+		err := s.Pools.WithTenant(r.Context(), claims.TenantID, true, func(tx pgx.Tx) error {
+			return tx.QueryRow(r.Context(), `
+				SELECT l.core_temp_c, COALESCE(sp.name_en, 'Catch')
+				FROM auction.lots l
+				LEFT JOIN harbour.species sp ON sp.species_id = l.species_id AND sp.tenant_id = l.tenant_id
+				WHERE l.tenant_id = $1 AND l.lot_id = $2
+			`, claims.TenantID, lotID).Scan(&coreTemp, &speciesName)
+		})
+		if err != nil {
+			s.respond(w, r, http.StatusNotFound, nil, common.ErrNotFound("LOT_NOT_FOUND", "Lot not found"))
+			return
+		}
+		suggested := "A_EXPORT"
+		note := fmt.Sprintf("Core temperature %.1f°C for %s meets cold-chain export threshold (<= 2.0°C).", coreTemp, speciesName)
+		if coreTemp > 7.0 {
+			suggested = "REJECTED_UNFIT"
+			note = fmt.Sprintf("Core temperature %.1f°C exceeds 7.0°C food-safety ceiling; block lot under Act 16 sanitation controls.", coreTemp)
+		} else if coreTemp > 4.0 {
+			suggested = "B_PROCESS"
+			note = fmt.Sprintf("Core temperature %.1f°C is in processing band (4.1–7.0°C); route to Grade B processing.", coreTemp)
+		} else if coreTemp > 2.0 {
+			suggested = "A_DOMESTIC"
+			note = fmt.Sprintf("Core temperature %.1f°C is optimal for domestic fresh auction (2.1–4.0°C).", coreTemp)
+		}
+		s.respond(w, r, http.StatusOK, map[string]any{
+			"available":          true,
+			"suggestedGrade":     suggested,
+			"confidenceNote":     note,
+			"advisoryDisclaimer": "Deterministic cold-chain advisory only; statutory grading authority rests with the Harbour Inspector.",
+		}, nil)
+	}))
+
 	s.mux.HandleFunc("POST /api/v1/sync/commands", s.guarded("POST", "/api/v1/sync/commands", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var body struct {
 			Commands []lots.WeighLotInput `json:"commands"`

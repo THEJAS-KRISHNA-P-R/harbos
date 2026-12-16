@@ -234,6 +234,46 @@ func (m *MetricsRegistry) Snapshot() MetricsSnapshot {
 	}
 }
 
+type MetricsSnapshot struct {
+	TotalRequests        int64
+	HTTP5xxTotal         int64
+	DurationMsSum        int64
+	OutboxPendingCount   int64
+	OutboxPendingMaxAgeS float64
+	OutboxDeadLetter     int64
+	LedgerVerifyOK       int64
+	LedgerCheckedTenants int64
+	DBPoolTotal          int32
+	DBPoolIdle           int32
+	DBPoolAcquired       int32
+	DBPoolMax            int32
+	TotalSSEClients      int64
+}
+
+func (m *MetricsRegistry) Snapshot() MetricsSnapshot {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	var sseTotal int64
+	for _, c := range m.sseClientsByTenant {
+		sseTotal += c
+	}
+	return MetricsSnapshot{
+		TotalRequests:        m.httpRequestsTotal.Load(),
+		HTTP5xxTotal:         m.http5xxTotal.Load(),
+		DurationMsSum:        m.httpDurationMsSum.Load(),
+		OutboxPendingCount:   m.outboxPendingCount,
+		OutboxPendingMaxAgeS: m.outboxPendingMaxAgeS,
+		OutboxDeadLetter:     m.outboxDeadLetter,
+		LedgerVerifyOK:       m.ledgerVerifyOK,
+		LedgerCheckedTenants: m.ledgerCheckedTenants,
+		DBPoolTotal:          m.dbPoolTotal,
+		DBPoolIdle:           m.dbPoolIdle,
+		DBPoolAcquired:       m.dbPoolAcquired,
+		DBPoolMax:            m.dbPoolMax,
+		TotalSSEClients:      sseTotal,
+	}
+}
+
 func (m *MetricsRegistry) RenderPrometheus() string {
 	m.mu.RLock()
 	defer m.mu.RUnlock()
