@@ -210,7 +210,7 @@ export const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({
                 value={manualCode}
                 onChange={(e) => setManualCode(e.target.value)}
                 placeholder={placeholder}
-                className="flex-1 px-3 py-1.5 text-xs bg-[var(--bg-sunken)] text-[var(--text-primary)] border border-[var(--border-strong)] rounded-[var(--radius-control)] font-mono-code uppercase focus:outline-none focus:ring-1 focus:ring-[var(--brand)]"
+                className="flex-1 px-3 py-1.5 text-xs bg-[var(--bg-sunken)] text-[var(--text-primary)] border border-[var(--border-strong)] rounded-[var(--radius-control)] font-mono-code uppercase"
                 autoFocus
               />
               <button

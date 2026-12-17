@@ -72,7 +72,7 @@ export const WorkflowGuideStrip: React.FC<WorkflowGuideStripProps> = ({
             95% net + 2% annual bonus · Review crew shares &amp; print slips
           </span>
         </div>
-        <span className="px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] font-semibold cue-surface-aqua">
+        <span className={`px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] font-semibold cue-surface-${cue}`}>
           {allocations.length} settled sale{allocations.length === 1 ? '' : 's'}
         </span>
       </div>

@@ -72,7 +72,7 @@ export const LedgerChartsAndJournals: React.FC<LedgerChartsAndJournalsProps> = (
                     onMouseLeave={() => setHoveredJournalId(null)}
                     onClick={() => onToggleJournal(bar.fullJournalId)}
                     title={`${bar.fullJournalId}: ${bar.formattedInr}`}
-                    className="flex-1 min-w-0 h-full flex flex-col justify-end items-center gap-1.5 group cursor-pointer focus:outline-none"
+                    className="flex-1 min-w-0 h-full flex flex-col justify-end items-center gap-1.5 group cursor-pointer rounded-[var(--radius-control)]"
                   >
                     <span className="text-[10px] font-mono-code font-semibold tabular-nums text-[var(--text-secondary)] truncate max-w-full">
                       ₹{(bar.amountRupees / 1000).toFixed(0)}k

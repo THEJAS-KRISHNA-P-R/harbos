@@ -1452,7 +1452,7 @@ export const App: React.FC = () => {
               void handleSwitchTenant(nextId);
             }
           }}
-          className="w-full h-8 px-2 rounded-[var(--radius-control)] bg-[var(--sidebar-surface)] hover:bg-[var(--sidebar-hover)] border border-[var(--border-hair)] text-[12.5px] font-semibold text-[var(--sidebar-text)] cursor-pointer focus:outline-none focus:border-[var(--brand)] transition-colors"
+          className="w-full h-8 px-2 rounded-[var(--radius-control)] bg-[var(--sidebar-surface)] hover:bg-[var(--sidebar-hover)] border border-[var(--border-hair)] text-[12.5px] font-semibold text-[var(--sidebar-text)] cursor-pointer transition-colors"
         >
           {allTenants.map((ten) => (
             <option key={ten.tenant_id} value={ten.tenant_id}>

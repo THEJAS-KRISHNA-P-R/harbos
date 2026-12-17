@@ -814,7 +814,7 @@ export const InspectorWorkspace: React.FC<{
                   step="0.1"
                   value={coreTempC}
                   onChange={(e) => setCoreTempC(e.target.value)}
-                  className="flex-1 min-w-0 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--text-primary)] transition-colors focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+                  className="flex-1 min-w-0 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[var(--text-primary)] transition-colors"
                 />
                 <button
                   type="button"

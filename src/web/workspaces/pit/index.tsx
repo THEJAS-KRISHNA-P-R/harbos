@@ -548,7 +548,7 @@ export const PitWorkspace: React.FC<{
               data-testid="pit-floor-selector"
               value={effectiveFloorId}
               onChange={(e) => setSelectedFloorId(e.target.value)}
-              className="h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] text-xs font-semibold text-[var(--text-primary)] transition-colors focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+              className="h-8 px-2.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] text-xs font-semibold text-[var(--text-primary)] transition-colors"
             >
               {floors.map((f) => (
                 <option key={f.floorId ?? f.floorCode} value={f.floorId ?? ''}>
@@ -888,7 +888,7 @@ export const PitWorkspace: React.FC<{
                     max={maxBoxes}
                     value={boxesRequested}
                     onChange={(e) => setBoxesRequested(e.target.value)}
-                    className="w-14 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)] transition-colors focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+                    className="w-14 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)] transition-colors"
                   />
                   <button
                     type="button"

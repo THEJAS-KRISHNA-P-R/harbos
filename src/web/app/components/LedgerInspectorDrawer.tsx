@@ -581,7 +581,7 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
               aria-label="CSV Export View Scope"
               value={csvExportScope}
               onChange={(e) => setCsvExportScope(e.target.value as LedgerCsvExportScope)}
-              className="h-9 px-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-xs font-medium text-[var(--text-primary)] cursor-pointer focus:outline-none focus:border-[var(--brand)]"
+              className="h-9 px-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-xs font-medium text-[var(--text-primary)] cursor-pointer"
             >
               <option value="LEDGER_ENTRIES">Entries CSV</option>
               <option value="PAYOUT_BATCHES">Batches CSV</option>
@@ -874,7 +874,7 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
                           setUtrCsvText(e.target.value);
                         }}
                         placeholder={'batch_code,bank_utr\nMUN-PAY-20261106-01,HDFC000261106991'}
-                        className="w-full p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs tabular-nums text-[var(--text-primary)] focus:outline-none focus:ring-2 focus:ring-[var(--focus)]"
+                        className="w-full p-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs tabular-nums text-[var(--text-primary)]"
                       />
 
                       <div className="flex flex-wrap items-center justify-between gap-2">

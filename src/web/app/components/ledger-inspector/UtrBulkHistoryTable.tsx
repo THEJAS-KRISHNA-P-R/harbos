@@ -292,7 +292,7 @@ export const UtrBulkHistoryTable: React.FC<UtrBulkHistoryTableProps> = ({
             onChange={(e) => setAuditFilterText(e.target.value)}
             aria-label="Filter audit logs by action_code or target_id"
             placeholder="Filter by action code or target ID (e.g. PAYOUT_BATCH, LOT-2026)…"
-            className="w-full h-9 pl-8 pr-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--brand)]"
+            className="w-full h-9 pl-8 pr-3 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-strong)] text-xs text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
           />
         </div>
 

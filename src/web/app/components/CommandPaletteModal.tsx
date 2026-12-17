@@ -225,7 +225,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               }
             }}
             placeholder="Quick jump to any workspace (Operations, Clearing, Governance) or search lots, batches…"
-            className="w-full h-10 pl-9 pr-3.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15 transition-colors"
+            className="w-full h-10 pl-9 pr-3.5 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--control-border)] text-[13px] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] transition-colors"
           />
         </div>
 

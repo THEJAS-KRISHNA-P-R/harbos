@@ -134,7 +134,7 @@ export const WorkspaceExportMenu: React.FC<WorkspaceExportMenuProps> = ({
             role="menuitem"
             data-testid="export-option-csv"
             onClick={() => handleSelectFormat('csv')}
-            className="harbour-press w-full px-2.5 py-2 rounded-[var(--radius-control)] text-left flex items-start gap-2.5 hover:bg-[var(--brand-soft)] focus:bg-[var(--brand-soft)] focus:outline-none cursor-pointer"
+            className="harbour-press w-full px-2.5 py-2 rounded-[var(--radius-control)] text-left flex items-start gap-2.5 hover:bg-[var(--brand-soft)] focus-visible:bg-[var(--brand-soft)] cursor-pointer"
           >
             <span className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] inline-flex items-center justify-center text-[var(--brand)] shrink-0 mt-0.5">
               <FileSpreadsheet className="w-4 h-4" aria-hidden="true" />
@@ -155,7 +155,7 @@ export const WorkspaceExportMenu: React.FC<WorkspaceExportMenuProps> = ({
             role="menuitem"
             data-testid="export-option-pdf"
             onClick={() => handleSelectFormat('pdf')}
-            className="harbour-press w-full px-2.5 py-2 rounded-[var(--radius-control)] text-left flex items-start gap-2.5 hover:bg-[var(--brand-soft)] focus:bg-[var(--brand-soft)] focus:outline-none cursor-pointer"
+            className="harbour-press w-full px-2.5 py-2 rounded-[var(--radius-control)] text-left flex items-start gap-2.5 hover:bg-[var(--brand-soft)] focus-visible:bg-[var(--brand-soft)] cursor-pointer"
           >
             <span className="w-8 h-8 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] inline-flex items-center justify-center text-[var(--brand)] shrink-0 mt-0.5">
               <FileText className="w-4 h-4" aria-hidden="true" />

@@ -234,7 +234,7 @@ export const MasterdataCsvPanel: React.FC<{
               rows={5}
               value={csvText}
               onChange={(e) => setCsvText(e.target.value)}
-              className="w-full p-3 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-strong)] text-xs font-mono-code text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--brand)]"
+              className="w-full p-3 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-strong)] text-xs font-mono-code text-[var(--text-primary)]"
             />
           </div>
 

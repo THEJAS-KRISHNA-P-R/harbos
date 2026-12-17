@@ -564,7 +564,7 @@ export const PerformanceDashboard: React.FC<{
               <Search className="w-3.5 h-3.5 text-[var(--text-muted)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
-                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--brand)]"
+                className="w-full pl-8 pr-3 py-1.5 text-xs rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
                 placeholder="Search logs by actionCode, service, traceId..."
                 value={logSearchQuery}
                 onChange={(e) => setLogSearchQuery(e.target.value)}

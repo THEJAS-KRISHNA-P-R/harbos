@@ -620,7 +620,7 @@ export const BuyerWorkspace: React.FC<{
                   aria-label="Select auction floor"
                   value={selectedFloorId || floor?.floorId || ''}
                   onChange={(e) => setSelectedFloorId(e.target.value)}
-                  className="h-8 px-2 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] text-xs font-semibold text-[var(--text-primary)] transition-colors focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+                  className="h-8 px-2 rounded-[var(--radius-control)] bg-[var(--bg-surface)] border border-[var(--border-hair)] text-xs font-semibold text-[var(--text-primary)] transition-colors"
                 >
                   {floors.map((f) => (
                     <option key={f.floorId ?? f.floorCode} value={f.floorId ?? ''}>
@@ -670,7 +670,10 @@ export const BuyerWorkspace: React.FC<{
           {(!liveBlockLot.inspection_grade ||
             liveBlockLot.inspection_grade === 'REJECTED_UNFIT' ||
             availablePaise <= 0n) && (
-            <p className="text-[11.5px] font-medium text-[var(--warning)]">
+            <p
+              data-testid="buyer-bid-disabled-reason"
+              className="text-[11.5px] font-medium text-[var(--warning)]"
+            >
               {!liveBlockLot.inspection_grade
                 ? 'Bidding paused: lot is awaiting Quality Inspection clearance.'
                 : liveBlockLot.inspection_grade === 'REJECTED_UNFIT'
@@ -734,7 +737,7 @@ export const BuyerWorkspace: React.FC<{
               aria-label="Remote bid rupees per kg"
               value={bidPriceRupees}
               onChange={(e) => setBidPriceRupees(e.target.value)}
-              className="w-20 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)] transition-colors focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+              className="w-20 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)] transition-colors"
             />
             <button
               type="button"
@@ -766,7 +769,7 @@ export const BuyerWorkspace: React.FC<{
               min={1}
               value={bidBoxes}
               onChange={(e) => setBidBoxes(e.target.value)}
-              className="w-14 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)] transition-colors focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15"
+              className="w-14 h-8 text-center font-mono-code text-[13px] font-bold tabular-nums rounded-[var(--radius-control)] bg-white border border-[var(--control-border)] text-[var(--text-primary)] transition-colors"
             />
             <button
               type="button"

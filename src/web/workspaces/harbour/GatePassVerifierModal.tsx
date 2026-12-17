@@ -232,7 +232,7 @@ export const GatePassVerifierModal: React.FC<{
                 setServerError(null);
               }}
               placeholder="Paste HARBOUROS|GATEPASS|... or signed lot tag LOT_ID|VESSEL_ID|NET_GRAMS|HMAC_HEX"
-              className="w-full rounded-[var(--radius-control)] border border-[var(--border-hair)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-mono-code text-[var(--text-primary)] placeholder:text-[var(--text-muted)] focus:outline-none focus:border-[var(--brand)]"
+              className="w-full rounded-[var(--radius-control)] border border-[var(--border-hair)] bg-[var(--bg-surface)] px-3 py-2 text-xs font-mono-code text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
             />
           </div>
 

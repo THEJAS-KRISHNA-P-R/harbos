@@ -258,10 +258,10 @@ export const Input: React.FC<InputProps> = ({
         id={inputId}
         aria-invalid={Boolean(error)}
         aria-describedby={error ? `${inputId}-error` : hint ? `${inputId}-hint` : undefined}
-        className={`w-full rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border transition-colors focus:outline-none focus:ring-2 focus:ring-[var(--brand)]/15 ${
+        className={`w-full rounded-[var(--radius-control)] bg-[var(--bg-surface)] text-[var(--text-primary)] placeholder:text-[var(--text-muted)] border transition-colors ${
           error
-            ? 'border-[var(--danger)] focus:border-[var(--danger)]'
-            : 'border-[var(--control-border)] hover:border-[var(--navy-400)] focus:border-[var(--brand)]'
+            ? 'border-[var(--danger)]'
+            : 'border-[var(--control-border)] hover:border-[var(--navy-400)]'
         } ${heightClass} ${mono ? 'font-mono-code tabular-nums' : ''} ${className}`}
         {...rest}
       />
@@ -321,7 +321,7 @@ export const Select: React.FC<SelectProps> = ({
       ) : null}
       <select
         id={selectId}
-        className={`w-full ${radiusClass} bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--control-border)] hover:border-[var(--brand)] focus:outline-none focus:border-[var(--brand)] focus:ring-2 focus:ring-[var(--brand)]/15 transition-colors cursor-pointer ${heightClass} ${className}`}
+        className={`w-full ${radiusClass} bg-[var(--bg-surface)] text-[var(--text-primary)] border border-[var(--control-border)] hover:border-[var(--brand)] transition-colors cursor-pointer ${heightClass} ${className}`}
         {...rest}
       >
         {options.map((opt) => (
