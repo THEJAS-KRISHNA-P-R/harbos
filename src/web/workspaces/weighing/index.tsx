@@ -767,22 +767,33 @@ export const WeighingWorkspace: React.FC<{
             />
           </div>
 
-          <div
-            data-testid="weighing-vessel-tally"
-            className="px-3.5 py-2.5 rounded-[var(--radius-control)] border cue-stripe-aqua bg-[var(--decor-aqua-soft)]/55 border-[var(--status-ok-border)] flex flex-wrap items-center justify-between gap-2 text-xs"
-          >
-            <div className="inline-flex items-center gap-2 font-semibold text-[var(--text-primary)] min-w-0">
-              <Ship className="w-3.5 h-3.5 text-[var(--decor-aqua)] shrink-0" />
-              <span className="truncate">
-                Boat Tally · {vesselTally.vesselName}
-                {vesselTally.regNo ? ` (${vesselTally.regNo})` : ''}
-              </span>
-            </div>
-            <div className="font-mono-code tabular-nums text-[var(--decor-aqua)] font-semibold min-w-0 break-words leading-snug">
-              {vesselTally.lotCount} {vesselTally.lotCount === 1 ? 'lot' : 'lots'} · {vesselTally.boxes}{' '}
-              boxes · {formatKgFromGrams(vesselTally.netGrams)} weighed today
-            </div>
-          </div>
+          {(() => {
+            const activeVessel = data.vessels.find((v) => v.vessel_id === selectedVesselId);
+            const tallyCue = activeVessel?.has_active_society_loan
+              ? 'cue-stripe-amber'
+              : vesselTally.lotCount > 0
+                ? 'cue-stripe-aqua'
+                : 'cue-stripe-navy';
+            return (
+              <div
+                data-testid="weighing-vessel-tally"
+                className={`px-3.5 py-2.5 rounded-[var(--radius-control)] border ${tallyCue} flex flex-wrap items-center justify-between gap-2 text-xs`}
+              >
+                <div className="inline-flex items-center gap-2 font-semibold text-[var(--text-primary)] min-w-0">
+                  <Ship className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+                  <span className="truncate">
+                    Boat Tally · {vesselTally.vesselName}
+                    {vesselTally.regNo ? ` (${vesselTally.regNo})` : ''}
+                    {activeVessel?.has_active_society_loan ? ' · Loan Tied' : ''}
+                  </span>
+                </div>
+                <div className="font-mono-code tabular-nums text-[var(--text-primary)] font-semibold min-w-0 break-words leading-snug">
+                  {vesselTally.lotCount} {vesselTally.lotCount === 1 ? 'lot' : 'lots'} · {vesselTally.boxes}{' '}
+                  boxes · {formatKgFromGrams(vesselTally.netGrams)} weighed today
+                </div>
+              </div>
+            );
+          })()}
 
           <div>
             <div className="text-xs font-semibold text-[var(--text-secondary)] mb-2">
@@ -1007,7 +1018,15 @@ export const WeighingWorkspace: React.FC<{
                     ? 'Capture or enter a net catch weight greater than 0 kg.'
                     : null;
             return (
-              <div className="flex flex-col gap-2 pt-3 border-t border-[var(--border-hair)]">
+              <div className="flex flex-col gap-2.5 pt-3 border-t border-[var(--border-hair)]">
+                <div className="flex items-center gap-2">
+                  <span className="px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] font-bold cue-surface-navy">
+                    Step 3
+                  </span>
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">
+                    Lock Lot &amp; Generate Signed Dockside QR Tag
+                  </span>
+                </div>
                 <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3">
                   <Button
                     type="button"

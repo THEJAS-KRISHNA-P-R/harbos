@@ -1,6 +1,6 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Upload, CheckCircle2, AlertTriangle, FileSpreadsheet } from 'lucide-react';
-import { Button, Card, Badge, Select, Toast, SkeletonCard, SkeletonList } from '@web/ui/index.tsx';
+import { Button, Card, Badge, Disclosure, Select, Toast, SkeletonCard, SkeletonList } from '@web/ui/index.tsx';
 import { apiRequest, type BootstrapData } from '@web/lib/api.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 import { ClerkMasterdataForms, type ClerkFormTab } from './ClerkMasterdataForms.tsx';
@@ -44,11 +44,17 @@ export const MasterdataCsvPanel: React.FC<{
   onRefresh: () => Promise<void>;
 }> = ({ data, token, initialFormTab, onRefresh }) => {
   const { t } = useI18n();
+  const [formTab, setFormTab] = useState<ClerkFormTab>(initialFormTab ?? 'fisherman');
   const [entityType, setEntityType] = useState<MasterdataEntityType>('species');
   const [csvText, setCsvText] = useState<string>(SAMPLE_CSV_TEMPLATES.species);
+  const [csvOpen, setCsvOpen] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [result, setResult] = useState<CsvImportResponse | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (initialFormTab) setFormTab(initialFormTab);
+  }, [initialFormTab]);
 
   const handleEntityChange = (next: MasterdataEntityType): void => {
     setEntityType(next);
@@ -80,38 +86,80 @@ export const MasterdataCsvPanel: React.FC<{
     }
   };
 
+  const missingSetupCount = [
+    data.fishermen.length,
+    data.vessels.length,
+    data.species.length,
+    data.buyers.length,
+  ].filter((n) => n === 0).length;
+
   return (
     <div className="flex flex-col gap-5" data-testid="masterdata-csv-panel">
+      {missingSetupCount > 0 && (
+        <div className="p-3.5 rounded-[var(--radius-control)] border cue-surface-amber cue-stripe-amber flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div>
+            <span className="font-bold">Harbour Setup Progress ({4 - missingSetupCount}/4 ready): </span>
+            <span>Register fishermen, boats, catch species, and wholesale buyers below—or tap any Amber card to jump straight to that step.</span>
+          </div>
+          <span className="px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] font-semibold cue-surface-amber shrink-0">
+            {missingSetupCount} step{missingSetupCount === 1 ? '' : 's'} left
+          </span>
+        </div>
+      )}
+
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
-        {[
-          { label: 'Fishermen', count: data.fishermen.length, required: true },
-          { label: 'Vessels', count: data.vessels.length, required: true },
-          { label: 'Species', count: data.species.length, required: true },
-          { label: 'Buyers', count: data.buyers.length, required: true },
-          { label: 'Licences', count: data.licences.length, required: false },
-          { label: 'Accounts', count: data.accounts.length, required: false },
-        ].map((item) => {
+        {(
+          [
+            { label: 'Fishermen', count: data.fishermen.length, required: true, tab: 'fisherman' },
+            { label: 'Vessels', count: data.vessels.length, required: true, tab: 'vessel' },
+            { label: 'Species', count: data.species.length, required: true, tab: 'species' },
+            { label: 'Buyers', count: data.buyers.length, required: true, tab: 'buyer' },
+            { label: 'Licences', count: data.licences.length, required: false, tab: 'licence' },
+            { label: 'Accounts', count: data.accounts.length, required: false, tab: null },
+          ] as const
+        ).map((item) => {
           const cueClass =
             item.count > 0
               ? 'cue-stripe-aqua'
               : item.required
                 ? 'cue-stripe-amber'
                 : 'cue-stripe-navy';
+          const isActive = item.tab !== null && formTab === item.tab;
+          if (!item.tab) {
+            return (
+              <div
+                key={item.label}
+                className={`p-3 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] ${cueClass}`}
+              >
+                <div className="text-xs text-[var(--text-secondary)] font-semibold">
+                  {item.label}
+                </div>
+                <div className="text-lg font-bold font-mono-code tabular-nums text-[var(--text-primary)] mt-0.5">
+                  {item.count}
+                </div>
+              </div>
+            );
+          }
+          const targetTab = item.tab;
           return (
-            <div
+            <button
               key={item.label}
-              className={`p-3 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] ${cueClass}`}
+              type="button"
+              onClick={() => setFormTab(targetTab)}
+              className={`harbour-press p-3 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border text-left cursor-pointer transition-colors ${cueClass} ${
+                isActive ? 'ring-2 ring-[var(--brand)]/45 border-[var(--brand)]' : 'border-[var(--border-hair)]'
+              }`}
             >
-              <div className="flex items-center justify-between gap-1 text-xs text-[var(--text-muted)] uppercase font-semibold">
+              <div className="flex items-center justify-between gap-1 text-xs text-[var(--text-secondary)] font-semibold">
                 <span>{item.label}</span>
                 {item.required && item.count === 0 && (
                   <span className="w-2 h-2 rounded-full cue-dot-amber" aria-label="Setup needed" />
                 )}
               </div>
-              <div className="text-lg font-bold font-mono-code text-[var(--text-primary)] mt-0.5">
+              <div className="text-lg font-bold font-mono-code tabular-nums text-[var(--text-primary)] mt-0.5">
                 {item.count}
               </div>
-            </div>
+            </button>
           );
         })}
       </div>
@@ -119,29 +167,36 @@ export const MasterdataCsvPanel: React.FC<{
       <ClerkMasterdataForms
         data={data}
         token={token}
-        initialTab={initialFormTab}
+        initialTab={formTab}
+        onTabChange={setFormTab}
         onRefresh={onRefresh}
       />
 
-      <Card
+      <Disclosure
+        open={csvOpen || Boolean(result) || Boolean(errorMsg)}
+        onToggle={() => setCsvOpen((prev) => !prev)}
         title={t('actions.importMasterdata')}
-        subtitle="Dry-run validate CSV rows for GSTIN, phone format, formula-injection, and auctioneer licence rules before atomic commit"
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            icon={<FileSpreadsheet className="w-3.5 h-3.5" />}
-            onClick={() => {
-              setCsvText(SAMPLE_CSV_TEMPLATES[entityType]);
-              setResult(null);
-              setErrorMsg(null);
-            }}
-          >
-            Load Sample CSV
-          </Button>
-        }
+        summary="Dry-run & atomic CSV import for bulk species, buyers, vessels, or fishermen"
+        testId="masterdata-csv-disclosure"
       >
         <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="text-xs text-[var(--text-secondary)]">
+              Validate GSTIN, E.164 phone numbers, formula-injection safety, and licence rules before atomic commit.
+            </p>
+            <Button
+              variant="outline"
+              size="sm"
+              icon={<FileSpreadsheet className="w-3.5 h-3.5" />}
+              onClick={() => {
+                setCsvText(SAMPLE_CSV_TEMPLATES[entityType]);
+                setResult(null);
+                setErrorMsg(null);
+              }}
+            >
+              Load Sample CSV
+            </Button>
+          </div>
           {errorMsg && (
             <Toast
               tone="danger"
@@ -254,7 +309,7 @@ export const MasterdataCsvPanel: React.FC<{
             </div>
           )}
         </div>
-      </Card>
+      </Disclosure>
     </div>
   );
 };

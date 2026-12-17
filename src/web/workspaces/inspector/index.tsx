@@ -765,13 +765,22 @@ export const InspectorWorkspace: React.FC<{
           </div>
 
           {/* 3. Core Temperature Stepper + Remarks */}
-          <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
-            <div className="md:col-span-4 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between gap-2">
-                <label
-                  htmlFor="inspector-core-temp"
-                  className="text-xs font-semibold text-[var(--text-secondary)]"
-                >
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] font-bold cue-surface-navy">
+                Step 3
+              </span>
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                Record Core Temperature &amp; Inspection Notes
+              </span>
+            </div>
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
+              <div className="md:col-span-4 flex flex-col gap-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <label
+                    htmlFor="inspector-core-temp"
+                    className="text-xs font-semibold text-[var(--text-secondary)]"
+                  >
                   {t('inspector.coreTempLabel')}
                 </label>
                 <span
@@ -818,12 +827,13 @@ export const InspectorWorkspace: React.FC<{
               </div>
             </div>
 
-            <div className="md:col-span-8">
-              <Input
-                label={t('inspector.remarksLabel')}
-                value={notes}
-                onChange={(e) => setNotes(e.target.value)}
-              />
+              <div className="md:col-span-8">
+                <Input
+                  label={t('inspector.remarksLabel')}
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                />
+              </div>
             </div>
           </div>
 
@@ -849,12 +859,18 @@ export const InspectorWorkspace: React.FC<{
             />
           </Disclosure>
 
-          <div className="flex items-center justify-end gap-3">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-end gap-2">
+            {!selectedLot && (
+              <p className="text-[11.5px] font-medium text-[var(--warning)]">
+                Select a landed lot in Step 1 before saving quality certification.
+              </p>
+            )}
             <Button
               type="submit"
               variant={grade === 'REJECTED_UNFIT' ? 'danger' : 'primary'}
               size="dock"
               loading={submitting}
+              disabled={!selectedLot || submitting}
               className="w-full sm:w-auto"
               icon={
                 grade === 'REJECTED_UNFIT' ? (

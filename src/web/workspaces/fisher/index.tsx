@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Volume2, FileDown, CheckCircle2, Anchor, Printer, ArchiveRestore, ShieldCheck } from 'lucide-react';
+import { Volume2, FileDown, CheckCircle2, Anchor, Printer, ArchiveRestore, ShieldCheck, ArrowRight } from 'lucide-react';
 import {
   Button,
   Card,
@@ -28,6 +28,7 @@ import { BulkActionToolbar } from '@web/app/components/BulkActionToolbar.tsx';
 import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import { DocksidePrintSlip } from '@web/shared/DocksidePrintSlip.tsx';
 import { buildFisherVoiceSummaryScript } from '@web/lib/trip-settlement.ts';
+import type { WorkspaceId } from '@shared/contracts/rbac.ts';
 import { TripCrewShareCard } from './TripCrewShareCard.tsx';
 
 const getSaleRowId = (r: AllocationRow): string => r.allocation_id;
@@ -37,7 +38,14 @@ export const FisherWorkspace: React.FC<{
   currentUserEntityRefId?: string | null;
   loading?: boolean;
   refreshing?: boolean;
-}> = ({ data, currentUserEntityRefId = null, loading = false, refreshing = false }) => {
+  onNavigateWorkspace?: ((ws: WorkspaceId) => void) | undefined;
+}> = ({
+  data,
+  currentUserEntityRefId = null,
+  loading = false,
+  refreshing = false,
+  onNavigateWorkspace,
+}) => {
   const { locale, t } = useI18n();
   const fisherman = useMemo(() => {
     if (currentUserEntityRefId) {
@@ -377,6 +385,33 @@ export const FisherWorkspace: React.FC<{
         }}
         onClearSelection={saleSelection.clearSelection}
       />
+
+      {data.fishermen.length === 0 && (
+        <div
+          data-testid="fisher-empty-setup-banner"
+          className="rounded-[var(--radius-card)] border p-4 cue-surface-amber cue-stripe-amber flex flex-wrap items-center justify-between gap-3"
+        >
+          <div>
+            <div className="text-sm font-bold text-[var(--text-primary)]">
+              No fisherman or vessel registered yet
+            </div>
+            <p className="text-xs text-[var(--text-secondary)] mt-0.5">
+              Register boats and fishermen in Harbour Masterdata, or run a sample shift use case to see live 95/5 settlements.
+            </p>
+          </div>
+          {onNavigateWorkspace && (
+            <Button
+              variant="primary"
+              size="sm"
+              data-testid="fisher-goto-harbour-btn"
+              icon={<ArrowRight className="w-3.5 h-3.5" />}
+              onClick={() => onNavigateWorkspace('harbour')}
+            >
+              Add Fisherman &amp; Boat
+            </Button>
+          )}
+        </div>
+      )}
 
       {/* Airy Executive Summary Card: the one number a fisher cares about */}
       <section

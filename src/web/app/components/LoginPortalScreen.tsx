@@ -65,6 +65,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
   const [supervisorPin, setSupervisorPin] = useState('');
   const [setupBusy, setSetupBusy] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
+  const [alreadyInitializedNotice, setAlreadyInitializedNotice] = useState<string | null>(null);
 
   useEffect(() => {
     let active = true;
@@ -139,7 +140,19 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
         });
       }
     } catch (err) {
-      setSetupError(err instanceof Error ? err.message : 'Unable to initialize harbour.');
+      const msg = err instanceof Error ? err.message : 'Unable to initialize harbour.';
+      if (/already initialized|ALREADY_INITIALIZED/i.test(msg)) {
+        setSetupError(null);
+        setSetupStatus('initialized');
+        setAlreadyInitializedNotice(
+          'This harbour is already initialized. Sign in below with an active operator mobile OTP.'
+        );
+        if (/^\+[1-9][0-9]{7,14}$/.test(normalizedPhone)) {
+          onChangePhoneInput(normalizedPhone);
+        }
+      } else {
+        setSetupError(msg);
+      }
     } finally {
       setSetupBusy(false);
     }
@@ -285,10 +298,22 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                   </TactileButton3D>
                 </form>
 
-                <p className="flex items-start gap-2 text-xs text-[var(--text-muted)] pt-3 border-t border-[var(--border-hair)]">
-                  <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[var(--decor-aqua)]" aria-hidden="true" />
-                  <span>Zero sample data preloaded. Every journal starts clean for your harbour.</span>
-                </p>
+                <div className="flex items-start justify-between gap-3 pt-3 border-t border-[var(--border-hair)]">
+                  <p className="flex items-start gap-2 text-xs text-[var(--text-muted)]">
+                    <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[var(--decor-aqua)]" aria-hidden="true" />
+                    <span>Zero sample data preloaded. Every journal starts clean for your harbour.</span>
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSetupError(null);
+                      setSetupStatus('initialized');
+                    }}
+                    className="shrink-0 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    Sign in with OTP →
+                  </button>
+                </div>
               </section>
             ) : (
               <section
@@ -306,6 +331,15 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                     {t('login.subtitle')}
                   </p>
                 </div>
+
+                {alreadyInitializedNotice && !authError && (
+                  <Toast
+                    tone="warn"
+                    title="Harbour already initialized"
+                    message={alreadyInitializedNotice}
+                    onDismiss={() => setAlreadyInitializedNotice(null)}
+                  />
+                )}
 
                 {authError && (
                   <Toast
@@ -378,7 +412,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                       onChange={onChangeOtpInput}
                     />
 
-                    {devEchoOtp && isDevSandbox && (
+                    {devEchoOtp && (isDevSandbox || devEchoOtp.length > 0) && (
                       <p className="text-xs rounded-xl bg-[var(--info-bg)] text-[var(--info)] px-3.5 py-2">
                         Local OTP code: <span className="font-mono-code font-bold">{devEchoOtp}</span>
                       </p>

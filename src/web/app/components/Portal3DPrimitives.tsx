@@ -182,7 +182,7 @@ export const TactileInput3D: React.FC<TactileInput3DProps> = ({
         <input
           id={inputId}
           {...rest}
-          className={`w-full min-w-0 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 focus:outline-none ${
+          className={`w-full min-w-0 bg-transparent text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]/70 focus:outline-none focus-visible:outline-none ${
             mono ? 'font-mono-code tabular-nums' : ''
           } ${className}`}
         />
@@ -220,7 +220,7 @@ export const OtpKeycapSlots: React.FC<OtpKeycapSlotsProps> = ({ label, value, on
           onFocus={() => setFocused(true)}
           onBlur={() => setFocused(false)}
           onChange={(e) => onChange(e.target.value.replace(/\D/g, '').slice(0, 6))}
-          className="absolute inset-0 w-full h-full opacity-0 cursor-text z-10"
+          className="portal-3d-otp-input absolute inset-0 w-full h-full opacity-0 cursor-text z-10 focus:outline-none focus-visible:outline-none"
         />
         <div aria-hidden="true" className="grid grid-cols-6 gap-2">
           {[0, 1, 2, 3, 4, 5].map((idx) => {

@@ -964,16 +964,18 @@ export const App: React.FC = () => {
     setAuthSuccess(null);
     try {
       const res = await apiRequest<{
-        status: string;
-        message: string;
+        status?: string;
+        message?: string;
+        devOtp?: string;
         devOtpEcho?: string;
       }>('/api/v1/auth/otp/request', {
         method: 'POST',
         body: { phoneE164: phoneInput },
       });
-      if (res.devOtpEcho) {
-        setDevEchoOtp(res.devOtpEcho);
-        setOtpInput(res.devOtpEcho);
+      const echoCode = res.devOtp ?? res.devOtpEcho;
+      if (echoCode) {
+        setDevEchoOtp(echoCode);
+        setOtpInput(echoCode);
       }
       setAuthSuccess(res.message || 'If this phone number is registered, a 6-digit OTP has been dispatched.');
     } catch (err) {
@@ -1780,6 +1782,7 @@ export const App: React.FC = () => {
                   currentUserEntityRefId={user?.entityRefId ?? null}
                   loading={false}
                   refreshing={bootstrapRefreshing}
+                  onNavigateWorkspace={handleSelectWorkspace}
                 />
               )}
               {activeWorkspace === 'inspector' && (

@@ -15,6 +15,7 @@ import {
   Button,
   Card,
   Badge,
+  Disclosure,
   Metric,
   Input,
   Select,
@@ -24,8 +25,6 @@ import {
   WorkspaceSkeleton,
   SkeletonMetric,
   PerformanceDashboardSkeleton,
-  HarbourLedgerVaultIcon,
-  StatutorySealIcon,
   humanizeCode,
   type DataTableColumn,
 } from '@web/ui/index.tsx';
@@ -117,6 +116,7 @@ export const PlatformWorkspace: React.FC<{
   const [switchingRole, setSwitchingRole] = useState<Role | null>(null);
   const [tenantSearchQuery, setTenantSearchQuery] = useState('');
   const [showQuickProvision, setShowQuickProvision] = useState(false);
+  const [saasPanelOpen, setSaasPanelOpen] = useState(false);
 
   const [newSlug, setNewSlug] = useState('neendakara-harbour');
   const [newNameEn, setNewNameEn] = useState('Neendakara Fishing Harbour (HMS)');
@@ -788,6 +788,45 @@ export const PlatformWorkspace: React.FC<{
         )}
       </section>
 
+      {(() => {
+        const cue = !data.ledgerVerification.verified
+          ? 'danger'
+          : data.allTenants.length === 0
+            ? 'amber'
+            : 'aqua';
+        return (
+          <div
+            data-testid="platform-readiness-banner"
+            className={`p-3.5 rounded-[var(--radius-control)] border flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs cue-stripe-${cue}`}
+          >
+            <div>
+              <span className="font-bold">
+                {!data.ledgerVerification.verified
+                  ? 'Hash-chain integrity alert detected: '
+                  : data.allTenants.length === 0
+                    ? 'No harbours provisioned yet: '
+                    : 'Platform Control Plane healthy: '}
+              </span>
+              <span>
+                {!data.ledgerVerification.verified
+                  ? 'Audit append-only ledger journals immediately in Policies & Ledger.'
+                  : `${data.allTenants.length} isolated harbour tenant${data.allTenants.length === 1 ? '' : 's'} active with SHA-256 verified ledger entries.`}
+              </span>
+            </div>
+            {activeTab !== 'security' && onSwitchRoleDashboard && (
+              <Button
+                size="sm"
+                variant="secondary"
+                className="shrink-0"
+                onClick={() => setActiveTab('security')}
+              >
+                Switch Operator Role →
+              </Button>
+            )}
+          </div>
+        );
+      })()}
+
       {/* TAB 0: OBSERVABILITY & SDK — Desktop-First 2-Column Command Grid */}
       {activeTab === 'scalability' && (
         <div
@@ -1056,7 +1095,15 @@ export const PlatformWorkspace: React.FC<{
             </div>
           </Card>
 
-          <TenantLifecycleAndSaasPanel token={token} onRefresh={onRefresh} />
+          <Disclosure
+            open={saasPanelOpen}
+            onToggle={() => setSaasPanelOpen((prev) => !prev)}
+            title="Harbour SaaS Plans, Suspension & GST Billing"
+            summary="Configure tenant plans, suspend or offboard harbours & manage monthly SaaS invoices"
+            testId="platform-saas-disclosure"
+          >
+            <TenantLifecycleAndSaasPanel token={token} onRefresh={onRefresh} />
+          </Disclosure>
         </div>
       )}
 
@@ -1082,7 +1129,16 @@ export const PlatformWorkspace: React.FC<{
             }
           >
             <div className="grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:gap-px bg-[var(--border-hair)] border border-[var(--border-hair)] rounded-[var(--radius-control)] overflow-hidden">
-              {ROLE_DASHBOARD_DIRECTORY.map((item) => (
+              {ROLE_DASHBOARD_DIRECTORY.map((item) => {
+                const roleCue =
+                  item.workspaceId === 'weighing' ||
+                  item.workspaceId === 'inspector' ||
+                  item.workspaceId === 'pit'
+                    ? { cls: 'cue-surface-navy', tag: 'Dockside' }
+                    : item.workspaceId === 'buyer' || item.workspaceId === 'fisher'
+                      ? { cls: 'cue-surface-amber', tag: 'Clearing' }
+                      : { cls: 'cue-surface-aqua', tag: 'Governance' };
+                return (
                 <div
                   key={item.role}
                   className="p-3.5 bg-[var(--bg-surface)] flex items-center justify-between gap-3 hover:bg-[var(--bg-tint)]/60 transition-colors"
@@ -1092,8 +1148,8 @@ export const PlatformWorkspace: React.FC<{
                       <span className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
                         {item.label}
                       </span>
-                      <span className="text-[11px] font-mono-code text-[var(--text-muted)] shrink-0">
-                        /w/{item.workspaceId}
+                      <span className={`px-1.5 py-0.5 rounded-[var(--radius-chip)] border text-[10.5px] font-semibold shrink-0 ${roleCue.cls}`}>
+                        {roleCue.tag}
                       </span>
                     </div>
                     <p className="text-xs text-[var(--text-secondary)] mt-0.5 line-clamp-1">
@@ -1113,7 +1169,8 @@ export const PlatformWorkspace: React.FC<{
                     </Button>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </Card>
         </div>
@@ -1171,15 +1228,30 @@ export const PlatformWorkspace: React.FC<{
                       onChange={(e) => setLegalSignoffDate(e.target.value)}
                     />
                   </div>
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    loading={submitting}
-                    icon={<FileKey className="w-3.5 h-3.5" />}
-                    className="w-full"
-                  >
-                    Activate Versioned Commission Policy
-                  </Button>
+                  {(() => {
+                    const needsLegal =
+                      policyMode !== 'FIXED_SAAS_ONLY' &&
+                      (!legalSignoffRef.trim() || !legalSignoffDate);
+                    return (
+                      <div className="flex flex-col gap-1.5">
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          loading={submitting}
+                          disabled={!submitting && needsLegal}
+                          icon={<FileKey className="w-3.5 h-3.5" />}
+                          className="w-full"
+                        >
+                          Activate Versioned Commission Policy
+                        </Button>
+                        {needsLegal && (
+                          <p className="text-[11px] font-medium text-[var(--warning)]">
+                            Enter both Legal Sign-Off Ref and Date to activate {policyMode}.
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })()}
                 </form>
               </Card>
             </div>
@@ -1203,18 +1275,14 @@ export const PlatformWorkspace: React.FC<{
             title={t('platform.ledgerChainTitle')}
             subtitle="Protected by immutable triggers and SHA-256 hash chain"
             actions={
-              <div className="flex items-center gap-2">
-                <HarbourLedgerVaultIcon size={18} />
-                <StatutorySealIcon size={18} />
-                <Badge
-                  tone={data.ledgerVerification.verified ? 'ok' : 'danger'}
-                  label={
-                    data.ledgerVerification.verified
-                      ? `CHAIN VERIFIED (${data.ledgerVerification.entryCount} ENTRIES)`
-                      : 'CHAIN TAMPERED'
-                  }
-                />
-              </div>
+              <Badge
+                tone={data.ledgerVerification.verified ? 'ok' : 'danger'}
+                label={
+                  data.ledgerVerification.verified
+                    ? `CHAIN VERIFIED (${data.ledgerVerification.entryCount} ENTRIES)`
+                    : 'CHAIN TAMPERED'
+                }
+              />
             }
           >
             <DataTable

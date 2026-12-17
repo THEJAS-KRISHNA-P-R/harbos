@@ -337,18 +337,23 @@ export const BuyerWorkspace: React.FC<{
       header: t('buyer.remoteBidHeader'),
       align: 'right',
       render: (r) =>
-        r.available_boxes > 0 && r.inspection_grade !== 'REJECTED_UNFIT' ? (
+        r.inspection_grade === 'REJECTED_UNFIT' ? (
+          <Badge tone="danger" label="Unfit — Blocked" />
+        ) : !r.inspection_grade ? (
+          <Badge tone="warn" label="Awaiting QC" />
+        ) : r.available_boxes > 0 ? (
           <Button
             variant="primary"
             size="sm"
             icon={<Gavel className="w-3.5 h-3.5" />}
             loading={submittingLotId === r.lot_id}
+            disabled={availablePaise <= 0n}
             onClick={() => handleRemoteBid(r)}
           >
             Bid ₹{bidPriceRupees}/kg ({Math.min(r.available_boxes, Number(bidBoxes) || 1)} box)
           </Button>
         ) : (
-          <Badge tone="neutral" label={r.status} />
+          <Badge tone="neutral" label="Sold Out" />
         ),
     },
   ];
@@ -558,7 +563,11 @@ export const BuyerWorkspace: React.FC<{
           </div>
           <div className="px-5 py-3.5">
             <dt className="text-[11.5px] font-medium text-[var(--text-muted)]">{t('buyer.dueToday')}</dt>
-            <dd className="mt-0.5 text-[17px] font-bold tabular-nums tracking-[-0.02em] text-[var(--decor-aqua)]">
+            <dd
+              className={`mt-0.5 text-[17px] font-bold tabular-nums tracking-[-0.02em] ${
+                payablesPaise > 0n ? 'text-[var(--warning)]' : 'text-[var(--decor-aqua)]'
+              }`}
+            >
               {formatInrFromPaise(payablesPaise)}
             </dd>
           </div>
@@ -570,7 +579,7 @@ export const BuyerWorkspace: React.FC<{
         <section
           aria-label="Live lot currently on the auction block"
           data-testid="buyer-live-block-card"
-          className="animate-tab-panel-in rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--brand)]/40 shadow-[var(--shadow-card)] p-5 flex flex-col gap-3.5"
+          className="animate-tab-panel-in rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--brand)]/40 cue-stripe-navy shadow-[var(--shadow-card)] p-5 flex flex-col gap-3.5"
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
@@ -635,7 +644,13 @@ export const BuyerWorkspace: React.FC<{
                 data-testid="buyer-place-live-block-bid-btn"
                 icon={<Gavel className="w-4 h-4" />}
                 loading={submittingLotId === liveBlockLot.lot_id}
-                disabled={liveBlockLot.available_boxes <= 0 || Boolean(liveDutchTick && floor?.dutchStoppedAtIso)}
+                disabled={
+                  liveBlockLot.available_boxes <= 0 ||
+                  !liveBlockLot.inspection_grade ||
+                  liveBlockLot.inspection_grade === 'REJECTED_UNFIT' ||
+                  availablePaise <= 0n ||
+                  Boolean(liveDutchTick && floor?.dutchStoppedAtIso)
+                }
                 onClick={() => {
                   if (liveDutchTick) {
                     void handleStopDutchClock(liveBlockLot);
@@ -652,6 +667,17 @@ export const BuyerWorkspace: React.FC<{
               </Button>
             </div>
           </div>
+          {(!liveBlockLot.inspection_grade ||
+            liveBlockLot.inspection_grade === 'REJECTED_UNFIT' ||
+            availablePaise <= 0n) && (
+            <p className="text-[11.5px] font-medium text-[var(--warning)]">
+              {!liveBlockLot.inspection_grade
+                ? 'Bidding paused: lot is awaiting Quality Inspection clearance.'
+                : liveBlockLot.inspection_grade === 'REJECTED_UNFIT'
+                  ? 'Bidding blocked: lot failed cold-chain quality inspection.'
+                  : 'Credit limit exhausted — top up escrow or settle pending dues above to bid.'}
+            </p>
+          )}
         </section>
       )}
 
@@ -686,7 +712,10 @@ export const BuyerWorkspace: React.FC<{
       )}
 
       {/* Live Watchlist & Quick Remote Bid Controls */}
-      <Card title={t('workspaces.buyerWatchlistTitle')}>
+      <Card
+        title={t('workspaces.buyerWatchlistTitle')}
+        subtitle="1. Set bid price & box count → 2. Tap Bid on any QC-cleared lot"
+      >
         <div className="mb-4 p-2.5 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
           <div className="flex items-center gap-1.5 flex-wrap">
             <span className="text-[12px] font-medium text-[var(--text-secondary)] mr-0.5">{t('buyer.bidPriceLabel')}</span>

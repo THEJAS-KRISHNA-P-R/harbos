@@ -110,6 +110,13 @@ export const HarbourWorkspace: React.FC<{
   const [mutating, setMutating] = useState(false);
   const [runningUseCaseId, setRunningUseCaseId] = useState<ShiftUseCaseId | null>(null);
   const [useCasesOpen, setUseCasesOpen] = useState(false);
+  const [templatesOpen, setTemplatesOpen] = useState(false);
+  const [bankKycOpen, setBankKycOpen] = useState(false);
+  const [bonusOpen, setBonusOpen] = useState(false);
+  const [gstOpen, setGstOpen] = useState(false);
+  const [reversalsOpen, setReversalsOpen] = useState<boolean | null>(null);
+  const [ledgerAccountsOpen, setLedgerAccountsOpen] = useState(false);
+  const [sessionHistoryOpen, setSessionHistoryOpen] = useState(false);
   const [utrInput, setUtrInput] = useState('UTR-FEDB-20261106-994182');
   const [floorEditSpeciesId, setFloorEditSpeciesId] = useState(
     data.species[0]?.species_id ?? 'SPC-01'
@@ -1583,21 +1590,62 @@ export const HarbourWorkspace: React.FC<{
               </Card>
             </div>
           </div>
-          <NotificationTemplatesPanel token={token} />
+          <Disclosure
+            open={templatesOpen}
+            onToggle={() => setTemplatesOpen((prev) => !prev)}
+            title="SMS & WhatsApp Notification Templates"
+            summary="Customize automated buyer invoice and fisher credit confirmation copy"
+            testId="harbour-templates-disclosure"
+          >
+            <NotificationTemplatesPanel token={token} />
+          </Disclosure>
         </div>
       )}
 
       {activeTab === 'accounting' && (
         <div key="tab-accounting" className="flex flex-col gap-5 animate-tab-panel-in">
-            <BeneficiaryBankAccountsPanel data={data} token={token} onRefresh={onRefresh} />
+          {(() => {
+            const totalBuyerDuePaise = data.buyers.reduce(
+              (acc, b) => acc + BigInt(b.unsettled_payables_paise || '0'),
+              0n
+            );
+            const buyerDueCue = totalBuyerDuePaise > 0n ? 'amber' : 'aqua';
+            const batchCue = executiveSummary.pendingBatchesCount > 0 ? 'amber' : 'aqua';
+            return (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3" data-testid="accounting-priority-strip">
+                <div className={`p-3.5 rounded-[var(--radius-control)] border flex items-center justify-between gap-3 cue-stripe-${buyerDueCue}`}>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[var(--text-secondary)]">
+                      1. Buyer Collections Due
+                    </div>
+                    <div className="text-lg font-bold font-mono-code tabular-nums text-[var(--text-primary)] mt-0.5">
+                      {formatInrFromPaise(totalBuyerDuePaise)}
+                    </div>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] font-semibold shrink-0 cue-surface-${buyerDueCue}`}>
+                    {totalBuyerDuePaise > 0n ? 'Collect below' : 'All clear'}
+                  </span>
+                </div>
+                <div className={`p-3.5 rounded-[var(--radius-control)] border flex items-center justify-between gap-3 cue-stripe-${batchCue}`}>
+                  <div className="min-w-0">
+                    <div className="text-xs font-semibold text-[var(--text-secondary)]">
+                      2. Payout Batches &amp; UTR Clearing
+                    </div>
+                    <div className="text-lg font-bold font-mono-code tabular-nums text-[var(--text-primary)] mt-0.5">
+                      {executiveSummary.pendingBatchesCount} pending UTR · {data.payoutBatches.length} total
+                    </div>
+                  </div>
+                  <span className={`px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] font-semibold shrink-0 cue-surface-${batchCue}`}>
+                    {executiveSummary.pendingBatchesCount > 0 ? 'Action needed' : 'Reconciled'}
+                  </span>
+                </div>
+              </div>
+            );
+          })()}
 
-            <BonusEscrowReleasePanel token={token} onRefresh={onRefresh} />
+          <HarbourCollectionsCard data={data} token={token} onRefresh={onRefresh} />
 
-            <GstDocumentsPanel token={token} allocations={data.allocations} />
-
-            <HarbourCollectionsCard data={data} token={token} onRefresh={onRefresh} />
-
-            <Card
+          <Card
               title={t('harbour.payoutBatchesTitle')}
               subtitle="Close the harbour day: generate multi-beneficiary batch, export verified server-side bank file, track lifecycle & item returns"
               actions={
@@ -1690,116 +1738,166 @@ export const HarbourWorkspace: React.FC<{
               </div>
             </Card>
 
-            <Card
+            <Disclosure
+              open={reversalsOpen ?? executiveSummary.pendingReversalsCount > 0}
+              onToggle={() => setReversalsOpen((prev) => !(prev ?? executiveSummary.pendingReversalsCount > 0))}
               title={t('harbour.dualKeyReversalsTitle')}
-              subtitle={t('harbour.dualKeyReversalsSub')}
-              actions={
-                <div className="flex flex-wrap items-center gap-2">
-                  <Button
-                    variant={showRequestReversal ? 'secondary' : 'outline'}
-                    size="sm"
-                    data-testid="toggle-request-reversal-btn"
-                    icon={<RotateCcw className="w-3.5 h-3.5" />}
-                    onClick={() => setShowRequestReversal((prev) => !prev)}
-                  >
-                    {showRequestReversal ? 'Cancel Request' : 'Request Reversal'}
-                  </Button>
-                  {reversalSelection.archivedInDatasetCount > 0 && (
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      data-testid="restore-archived-reversals-btn"
-                      icon={<ArchiveRestore className="w-3.5 h-3.5" />}
-                      onClick={() => restoreArchivedWithNotice(reversalSelection.restoreArchived, 'reversal', 'reversals')}
-                    >
-                      Restore {reversalSelection.archivedInDatasetCount} archived
-                    </Button>
-                  )}
-                </div>
+              summary={
+                executiveSummary.pendingReversalsCount > 0
+                  ? `${executiveSummary.pendingReversalsCount} reversal awaiting second-operator sign-off`
+                  : t('harbour.dualKeyReversalsSub')
               }
+              testId="accounting-reversals-disclosure"
             >
-              <div className="flex flex-col gap-4">
-                {showRequestReversal && (
-                  <form
-                    onSubmit={handleRequestReversal}
-                    data-testid="request-reversal-form"
-                    className="p-3.5 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] grid grid-cols-1 md:grid-cols-12 gap-3 items-end animate-tab-panel-in"
-                  >
-                    <div className="md:col-span-4">
-                      <Select
-                        label="Original Journal to Reverse"
-                        value={reversalJournalId || data.allocations[0]?.journal_id || ''}
-                        onChange={(e) => setReversalJournalId(e.target.value)}
-                        options={
-                          data.allocations.length > 0
-                            ? data.allocations.map((a) => ({
-                                value: a.journal_id,
-                                label: `${a.journal_id} · ${formatInrFromPaise(a.hammer_paise)}`,
-                              }))
-                            : [{ value: '', label: 'No posted sale journals available' }]
-                        }
-                      />
-                    </div>
-                    <div className="md:col-span-5">
-                      <Input
-                        label="Mandatory Audit Reason (Dispute / Correction)"
-                        value={reversalReason}
-                        onChange={(e) => setReversalReason(e.target.value)}
-                        placeholder="e.g. Weight dispute confirmed after ice drain"
-                      />
-                    </div>
-                    <div className="md:col-span-3">
+              <Card
+                title={t('harbour.dualKeyReversalsTitle')}
+                subtitle={t('harbour.dualKeyReversalsSub')}
+                actions={
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant={showRequestReversal ? 'secondary' : 'outline'}
+                      size="sm"
+                      data-testid="toggle-request-reversal-btn"
+                      icon={<RotateCcw className="w-3.5 h-3.5" />}
+                      onClick={() => setShowRequestReversal((prev) => !prev)}
+                    >
+                      {showRequestReversal ? 'Cancel Request' : 'Request Reversal'}
+                    </Button>
+                    {reversalSelection.archivedInDatasetCount > 0 && (
                       <Button
-                        type="submit"
-                        variant="primary"
+                        variant="outline"
                         size="sm"
-                        loading={mutating}
-                        data-testid="submit-request-reversal-btn"
-                        className="w-full"
+                        data-testid="restore-archived-reversals-btn"
+                        icon={<ArchiveRestore className="w-3.5 h-3.5" />}
+                        onClick={() => restoreArchivedWithNotice(reversalSelection.restoreArchived, 'reversal', 'reversals')}
                       >
-                        Submit Key 1 Request
+                        Restore {reversalSelection.archivedInDatasetCount} archived
                       </Button>
-                    </div>
-                  </form>
-                )}
+                    )}
+                  </div>
+                }
+              >
+                <div className="flex flex-col gap-4">
+                  {showRequestReversal && (
+                    <form
+                      onSubmit={handleRequestReversal}
+                      data-testid="request-reversal-form"
+                      className="p-3.5 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] grid grid-cols-1 md:grid-cols-12 gap-3 items-end animate-tab-panel-in"
+                    >
+                      <div className="md:col-span-4">
+                        <Select
+                          label="Original Journal to Reverse"
+                          value={reversalJournalId || data.allocations[0]?.journal_id || ''}
+                          onChange={(e) => setReversalJournalId(e.target.value)}
+                          options={
+                            data.allocations.length > 0
+                              ? data.allocations.map((a) => ({
+                                  value: a.journal_id,
+                                  label: `${a.journal_id} · ${formatInrFromPaise(a.hammer_paise)}`,
+                                }))
+                              : [{ value: '', label: 'No posted sale journals available' }]
+                          }
+                        />
+                      </div>
+                      <div className="md:col-span-5">
+                        <Input
+                          label="Mandatory Audit Reason (Dispute / Correction)"
+                          value={reversalReason}
+                          onChange={(e) => setReversalReason(e.target.value)}
+                          placeholder="e.g. Weight dispute confirmed after ice drain"
+                        />
+                      </div>
+                      <div className="md:col-span-3">
+                        <Button
+                          type="submit"
+                          variant="primary"
+                          size="sm"
+                          loading={mutating}
+                          data-testid="submit-request-reversal-btn"
+                          className="w-full"
+                        >
+                          Submit Key 1 Request
+                        </Button>
+                      </div>
+                    </form>
+                  )}
 
+                  <DataTable
+                    caption="Dual-Key Reversal Queue"
+                    columns={reversalColumns}
+                    rows={reversalSelection.visibleRows}
+                    loading={isFetchingRows}
+                    getRowKey={getReversalRowId}
+                    selectedRowKeys={reversalSelection.selectedIds}
+                    onToggleRowSelection={(id) => {
+                      batchSelection.clearSelection();
+                      reversalSelection.toggleRow(id);
+                    }}
+                    onToggleSelectAll={(ids) => {
+                      batchSelection.clearSelection();
+                      reversalSelection.toggleSelectAll(ids);
+                    }}
+                    selectionAriaLabel="Select reversal"
+                  />
+                </div>
+              </Card>
+            </Disclosure>
+
+            <Disclosure
+              open={bankKycOpen}
+              onToggle={() => setBankKycOpen((prev) => !prev)}
+              title="Beneficiary Bank Accounts & Two-Person KYC"
+              summary="Register IFSC/account numbers & complete dual-operator approval for bank payouts"
+              testId="accounting-bank-kyc-disclosure"
+            >
+              <BeneficiaryBankAccountsPanel data={data} token={token} onRefresh={onRefresh} />
+            </Disclosure>
+
+            <Disclosure
+              open={bonusOpen}
+              onToggle={() => setBonusOpen((prev) => !prev)}
+              title="Annual Fisher Bonus Escrow Release (2% GTV Pool)"
+              summary="Configure annual disbursement month & release accumulated fisher bonus funds"
+              testId="accounting-bonus-disclosure"
+            >
+              <BonusEscrowReleasePanel token={token} onRefresh={onRefresh} />
+            </Disclosure>
+
+            <Disclosure
+              open={gstOpen}
+              onToggle={() => setGstOpen((prev) => !prev)}
+              title="GST Tax Invoices & HSN / SAC Documents"
+              summary={`${data.allocations.length} allocation record${data.allocations.length === 1 ? '' : 's'} available for GST compliance`}
+              testId="accounting-gst-disclosure"
+            >
+              <GstDocumentsPanel token={token} allocations={data.allocations} />
+            </Disclosure>
+
+            <Disclosure
+              open={ledgerAccountsOpen}
+              onToggle={() => setLedgerAccountsOpen((prev) => !prev)}
+              title={t('harbour.ledgerAccountsTitle')}
+              summary={`${data.accounts.length} statutory asset, payable & escrow accounts`}
+              testId="accounting-ledger-disclosure"
+            >
+              <Card
+                title={t('harbour.ledgerAccountsTitle')}
+                subtitle={t('harbour.ledgerAccountsSub')}
+              >
                 <DataTable
-                  caption="Dual-Key Reversal Queue"
-                  columns={reversalColumns}
-                  rows={reversalSelection.visibleRows}
+                  caption="Statutory Ledger Accounts"
+                  columns={accountColumns}
+                  rows={data.accounts}
                   loading={isFetchingRows}
-                  getRowKey={getReversalRowId}
-                  selectedRowKeys={reversalSelection.selectedIds}
-                  onToggleRowSelection={(id) => {
-                    batchSelection.clearSelection();
-                    reversalSelection.toggleRow(id);
-                  }}
-                  onToggleSelectAll={(ids) => {
-                    batchSelection.clearSelection();
-                    reversalSelection.toggleSelectAll(ids);
-                  }}
-                  selectionAriaLabel="Select reversal"
+                  getRowKey={(r) => r.account_id}
                 />
-              </div>
-            </Card>
-          <Card
-            title={t('harbour.ledgerAccountsTitle')}
-            subtitle={t('harbour.ledgerAccountsSub')}
-          >
-            <DataTable
-              caption="Statutory Ledger Accounts"
-              columns={accountColumns}
-              rows={data.accounts}
-              loading={isFetchingRows}
-              getRowKey={(r) => r.account_id}
-            />
-          </Card>
+              </Card>
+            </Disclosure>
         </div>
       )}
 
       {activeTab === 'reports' && (
         <div key="tab-reports" className="flex flex-col gap-5 animate-tab-panel-in">
-          <ReportsShadowPanel data={data} token={token} />
           <Card
             title="Statutory Compliance Exports & Auctioneer Return"
             subtitle="Download CSV ledgers or print-ready statutory audit statements"
@@ -1834,10 +1932,17 @@ export const HarbourWorkspace: React.FC<{
             }
           >
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-2">
-                <div className="flex items-center justify-between">
+              <div
+                className={`p-4 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-2 ${
+                  data.allocations.length > 0 ? 'cue-stripe-aqua' : 'cue-stripe-amber'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">Licensed Auctioneer Return</span>
-                  <Badge tone="ok" label="READY" />
+                  <Badge
+                    tone={data.allocations.length > 0 ? 'ok' : 'warn'}
+                    label={data.allocations.length > 0 ? 'READY' : 'NO ALLOCATIONS YET'}
+                  />
                 </div>
                 <p className="text-xs text-[var(--text-secondary)]">
                   Lots auctioned, vessels, buyers, hammer value, and 5% statutory split for the Authorised Officer.
@@ -1846,10 +1951,17 @@ export const HarbourWorkspace: React.FC<{
                   {formatKgFromGrams(data.allocations.reduce((acc, a) => acc + BigInt(a.grams_allocated), 0n))} · {data.allocations.length} allocations
                 </div>
               </div>
-              <div className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-2">
-                <div className="flex items-center justify-between">
+              <div
+                className={`p-4 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-2 ${
+                  data.ledgerVerification.verified ? 'cue-stripe-aqua' : 'cue-stripe-danger'
+                }`}
+              >
+                <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-[var(--text-primary)]">HMS Apportionment &amp; Escrow Certificate</span>
-                  <Badge tone="ok" label="SHA-256 ANCHORED" />
+                  <Badge
+                    tone={data.ledgerVerification.verified ? 'ok' : 'danger'}
+                    label={data.ledgerVerification.verified ? 'SHA-256 ANCHORED' : 'CHAIN CHECK'}
+                  />
                 </div>
                 <p className="text-xs text-[var(--text-secondary)]">
                   Reconciles 95% fisherman net, 20% auctioneer, 20% HMS, 40% bonus escrow, and 20% co-op shares.
@@ -1861,19 +1973,28 @@ export const HarbourWorkspace: React.FC<{
               </div>
             </div>
           </Card>
+          <ReportsShadowPanel data={data} token={token} />
         </div>
       )}
 
       {activeTab === 'audit' && (
         <div key="tab-audit" className="flex flex-col gap-5 animate-tab-panel-in">
           <OperatorManagementPanel token={token} onRefresh={onRefresh} />
-          <AdminSessionHistoryCard
-            token={token}
-            scopeLabel={data.tenant?.name_en ?? 'Active Harbour'}
+          <Disclosure
+            open={sessionHistoryOpen}
+            onToggle={() => setSessionHistoryOpen((prev) => !prev)}
             title="Harbour Operator Session History & Regional Alerts"
-            subtitle="Highlights login attempts originating outside each operator’s usual region compared against lastKnownLocation"
-            maxVisible={10}
-          />
+            summary="Inspect login origins vs operator lastKnownLocation"
+            testId="audit-session-history-disclosure"
+          >
+            <AdminSessionHistoryCard
+              token={token}
+              scopeLabel={data.tenant?.name_en ?? 'Active Harbour'}
+              title="Harbour Operator Session History & Regional Alerts"
+              subtitle="Highlights login attempts originating outside each operator’s usual region compared against lastKnownLocation"
+              maxVisible={10}
+            />
+          </Disclosure>
           {auditLogsSection}
         </div>
       )}

@@ -9,8 +9,9 @@ export const ClerkMasterdataForms: React.FC<{
   data: BootstrapData;
   token: string;
   initialTab?: ClerkFormTab | undefined;
+  onTabChange?: ((tab: ClerkFormTab) => void) | undefined;
   onRefresh: () => Promise<void>;
-}> = ({ data, token, initialTab, onRefresh }) => {
+}> = ({ data, token, initialTab, onTabChange, onRefresh }) => {
   const [tab, setTab] = useState<ClerkFormTab>(initialTab ?? 'fisherman');
   const [submitting, setSubmitting] = useState(false);
 
@@ -326,7 +327,9 @@ export const ClerkMasterdataForms: React.FC<{
           ]}
           activeId={tab}
           onChange={(id) => {
-            setTab(id as ClerkFormTab);
+            const next = id as ClerkFormTab;
+            setTab(next);
+            onTabChange?.(next);
             setFeedback(null);
           }}
         />
@@ -341,60 +344,79 @@ export const ClerkMasterdataForms: React.FC<{
         )}
 
         {tab === 'vessel' && (
-          <form onSubmit={handleSubmitVessel} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
-            <Input
-              label="Vessel Name (English)"
-              required
-              value={vesselNameEn}
-              onChange={(e) => setVesselNameEn(e.target.value)}
-              placeholder="e.g. St. Antony Star"
-            />
-            <Input
-              label="Registration No."
-              required
-              mono
-              value={registrationNo}
-              onChange={(e) => setRegistrationNo(e.target.value)}
-              placeholder="IND-KL-07-MM-884"
-            />
-            <Select
-              label="Owner Fisherman"
-              value={ownerFishermanId || data.fishermen[0]?.fisherman_id || ''}
-              onChange={(e) => setOwnerFishermanId(e.target.value)}
-              options={
-                data.fishermen.length > 0
-                  ? data.fishermen.map((f) => ({
-                      value: f.fisherman_id,
-                      label: `${f.full_name} (${f.fisherman_id})`,
-                    }))
-                  : [{ value: '', label: 'Add a Fisherman first (Step 1)' }]
-              }
-            />
-            <Input
-              label="Local / Manglish Name (Optional)"
-              value={vesselNameMl}
-              onChange={(e) => setVesselNameMl(e.target.value)}
-              placeholder="e.g. സെന്റ് ആന്റണി"
-            />
-            <Select
-              label="Co-op Society Loan Tied?"
-              value={hasLoan}
-              onChange={(e) => setHasLoan(e.target.value as 'false' | 'true')}
-              options={[
-                { value: 'false', label: 'No — Free vessel' },
-                { value: 'true', label: 'Yes — Co-op deputed auctioneer required' },
-              ]}
-            />
-            <Button
-              type="submit"
-              variant="primary"
-              loading={submitting}
-              data-testid="clerk-submit-vessel-btn"
-              icon={<Ship className="w-4 h-4" />}
-            >
-              Register Vessel & Issue QR
-            </Button>
-          </form>
+          <div className="flex flex-col gap-3">
+            {data.fishermen.length === 0 && (
+              <div className="p-3 rounded-[var(--radius-control)] border cue-surface-amber cue-stripe-amber flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span>Register at least 1 Fisherman in Step 1 before linking a vessel.</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setTab('fisherman');
+                    onTabChange?.('fisherman');
+                  }}
+                >
+                  Go to 1. Fishermen →
+                </Button>
+              </div>
+            )}
+            <form onSubmit={handleSubmitVessel} className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
+              <Input
+                label="Vessel Name (English)"
+                required
+                value={vesselNameEn}
+                onChange={(e) => setVesselNameEn(e.target.value)}
+                placeholder="e.g. St. Antony Star"
+              />
+              <Input
+                label="Registration No."
+                required
+                mono
+                value={registrationNo}
+                onChange={(e) => setRegistrationNo(e.target.value)}
+                placeholder="IND-KL-07-MM-884"
+              />
+              <Select
+                label="Owner Fisherman"
+                value={ownerFishermanId || data.fishermen[0]?.fisherman_id || ''}
+                onChange={(e) => setOwnerFishermanId(e.target.value)}
+                options={
+                  data.fishermen.length > 0
+                    ? data.fishermen.map((f) => ({
+                        value: f.fisherman_id,
+                        label: `${f.full_name} (${f.fisherman_id})`,
+                      }))
+                    : [{ value: '', label: 'Add a Fisherman first (Step 1)' }]
+                }
+              />
+              <Input
+                label="Local / Manglish Name (Optional)"
+                value={vesselNameMl}
+                onChange={(e) => setVesselNameMl(e.target.value)}
+                placeholder="e.g. സെന്റ് ആന്റണി"
+              />
+              <Select
+                label="Co-op Society Loan Tied?"
+                value={hasLoan}
+                onChange={(e) => setHasLoan(e.target.value as 'false' | 'true')}
+                options={[
+                  { value: 'false', label: 'No — Free vessel' },
+                  { value: 'true', label: 'Yes — Co-op deputed auctioneer required' },
+                ]}
+              />
+              <Button
+                type="submit"
+                variant="primary"
+                loading={submitting}
+                disabled={!submitting && data.fishermen.length === 0}
+                data-testid="clerk-submit-vessel-btn"
+                icon={<Ship className="w-4 h-4" />}
+              >
+                Register Vessel & Issue QR
+              </Button>
+            </form>
+          </div>
         )}
 
         {tab === 'fisherman' && (

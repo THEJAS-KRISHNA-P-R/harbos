@@ -132,66 +132,80 @@ export const HarbourCollectionsCard: React.FC<{
           />
         )}
 
-        <div className="rounded-[var(--radius-panel)] border border-[var(--border-hair)] divide-y divide-[var(--border-hair)] overflow-hidden">
-          {buyersWithBalances.map((buyer) => {
-            const unsettled = BigInt(buyer.unsettled_payables_paise);
-            const availCredit =
-              BigInt(buyer.escrow_balance_paise) +
-              BigInt(buyer.approved_credit_paise) -
-              unsettled -
-              BigInt(buyer.active_holds_paise);
-            const isSelected = activeBuyer?.buyer_id === buyer.buyer_id;
+        {buyersWithBalances.length === 0 ? (
+          <div className="p-3.5 rounded-[var(--radius-control)] border cue-surface-amber cue-stripe-amber text-xs">
+            No wholesale buyers registered yet — add buyers in <strong>Masterdata</strong> or load a shift scenario in Overview before recording collections.
+          </div>
+        ) : (
+          <div className="rounded-[var(--radius-panel)] border border-[var(--border-hair)] divide-y divide-[var(--border-hair)] overflow-hidden">
+            {buyersWithBalances.map((buyer) => {
+              const unsettled = BigInt(buyer.unsettled_payables_paise);
+              const availCredit =
+                BigInt(buyer.escrow_balance_paise) +
+                BigInt(buyer.approved_credit_paise) -
+                unsettled -
+                BigInt(buyer.active_holds_paise);
+              const isSelected = activeBuyer?.buyer_id === buyer.buyer_id;
 
-            return (
-              <div
-                key={buyer.buyer_id}
-                className={`px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 transition-colors ${
-                  isSelected ? 'bg-[var(--brand-soft)]/50' : 'bg-[var(--bg-surface)]'
-                }`}
-              >
-                <div className="min-w-0 flex items-center gap-2.5">
-                  <span className="h-7 min-w-[40px] px-1.5 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] text-xs font-semibold tabular-nums inline-flex items-center justify-center shrink-0">
-                    #{buyer.paddle_no}
-                  </span>
-                  <div className="min-w-0">
-                    <div className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate">
-                      {buyer.buyer_name}
-                    </div>
-                    <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
-                      Available credit: {formatInrFromPaise(availCredit)}
-                    </div>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-3 shrink-0">
-                  <div className="text-right">
-                    <div className="text-xs font-bold tabular-nums text-[var(--text-primary)]">
-                      {formatInrFromPaise(unsettled)}
-                    </div>
-                    <div className="text-[10px] text-[var(--text-muted)]">
-                      {unsettled > 0n ? 'Unsettled' : 'Settled'}
-                    </div>
-                  </div>
-                  {unsettled > 0n ? (
-                    <Button
-                      variant={isSelected ? 'primary' : 'outline'}
-                      size="sm"
-                      icon={<Wallet className="w-3.5 h-3.5" />}
-                      onClick={() => handleSelectBuyer(buyer)}
+              return (
+                <div
+                  key={buyer.buyer_id}
+                  className={`px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-3 transition-colors ${
+                    isSelected
+                      ? 'bg-[var(--brand-soft)]/50'
+                      : unsettled > 0n
+                        ? 'cue-surface-amber/20'
+                        : 'bg-[var(--bg-surface)]'
+                  }`}
+                >
+                  <div className="min-w-0 flex items-center gap-2.5">
+                    <span
+                      className={`h-7 min-w-[40px] px-1.5 rounded-[var(--radius-control)] border text-xs font-semibold tabular-nums inline-flex items-center justify-center shrink-0 ${
+                        unsettled > 0n ? 'cue-surface-amber' : 'bg-[var(--bg-sunken)] border-[var(--border-hair)]'
+                      }`}
                     >
-                      Collect
-                    </Button>
-                  ) : (
-                    <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--text-muted)] px-2">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[var(--brand)]" />
-                      Clear
+                      #{buyer.paddle_no}
                     </span>
-                  )}
+                    <div className="min-w-0">
+                      <div className="text-xs sm:text-sm font-semibold text-[var(--text-primary)] truncate">
+                        {buyer.buyer_name}
+                      </div>
+                      <div className="text-[11px] text-[var(--text-muted)] tabular-nums">
+                        Available credit: {formatInrFromPaise(availCredit)}
+                      </div>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-3 shrink-0">
+                    <div className="text-right">
+                      <div className="text-xs font-bold tabular-nums text-[var(--text-primary)]">
+                        {formatInrFromPaise(unsettled)}
+                      </div>
+                      <div className="text-[10px] text-[var(--text-muted)]">
+                        {unsettled > 0n ? 'Unsettled' : 'Settled'}
+                      </div>
+                    </div>
+                    {unsettled > 0n ? (
+                      <Button
+                        variant={isSelected ? 'primary' : 'outline'}
+                        size="sm"
+                        icon={<Wallet className="w-3.5 h-3.5" />}
+                        onClick={() => handleSelectBuyer(buyer)}
+                      >
+                        Collect
+                      </Button>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--decor-aqua)] px-2">
+                        <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                        Clear
+                      </span>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
 
         {activeBuyer && BigInt(activeBuyer.unsettled_payables_paise) > 0n && (
           <form

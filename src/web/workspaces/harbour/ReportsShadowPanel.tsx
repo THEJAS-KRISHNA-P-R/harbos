@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { FileDown, FileCheck2, Scale } from 'lucide-react';
-import { Button, Card, Badge, Select, Toast, Skeleton, SkeletonTable } from '@web/ui/index.tsx';
+import { Button, Card, Badge, Select, Toast, Skeleton, SkeletonTable, Disclosure } from '@web/ui/index.tsx';
 import { apiRequest, downloadTextFile, type BootstrapData } from '@web/lib/api.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 import { GovernanceAndArchiveCard } from './GovernanceAndArchiveCard.tsx';
@@ -73,6 +73,7 @@ export const ReportsShadowPanel: React.FC<{
   const [shadowCsv, setShadowCsv] = useState<string>(() => buildBaselineShadowCsv(data));
   const [loadingDiff, setLoadingDiff] = useState(false);
   const [diffResult, setDiffResult] = useState<ShadowDiffPayload | null>(null);
+  const [shadowOpen, setShadowOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleLoadReport = async (): Promise<void> => {
@@ -239,23 +240,29 @@ export const ReportsShadowPanel: React.FC<{
         </div>
       </Card>
 
-      <Card
+      <Disclosure
+        open={shadowOpen || Boolean(diffResult)}
+        onToggle={() => setShadowOpen((prev) => !prev)}
         title="Shadow-Pilot Paper Register Diff (0-Paise Parity Gate)"
-        subtitle="Compare paper auction slip totals (paise) against HarbourOS double-entry ledger totals per lot"
-        actions={
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              setShadowCsv(buildBaselineShadowCsv(data));
-              setDiffResult(null);
-            }}
-          >
-            Prefill From Live Lots
-          </Button>
-        }
+        summary="Compare paper auction slip totals (paise) against HarbourOS double-entry ledger"
+        testId="reports-shadow-disclosure"
       >
-        <div className="flex flex-col gap-4">
+        <div className="flex flex-col gap-4 pt-1">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs text-[var(--text-secondary)]">
+              Paste paper auction slip totals or prefill from today&apos;s cleared lots.
+            </span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                setShadowCsv(buildBaselineShadowCsv(data));
+                setDiffResult(null);
+              }}
+            >
+              Prefill From Live Lots
+            </Button>
+          </div>
           <div className="flex flex-col gap-1.5">
             <label
               htmlFor="shadow-diff-csv-input"
@@ -268,7 +275,7 @@ export const ReportsShadowPanel: React.FC<{
               rows={4}
               value={shadowCsv}
               onChange={(e) => setShadowCsv(e.target.value)}
-              className="w-full p-3 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-strong)] text-xs font-mono-code text-[var(--text-primary)] focus:outline-none focus:ring-1 focus:ring-[var(--brand)]"
+              className="w-full p-3 rounded-[var(--radius-control)] bg-[var(--bg-sunken)] border border-[var(--border-strong)] text-xs font-mono-code text-[var(--text-primary)]"
             />
           </div>
 
@@ -301,53 +308,53 @@ export const ReportsShadowPanel: React.FC<{
             diffResult && (
               <div
                 data-testid="shadow-diff-result"
-              className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-3"
-            >
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-semibold text-[var(--text-primary)]">
-                  Compared {diffResult.totalCompared} lots · {diffResult.totalDivergentRows} divergent
-                </span>
-                <Badge
-                  tone={diffResult.zeroPaiseDivergence ? 'ok' : 'danger'}
-                  label={
-                    diffResult.zeroPaiseDivergence
-                      ? 'ZERO-PAISE PARITY'
-                      : `${diffResult.totalDivergentRows} DIVERGENT`
-                  }
-                />
-              </div>
+                className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-3"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="text-sm font-semibold text-[var(--text-primary)]">
+                    Compared {diffResult.totalCompared} lots · {diffResult.totalDivergentRows} divergent
+                  </span>
+                  <Badge
+                    tone={diffResult.zeroPaiseDivergence ? 'ok' : 'danger'}
+                    label={
+                      diffResult.zeroPaiseDivergence
+                        ? 'ZERO-PAISE PARITY'
+                        : `${diffResult.totalDivergentRows} DIVERGENT`
+                    }
+                  />
+                </div>
 
-              <div className="overflow-x-auto">
-                <table className="w-full text-xs border-collapse font-mono-code">
-                  <thead>
-                    <tr className="border-b border-[var(--border-strong)] text-left text-[var(--text-secondary)]">
-                      <th className="py-1.5 pr-3">Lot Code</th>
-                      <th className="py-1.5 pr-3">Status</th>
-                      <th className="py-1.5 pr-3">Hammer Δ</th>
-                      <th className="py-1.5 pr-3">Net Δ</th>
-                      <th className="py-1.5 pr-3">Comm Δ</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {diffResult.diffs.map((d) => (
-                      <tr key={d.lotCode} className="border-b border-[var(--border-hair)]">
-                        <td className="py-1.5 pr-3 font-semibold">{d.lotCode}</td>
-                        <td className="py-1.5 pr-3">
-                          <Badge tone={d.matched ? 'ok' : 'danger'} label={d.matched ? 'EXACT' : 'DIFF'} />
-                        </td>
-                        <td className="py-1.5 pr-3">{d.hammerDeltaPaise} p</td>
-                        <td className="py-1.5 pr-3">{d.fishermanNetDeltaPaise} p</td>
-                        <td className="py-1.5 pr-3">{d.commissionDeltaPaise} p</td>
+                <div className="overflow-x-auto">
+                  <table className="w-full text-xs border-collapse font-mono-code">
+                    <thead>
+                      <tr className="border-b border-[var(--border-strong)] text-left text-[var(--text-secondary)]">
+                        <th className="py-1.5 pr-3">Lot Code</th>
+                        <th className="py-1.5 pr-3">Status</th>
+                        <th className="py-1.5 pr-3">Hammer Δ</th>
+                        <th className="py-1.5 pr-3">Net Δ</th>
+                        <th className="py-1.5 pr-3">Comm Δ</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody>
+                      {diffResult.diffs.map((d) => (
+                        <tr key={d.lotCode} className="border-b border-[var(--border-hair)]">
+                          <td className="py-1.5 pr-3 font-semibold">{d.lotCode}</td>
+                          <td className="py-1.5 pr-3">
+                            <Badge tone={d.matched ? 'ok' : 'danger'} label={d.matched ? 'EXACT' : 'DIFF'} />
+                          </td>
+                          <td className="py-1.5 pr-3">{d.hammerDeltaPaise} p</td>
+                          <td className="py-1.5 pr-3">{d.fishermanNetDeltaPaise} p</td>
+                          <td className="py-1.5 pr-3">{d.commissionDeltaPaise} p</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               </div>
             )
           )}
         </div>
-      </Card>
+      </Disclosure>
 
       <GovernanceAndArchiveCard token={token} />
     </div>

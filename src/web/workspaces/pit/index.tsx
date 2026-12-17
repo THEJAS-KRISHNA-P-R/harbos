@@ -656,9 +656,16 @@ export const PitWorkspace: React.FC<{
               className="p-2 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 grid grid-cols-1 sm:grid-cols-2 gap-2"
             >
               {mergedLots.length === 0 ? (
-                <p className="col-span-full py-3 px-2 text-center text-xs text-[var(--text-muted)]">
-                  No landed lots awaiting auction yet — weigh and tag a catch in Weighing &amp; Lots first.
-                </p>
+                <div className="col-span-full py-4 px-3 flex flex-col items-center gap-2 text-center">
+                  <p className="text-xs text-[var(--text-muted)]">
+                    No landed lots awaiting auction yet — weigh and tag a catch in Weighing &amp; Lots first.
+                  </p>
+                  {onNavigateWorkspace && (
+                    <Button type="button" size="sm" variant="secondary" onClick={() => onNavigateWorkspace('weighing')}>
+                      Go to Weigh Catch →
+                    </Button>
+                  )}
+                </div>
               ) : mergedLots.map((lot) => {
                 const sp = data.species.find((s) => s.species_id === lot.species_id);
                 const vessel = data.vessels.find((v) => v.vessel_id === lot.vessel_id);
@@ -778,16 +785,30 @@ export const PitWorkspace: React.FC<{
                 className="p-2 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 grid grid-cols-1 sm:grid-cols-2 gap-2"
               >
                 {data.buyers.length === 0 ? (
-                  <p className="col-span-full py-3 px-2 text-center text-xs text-[var(--text-muted)]">
-                    No wholesale buyers registered yet — add buyer paddles in Harbour &amp; Ledger → Masterdata.
-                  </p>
+                  <div className="col-span-full py-4 px-3 flex flex-col items-center gap-2 text-center">
+                    <p className="text-xs text-[var(--text-muted)]">
+                      No wholesale buyers registered yet — add buyer paddles in Harbour &amp; Ledger → Masterdata.
+                    </p>
+                    {onNavigateWorkspace && (
+                      <Button type="button" size="sm" variant="secondary" onClick={() => onNavigateWorkspace('harbour')}>
+                        Add Buyers in Masterdata →
+                      </Button>
+                    )}
+                  </div>
                 ) : data.buyers.map((b) => {
                   const avail =
                     BigInt(b.escrow_balance_paise) +
                     BigInt(b.approved_credit_paise) -
                     BigInt(b.unsettled_payables_paise) -
                     BigInt(b.active_holds_paise);
+                  const dues = BigInt(b.unsettled_payables_paise || '0');
                   const selected = b.buyer_id === selectedBuyerId;
+                  const buyerCue =
+                    avail <= 0n
+                      ? 'cue-stripe-danger'
+                      : dues > 0n
+                        ? 'cue-stripe-amber'
+                        : 'cue-stripe-aqua';
                   return (
                     <button
                       key={b.buyer_id}
@@ -795,7 +816,7 @@ export const PitWorkspace: React.FC<{
                       role="radio"
                       aria-checked={selected}
                       onClick={() => setSelectedBuyerId(b.buyer_id)}
-                      className={`harbour-press harbour-hover-lift min-h-[48px] p-2 rounded-[var(--radius-control)] border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
+                      className={`harbour-press harbour-hover-lift min-h-[48px] p-2 rounded-[var(--radius-control)] border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${buyerCue} ${
                         selected
                           ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
                           : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'
