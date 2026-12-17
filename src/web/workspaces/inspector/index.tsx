@@ -16,6 +16,7 @@ import {
   Badge,
   Metric,
   Input,
+  Disclosure,
   DataTable,
   Toast,
   SpeciesGlyph,
@@ -39,6 +40,7 @@ import {
 import { BulkActionToolbar } from '@web/app/components/BulkActionToolbar.tsx';
 import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import type { InspectionGrade } from '@shared/ids.ts';
+import type { WorkspaceId } from '@shared/contracts/rbac.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 import { ExportHealthCertModal, QimSensoryChecklist } from './QimChecklistAndCert.tsx';
 
@@ -78,8 +80,9 @@ export const InspectorWorkspace: React.FC<{
   token: string;
   loading?: boolean;
   refreshing?: boolean;
+  onNavigateWorkspace?: ((ws: WorkspaceId) => void) | undefined;
   onRefresh: () => Promise<void>;
-}> = ({ data, token, loading = false, refreshing = false, onRefresh }) => {
+}> = ({ data, token, loading = false, refreshing = false, onNavigateWorkspace, onRefresh }) => {
   const { t } = useI18n();
   const [selectedLotId, setSelectedLotId] = useState(
     data.lots[0]?.lot_id ?? 'LOT-2026-001'
@@ -91,6 +94,8 @@ export const InspectorWorkspace: React.FC<{
   );
   const [submitting, setSubmitting] = useState(false);
   const [autoNextLot, setAutoNextLot] = useState(true);
+  const [qimOpen, setQimOpen] = useState(false);
+  const [lotFilter, setLotFilter] = useState<'ALL' | 'PENDING' | 'CLEARED' | 'BLOCKED'>('ALL');
   const [certModalLot, setCertModalLot] = useState<LotRow | null>(null);
   const [loadingAiAssist, setLoadingAiAssist] = useState(false);
   const [aiAdvisory, setAiAdvisory] = useState<{
@@ -118,7 +123,9 @@ export const InspectorWorkspace: React.FC<{
   );
 
   const tempNumber = Number(coreTempC);
+  const isTempDanger = Number.isFinite(tempNumber) && tempNumber > 4.0;
   const isTempWarm = Number.isFinite(tempNumber) && tempNumber > 2.5;
+  const pendingLotsList = data.lots.filter((l) => !l.inspection_grade);
 
   const handleSelectLot = (lot: LotRow): void => {
     setSelectedLotId(lot.lot_id);
@@ -432,6 +439,73 @@ export const InspectorWorkspace: React.FC<{
         />
       </section>
 
+      {data.lots.length === 0 ? (
+        <div className="p-3.5 rounded-[var(--radius-control)] border cue-surface-amber cue-stripe-amber flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="min-w-0">
+            <div className="font-bold">No landed lots waiting for inspection</div>
+            <p className="mt-0.5 opacity-90">
+              Weigh and tag catch first so lots appear here for cold-chain temperature and grade certification.
+            </p>
+          </div>
+          {onNavigateWorkspace && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="shrink-0"
+              onClick={() => onNavigateWorkspace('weighing')}
+            >
+              Go to Weigh Catch →
+            </Button>
+          )}
+        </div>
+      ) : pendingLotsList.length > 0 ? (
+        <div className="p-3.5 rounded-[var(--radius-control)] border cue-surface-amber cue-stripe-amber flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="min-w-0">
+            <div className="font-bold">
+              {pendingLotsList.length} landed {pendingLotsList.length === 1 ? 'lot needs' : 'lots need'} cold-chain check
+            </div>
+            <p className="mt-0.5 opacity-90">
+              Verify core temperature (≤ 2.5°C safe) and confirm export or domestic grade before Auction Pit opens.
+            </p>
+          </div>
+          {pendingLotsList[0] && pendingLotsList[0].lot_id !== selectedLot?.lot_id && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="shrink-0"
+              onClick={() => {
+                setLotFilter('ALL');
+                handleSelectLot(pendingLotsList[0]!);
+              }}
+            >
+              Select Next Pending →
+            </Button>
+          )}
+        </div>
+      ) : (
+        <div className="p-3.5 rounded-[var(--radius-control)] border cue-surface-aqua cue-stripe-aqua flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="min-w-0">
+            <div className="font-bold">All {data.lots.length} landed lots inspected</div>
+            <p className="mt-0.5 opacity-90">
+              Cleared lots are ready on the Auction Pit floor; unfit lots stay quarantined from sale.
+            </p>
+          </div>
+          {onNavigateWorkspace && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="shrink-0"
+              onClick={() => onNavigateWorkspace('pit')}
+            >
+              Open Auction Pit →
+            </Button>
+          )}
+        </div>
+      )}
+
       <Card
         title={t('workspaces.inspectorCard')}
         actions={
@@ -479,10 +553,65 @@ export const InspectorWorkspace: React.FC<{
             )
           )}
 
-          {/* 1. Tap a lot card */}
+          {/* 1. Tap a lot card with visual status filter & color cues */}
           <div>
-            <div className="text-xs font-semibold text-[var(--text-secondary)] mb-2.5">
-              {t('workspaces.inspectorSelectLot')}
+            <div className="flex flex-wrap items-center justify-between gap-2 mb-2.5">
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] font-bold cue-surface-navy">
+                  Step 1
+                </span>
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
+                  {t('workspaces.inspectorSelectLot')}
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5">
+                {(() => {
+                  const pendingLots = data.lots.filter((l) => !l.inspection_grade);
+                  const clearedLots = data.lots.filter(
+                    (l) => l.inspection_grade && l.inspection_grade !== 'REJECTED_UNFIT'
+                  );
+                  const blockedLots = data.lots.filter(
+                    (l) => l.inspection_grade === 'REJECTED_UNFIT'
+                  );
+                  return (
+                    <>
+                      {[
+                        { id: 'ALL' as const, label: `All (${data.lots.length})`, dot: 'cue-dot-navy' },
+                        { id: 'PENDING' as const, label: `Pending (${pendingLots.length})`, dot: 'cue-dot-amber' },
+                        { id: 'CLEARED' as const, label: `Cleared (${clearedLots.length})`, dot: 'cue-dot-aqua' },
+                        { id: 'BLOCKED' as const, label: `Blocked (${blockedLots.length})`, dot: 'cue-dot-danger' },
+                      ].map((f) => (
+                        <button
+                          key={f.id}
+                          type="button"
+                          onClick={() => setLotFilter(f.id)}
+                          className={`harbour-press h-7 px-2.5 rounded-[var(--radius-chip)] border text-[11px] font-semibold inline-flex items-center gap-1.5 cursor-pointer ${
+                            lotFilter === f.id
+                              ? 'bg-[var(--brand-soft)] border-[var(--brand)] text-[var(--brand)]'
+                              : 'bg-[var(--bg-surface)] border-[var(--border-hair)] text-[var(--text-secondary)] hover:border-[var(--navy-300)]'
+                          }`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${f.dot}`} />
+                          <span>{f.label}</span>
+                        </button>
+                      ))}
+                      {pendingLots[0] && pendingLots[0].lot_id !== selectedLot?.lot_id && (
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => {
+                            setLotFilter('ALL');
+                            handleSelectLot(pendingLots[0]!);
+                          }}
+                        >
+                          Next Pending →
+                        </Button>
+                      )}
+                    </>
+                  );
+                })()}
+              </div>
             </div>
             {refreshing || submitting ? (
               <SkeletonCardGrid
@@ -498,70 +627,94 @@ export const InspectorWorkspace: React.FC<{
               aria-label="Lots to inspect"
               className="p-2 rounded-[var(--radius-panel)] bg-[var(--bg-sunken)]/75 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2"
             >
-              {data.lots.length === 0 ? (
-                <p className="col-span-full py-3 px-2 text-center text-xs text-[var(--text-muted)]">
-                  No landed lots awaiting quality inspection yet — tag a catch in Weighing &amp; Lots first.
-                </p>
-              ) : data.lots.map((lot) => {
-                const sp = data.species.find((s) => s.species_id === lot.species_id);
-                const active = lot.lot_id === selectedLot?.lot_id;
-                return (
-                  <button
-                    key={lot.lot_id}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() => handleSelectLot(lot)}
-                    className={`harbour-press harbour-hover-lift min-h-[48px] p-2 rounded-[var(--radius-control)] border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${
-                      active
-                        ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
-                        : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'
-                    }`}
-                  >
-                    <div className="flex items-center gap-2 min-w-0">
-                      <span
-                        aria-hidden="true"
-                        className={`w-3.5 h-3.5 rounded-full border shrink-0 flex items-center justify-center ${
-                          active
-                            ? 'border-[var(--brand)] bg-[var(--brand)]'
-                            : 'border-[var(--control-border)] bg-white'
-                        }`}
-                      >
-                        {active && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
-                      </span>
-                      <SpeciesGlyph code={`${sp?.code ?? ''} ${sp?.name_en ?? ''}`} size={18} />
-                      <div className="min-w-0">
-                        <div className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
-                          {lot.lot_code}
-                        </div>
-                        <div className="text-[11px] text-[var(--text-muted)] truncate">
-                          {sp?.name_en ?? lot.species_id} · {formatKgFromGrams(lot.net_grams)}
+              {(() => {
+                const visiblePickLots = data.lots.filter((l) => {
+                  if (lotFilter === 'PENDING') return !l.inspection_grade;
+                  if (lotFilter === 'BLOCKED') return l.inspection_grade === 'REJECTED_UNFIT';
+                  if (lotFilter === 'CLEARED')
+                    return Boolean(l.inspection_grade && l.inspection_grade !== 'REJECTED_UNFIT');
+                  return true;
+                });
+                if (visiblePickLots.length === 0) {
+                  return (
+                    <p className="col-span-full py-3 px-2 text-center text-xs text-[var(--text-muted)]">
+                      {data.lots.length === 0
+                        ? 'No landed lots awaiting quality inspection yet — tag a catch in Weigh Catch first.'
+                        : 'No lots match this filter — switch back to All above.'}
+                    </p>
+                  );
+                }
+                return visiblePickLots.map((lot) => {
+                  const sp = data.species.find((s) => s.species_id === lot.species_id);
+                  const active = lot.lot_id === selectedLot?.lot_id;
+                  const stripe = !lot.inspection_grade
+                    ? 'cue-stripe-amber'
+                    : lot.inspection_grade === 'REJECTED_UNFIT'
+                      ? 'cue-stripe-danger'
+                      : 'cue-stripe-aqua';
+                  return (
+                    <button
+                      key={lot.lot_id}
+                      type="button"
+                      role="radio"
+                      aria-checked={active}
+                      onClick={() => handleSelectLot(lot)}
+                      className={`harbour-press harbour-hover-lift min-h-[48px] p-2 rounded-[var(--radius-control)] border text-left transition-colors cursor-pointer flex items-center justify-between gap-2 ${stripe} ${
+                        active
+                          ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
+                          : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)]'
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span
+                          aria-hidden="true"
+                          className={`w-3.5 h-3.5 rounded-full border shrink-0 flex items-center justify-center ${
+                            active
+                              ? 'border-[var(--brand)] bg-[var(--brand)]'
+                              : 'border-[var(--control-border)] bg-white'
+                          }`}
+                        >
+                          {active && <span className="w-1.5 h-1.5 rounded-full bg-white" />}
+                        </span>
+                        <SpeciesGlyph code={`${sp?.code ?? ''} ${sp?.name_en ?? ''}`} size={18} />
+                        <div className="min-w-0">
+                          <div className="text-[13px] font-semibold text-[var(--text-primary)] truncate">
+                            {lot.lot_code}
+                          </div>
+                          <div className="text-[11px] text-[var(--text-muted)] truncate">
+                            {sp?.name_en ?? lot.species_id} · {formatKgFromGrams(lot.net_grams)}
+                          </div>
                         </div>
                       </div>
-                    </div>
-                    <Badge
-                      tone={
-                        !lot.inspection_grade
-                          ? 'neutral'
-                          : lot.inspection_grade === 'REJECTED_UNFIT'
-                          ? 'danger'
-                          : lot.inspection_grade === 'A_EXPORT'
-                          ? 'ok'
-                          : 'info'
-                      }
-                      label={lot.inspection_grade ?? 'Pending'}
-                    />
-                  </button>
-                );
-              })}
+                      <Badge
+                        tone={
+                          !lot.inspection_grade
+                            ? 'warn'
+                            : lot.inspection_grade === 'REJECTED_UNFIT'
+                            ? 'danger'
+                            : lot.inspection_grade === 'A_EXPORT'
+                            ? 'ok'
+                            : 'info'
+                        }
+                        label={lot.inspection_grade ?? 'Needs QC'}
+                      />
+                    </button>
+                  );
+                });
+              })()}
             </div>
             )}
           </div>
 
-          {/* 2. Big 4-Choice Grade Selector */}
+          {/* 2. Big 4-Choice Grade Selector with Color Cues */}
           <div>
-            <div className="text-xs font-semibold text-[var(--text-secondary)] mb-2">
-              {t('workspaces.inspectorGradeChoice')}
+            <div className="flex items-center gap-2 mb-2">
+              <span className="px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] font-bold cue-surface-navy">
+                Step 2
+              </span>
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                {t('workspaces.inspectorGradeChoice')}
+              </span>
             </div>
             <div
               role="radiogroup"
@@ -571,6 +724,7 @@ export const InspectorWorkspace: React.FC<{
             >
               {GRADE_CHOICES.map((choice) => {
                 const selected = grade === choice.value;
+                const isExport = choice.value === 'A_EXPORT';
                 return (
                   <button
                     key={choice.value}
@@ -581,8 +735,10 @@ export const InspectorWorkspace: React.FC<{
                     className={`harbour-press harbour-hover-lift min-h-[54px] p-2.5 rounded-[var(--radius-control)] border text-left transition-colors cursor-pointer flex flex-col justify-between gap-1 ${
                       selected
                         ? choice.danger
-                          ? 'bg-[var(--danger-bg)] border-[var(--danger)] ring-1 ring-[var(--danger)] text-[var(--danger-fg)]'
-                          : 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)] text-[var(--brand-soft-fg)]'
+                          ? 'cue-surface-danger border-[var(--danger)] ring-1 ring-[var(--danger)]'
+                          : isExport
+                            ? 'cue-surface-aqua border-[var(--decor-aqua)] ring-1 ring-[var(--decor-aqua)]'
+                            : 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)] text-[var(--brand-soft-fg)]'
                         : 'bg-[var(--bg-surface)] border-[var(--border-hair)] shadow-[var(--shadow-btn)] hover:border-[var(--navy-300)] text-[var(--text-primary)]'
                     }`}
                   >
@@ -611,7 +767,7 @@ export const InspectorWorkspace: React.FC<{
           {/* 3. Core Temperature Stepper + Remarks */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
             <div className="md:col-span-4 flex flex-col gap-1.5">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <label
                   htmlFor="inspector-core-temp"
                   className="text-xs font-semibold text-[var(--text-secondary)]"
@@ -619,11 +775,19 @@ export const InspectorWorkspace: React.FC<{
                   {t('inspector.coreTempLabel')}
                 </label>
                 <span
-                  className={`text-xs font-semibold ${
-                    isTempWarm ? 'text-[var(--warning)]' : 'text-[var(--brand)]'
+                  className={`px-1.5 py-0.5 rounded-[var(--radius-chip)] border text-[10.5px] font-semibold ${
+                    isTempDanger
+                      ? 'cue-surface-danger'
+                      : isTempWarm
+                        ? 'cue-surface-amber'
+                        : 'cue-surface-aqua'
                   }`}
                 >
-                  {isTempWarm ? t('inspector.tempWarm') : t('inspector.coldChainOk')}
+                  {isTempDanger
+                    ? 'Too Warm (>4°C) — Risk Hold'
+                    : isTempWarm
+                      ? t('inspector.tempWarm')
+                      : t('inspector.coldChainOk')}
                 </span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -663,19 +827,27 @@ export const InspectorWorkspace: React.FC<{
             </div>
           </div>
 
-          {/* 4. MPEDA / EU Sensory Freshness Quick Scorecard */}
-          <QimSensoryChecklist
-            coreTempC={Number(coreTempC) || 2.0}
-            onApplyScorecard={(recommendedGrade, generatedNotes, score) => {
-              setGrade(recommendedGrade);
-              setNotes(generatedNotes);
-              setFeedback({
-                tone: recommendedGrade === 'REJECTED_UNFIT' ? 'warn' : 'info',
-                title: `QIM Scorecard Applied (${score}/100)`,
-                msg: `Recommended ${humanizeCode(recommendedGrade)} and filled statutory inspection notes.`,
-              });
-            }}
-          />
+          {/* 4. Optional MPEDA / EU Sensory Freshness Quick Scorecard (collapsed by default) */}
+          <Disclosure
+            open={qimOpen}
+            onToggle={() => setQimOpen((prev) => !prev)}
+            title="Detailed Freshness Scorecard (MPEDA / EU QIM)"
+            summary="Expand 16-point organoleptic check (Eyes · Gills · Firmness · Odour)"
+            testId="inspector-qim-disclosure"
+          >
+            <QimSensoryChecklist
+              coreTempC={Number(coreTempC) || 2.0}
+              onApplyScorecard={(recommendedGrade, generatedNotes, score) => {
+                setGrade(recommendedGrade);
+                setNotes(generatedNotes);
+                setFeedback({
+                  tone: recommendedGrade === 'REJECTED_UNFIT' ? 'warn' : 'info',
+                  title: `QIM Scorecard Applied (${score}/100)`,
+                  msg: `Recommended ${humanizeCode(recommendedGrade)} and filled statutory inspection notes.`,
+                });
+              }}
+            />
+          </Disclosure>
 
           <div className="flex items-center justify-end gap-3">
             <Button

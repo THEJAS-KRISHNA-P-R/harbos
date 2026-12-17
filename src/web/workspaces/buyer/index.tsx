@@ -4,6 +4,7 @@ import {
   Button,
   Card,
   Badge,
+  Disclosure,
   DataTable,
   Modal,
   Toast,
@@ -29,6 +30,7 @@ import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import { DocksidePrintSlip } from '@web/shared/DocksidePrintSlip.tsx';
 import { extractManglishName } from '@web/lib/ui-formatters.ts';
 import { useAuctionFloor } from '@web/lib/useAuctionFloor.ts';
+import type { WorkspaceId } from '@shared/contracts/rbac.ts';
 import { BuyerUpiPayCard, GateExitPassModal } from './BuyerUpiAndGateModals.tsx';
 import { BuyerPaymentIntentsCard } from './BuyerPaymentIntentsCard.tsx';
 
@@ -41,6 +43,7 @@ export const BuyerWorkspace: React.FC<{
   currentUserEntityRefId?: string | null;
   loading?: boolean;
   refreshing?: boolean;
+  onNavigateWorkspace?: ((ws: WorkspaceId) => void) | undefined;
   onRefresh: () => Promise<void>;
 }> = ({
   data,
@@ -49,6 +52,7 @@ export const BuyerWorkspace: React.FC<{
   currentUserEntityRefId = null,
   loading = false,
   refreshing = false,
+  onNavigateWorkspace,
   onRefresh,
 }) => {
   const { t } = useI18n();
@@ -100,6 +104,7 @@ export const BuyerWorkspace: React.FC<{
   const [slipAlloc, setSlipAlloc] = useState<AllocationRow | null>(null);
   const [gatePassAlloc, setGatePassAlloc] = useState<AllocationRow | null>(null);
   const [slipFormat, setSlipFormat] = useState<'80mm' | 'A4'>('80mm');
+  const [upiManualOpen, setUpiManualOpen] = useState<boolean | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [feedback, setFeedback] = useState<{
     tone: 'ok' | 'warn' | 'danger' | 'info';
@@ -466,15 +471,66 @@ export const BuyerWorkspace: React.FC<{
         onClearSelection={purchaseSelection.clearSelection}
       />
 
+      {!buyer && (
+        <div className="p-4 rounded-[var(--radius-control)] border cue-surface-amber cue-stripe-amber flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+          <div className="min-w-0">
+            <div className="font-bold">No wholesale buyer paddle registered yet</div>
+            <p className="mt-0.5 opacity-90">
+              Add a buyer with escrow or approved credit limit so they can bid remotely and settle purchases.
+            </p>
+          </div>
+          {onNavigateWorkspace && (
+            <Button
+              type="button"
+              size="sm"
+              variant="secondary"
+              className="shrink-0"
+              onClick={() => onNavigateWorkspace('harbour')}
+            >
+              Add Buyer in Harbour Masterdata →
+            </Button>
+          )}
+        </div>
+      )}
+
       {/* Airy Executive Summary Card: Buyer Available Trading Limit */}
       <section
         aria-label={t('workspaces.buyerLimitHero')}
-        className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] overflow-hidden"
+        className={`bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] overflow-hidden ${
+          !buyer
+            ? 'cue-stripe-navy'
+            : availablePaise <= 0n
+              ? 'cue-stripe-danger'
+              : payablesPaise > 0n
+                ? 'cue-stripe-amber'
+                : 'cue-stripe-aqua'
+        }`}
       >
         <div className="p-5 sm:p-6 flex flex-col gap-1">
-          <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)]">
-            <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
-            <span>{t('workspaces.buyerLimitHero')}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)]">
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
+              <span>{t('workspaces.buyerLimitHero')}</span>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] font-semibold ${
+                !buyer
+                  ? 'cue-surface-navy'
+                  : availablePaise <= 0n
+                    ? 'cue-surface-danger'
+                    : payablesPaise > 0n
+                      ? 'cue-surface-amber'
+                      : 'cue-surface-aqua'
+              }`}
+            >
+              {!buyer
+                ? 'Setup Required'
+                : availablePaise <= 0n
+                  ? 'Credit Exhausted — Top Up'
+                  : payablesPaise > 0n
+                    ? 'Dues Pending Settlement'
+                    : 'Clear to Bid'}
+            </span>
           </div>
           <p
             data-testid="buyer-limit-amount"
@@ -599,22 +655,34 @@ export const BuyerWorkspace: React.FC<{
         </section>
       )}
 
-      {/* Dynamic NPCI UPI Pay QR + Provider-Verified Escrow Top-Up Intents */}
+      {/* Dynamic NPCI UPI Pay QR + Provider-Verified Escrow Top-Up Intents (auto-open when dues > 0) */}
       {buyer && (
-        <>
-          <BuyerUpiPayCard
-            harbourName={data.tenant?.name_en ?? 'Munambam Harbour'}
-            tenantSlug={data.tenant?.slug}
-            buyer={buyer}
-            payablesPaise={payablesPaise}
-          />
-          <BuyerPaymentIntentsCard
-            buyer={buyer}
-            token={token}
-            defaultAmountPaise={payablesPaise}
-            onRefresh={onRefresh}
-          />
-        </>
+        <Disclosure
+          open={upiManualOpen ?? payablesPaise > 0n}
+          onToggle={() => setUpiManualOpen((prev) => !(prev ?? payablesPaise > 0n))}
+          title={payablesPaise > 0n ? 'Settle Pending Dues via UPI & Escrow' : 'UPI Pay QR & Escrow Top-Up'}
+          summary={
+            payablesPaise > 0n
+              ? `Pending dues: ${formatInrFromPaise(payablesPaise)}`
+              : 'Optional escrow wallet top-up & QR'
+          }
+          testId="buyer-upi-disclosure"
+        >
+          <div className="flex flex-col gap-4">
+            <BuyerUpiPayCard
+              harbourName={data.tenant?.name_en ?? 'Munambam Harbour'}
+              tenantSlug={data.tenant?.slug}
+              buyer={buyer}
+              payablesPaise={payablesPaise}
+            />
+            <BuyerPaymentIntentsCard
+              buyer={buyer}
+              token={token}
+              defaultAmountPaise={payablesPaise}
+              onRefresh={onRefresh}
+            />
+          </div>
+        </Disclosure>
       )}
 
       {/* Live Watchlist & Quick Remote Bid Controls */}

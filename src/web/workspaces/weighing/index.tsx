@@ -19,6 +19,7 @@ import {
   Metric,
   Input,
   Select,
+  Disclosure,
   SpeciesTile,
   SpeciesGlyph,
   ConnectivityBadge,
@@ -37,6 +38,7 @@ import {
 } from '@web/lib/api.ts';
 import { extractManglishName } from '@web/lib/ui-formatters.ts';
 import type { SubmitWeighingPayload } from '@web/lib/offline-queue.ts';
+import type { WorkspaceId } from '@shared/contracts/rbac.ts';
 import { BulkActionToolbar } from '@web/app/components/BulkActionToolbar.tsx';
 import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import { useI18n } from '@web/i18n/index.tsx';
@@ -79,6 +81,7 @@ export const WeighingWorkspace: React.FC<{
   queuedWeighingCount?: number | undefined;
   onQueueWeighingAction?: ((payload: SubmitWeighingPayload, label: string) => void) | undefined;
   onReplayQueue?: (() => Promise<void>) | undefined;
+  onNavigateWorkspace?: ((ws: WorkspaceId) => void) | undefined;
   onRefresh: () => Promise<void>;
 }> = ({
   data,
@@ -89,6 +92,7 @@ export const WeighingWorkspace: React.FC<{
   queuedWeighingCount,
   onQueueWeighingAction,
   onReplayQueue,
+  onNavigateWorkspace,
   onRefresh,
 }) => {
   const { t } = useI18n();
@@ -133,7 +137,8 @@ export const WeighingWorkspace: React.FC<{
     createInitialScaleState(150)
   );
   const [settleTriggerSeq, setSettleTriggerSeq] = useState(0);
-  const [tarePanelOpen, setTarePanelOpen] = useState(true);
+  const [tarePanelOpen, setTarePanelOpen] = useState(false);
+  const [hardwareOpen, setHardwareOpen] = useState(false);
   const [activeTrawlBan, setActiveTrawlBan] = useState<{
     season_label: string;
     starts_on: string;
@@ -706,45 +711,74 @@ export const WeighingWorkspace: React.FC<{
       </section>
 
       {/* Main Weighing Terminal Card */}
-      <Card title={t('workspaces.weighingCard')}>
-        <form onSubmit={handleTagLot} className="flex flex-col gap-3.5 sm:gap-5">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3 sm:gap-4">
+      <Card
+        title={t('workspaces.weighingCard')}
+        subtitle="1. Pick vessel & catch species → 2. Capture exact net kg & cold-chain temp → 3. Lock & print QR tag"
+      >
+        <form onSubmit={handleTagLot} className="flex flex-col gap-4 sm:gap-5">
+          {(data.vessels.length === 0 || data.species.length === 0) && (
+            <div className="p-3.5 rounded-[var(--radius-control)] border cue-surface-amber cue-stripe-amber flex flex-col sm:flex-row sm:items-center justify-between gap-3 text-xs">
+              <div className="flex items-start gap-2.5 min-w-0">
+                <ShieldAlert className="w-4 h-4 shrink-0 mt-0.5" aria-hidden="true" />
+                <div>
+                  <div className="font-bold">Setup required before weighing</div>
+                  <p className="mt-0.5 opacity-90">
+                    Register at least one vessel and catch species in <strong>Harbour Overview → Masterdata</strong> before tagging lots.
+                  </p>
+                </div>
+              </div>
+              {onNavigateWorkspace && (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  className="shrink-0"
+                  onClick={() => onNavigateWorkspace('harbour')}
+                >
+                  Go to Fleet &amp; Buyers Setup →
+                </Button>
+              )}
+            </div>
+          )}
+
+          <div className="flex flex-col gap-3">
+            <div className="flex items-center gap-2">
+              <span className="px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] font-bold cue-surface-navy">
+                Step 1
+              </span>
+              <span className="text-xs font-semibold text-[var(--text-primary)]">
+                Select Vessel &amp; Catch Species
+              </span>
+            </div>
             <Select
               label={t('weighing.selectVessel')}
               value={selectedVesselId}
               onChange={(e) => setSelectedVesselId(e.target.value)}
-              options={data.vessels.map((v) => ({
-                value: v.vessel_id,
-                label: `${v.vessel_name_en} (${v.registration_no})${
-                  v.has_active_society_loan ? ` — [Loan: ${v.loan_coop_society_id}]` : ''
-                }`,
-              }))}
-            />
-            <Select
-              label={t('weighing.scaleAdapter')}
-              value={weightSource}
-              onChange={(e) =>
-                setWeightSource(e.target.value as 'BLE_SCALE' | 'MANUAL')
+              options={
+                data.vessels.length > 0
+                  ? data.vessels.map((v) => ({
+                      value: v.vessel_id,
+                      label: `${v.vessel_name_en} (${v.registration_no})${
+                        v.has_active_society_loan ? ` — [Loan: ${v.loan_coop_society_id}]` : ''
+                      }`,
+                    }))
+                  : [{ value: '', label: 'No vessels registered yet' }]
               }
-              options={[
-                { value: 'BLE_SCALE', label: 'Digital scale indicator (hardware not yet verified · 25 kg / box)' },
-                { value: 'MANUAL', label: 'Manual override (requires Supervisor PIN)' },
-              ]}
             />
           </div>
 
           <div
             data-testid="weighing-vessel-tally"
-            className="px-3.5 py-2.5 rounded-[var(--radius-control)] bg-[var(--brand-soft)]/60 border border-[var(--navy-200)] flex flex-wrap items-center justify-between gap-2 text-xs"
+            className="px-3.5 py-2.5 rounded-[var(--radius-control)] border cue-stripe-aqua bg-[var(--decor-aqua-soft)]/55 border-[var(--status-ok-border)] flex flex-wrap items-center justify-between gap-2 text-xs"
           >
-            <div className="inline-flex items-center gap-2 font-semibold text-[var(--brand-soft-fg)] min-w-0">
-              <Ship className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+            <div className="inline-flex items-center gap-2 font-semibold text-[var(--text-primary)] min-w-0">
+              <Ship className="w-3.5 h-3.5 text-[var(--decor-aqua)] shrink-0" />
               <span className="truncate">
-                Boat Running Tally · {vesselTally.vesselName}
+                Boat Tally · {vesselTally.vesselName}
                 {vesselTally.regNo ? ` (${vesselTally.regNo})` : ''}
               </span>
             </div>
-            <div className="font-mono-code tabular-nums text-[var(--text-primary)] font-semibold min-w-0 break-words leading-snug">
+            <div className="font-mono-code tabular-nums text-[var(--decor-aqua)] font-semibold min-w-0 break-words leading-snug">
               {vesselTally.lotCount} {vesselTally.lotCount === 1 ? 'lot' : 'lots'} · {vesselTally.boxes}{' '}
               boxes · {formatKgFromGrams(vesselTally.netGrams)} weighed today
             </div>
@@ -776,10 +810,15 @@ export const WeighingWorkspace: React.FC<{
           </div>
 
           <div className="flex flex-col gap-3 pt-2 border-t border-[var(--border-hair)]">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                Catch Weight &amp; Cold-Chain Capture
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <span className="px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] font-bold cue-surface-navy">
+                  Step 2
+                </span>
+                <span className="text-xs font-semibold text-[var(--text-primary)]">
+                  Capture Weight &amp; Cold-Chain Temp
+                </span>
+              </div>
               <button
                 type="button"
                 data-testid="toggle-tare-panel-btn"
@@ -816,7 +855,7 @@ export const WeighingWorkspace: React.FC<{
               </div>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4">
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-4 items-start">
               <Input
                 label={t('weighing.boxCount')}
                 type="number"
@@ -834,7 +873,7 @@ export const WeighingWorkspace: React.FC<{
                 onChange={(e) => handleNetKgInputChange(e.target.value)}
                 hint={`Recorded to exact gram: ${Math.round((Number(netKgInput) || 0) * 1000).toLocaleString('en-IN')} g`}
               />
-              <div className="col-span-2 sm:col-span-1">
+              <div className="col-span-2 sm:col-span-1 flex flex-col gap-1">
                 <Input
                   label={t('weighing.coreTemp')}
                   type="number"
@@ -843,6 +882,20 @@ export const WeighingWorkspace: React.FC<{
                   value={coreTempC}
                   onChange={(e) => setCoreTempC(e.target.value)}
                 />
+                {(() => {
+                  const tempVal = Number(coreTempC);
+                  const cue =
+                    Number.isFinite(tempVal) && tempVal > 4.0
+                      ? { cls: 'cue-surface-danger', text: 'Too Warm (>4°C) — Risk Hold' }
+                      : Number.isFinite(tempVal) && tempVal > 2.5
+                        ? { cls: 'cue-surface-amber', text: 'Warm (>2.5°C) — Re-ice' }
+                        : { cls: 'cue-surface-aqua', text: 'Cold-Chain Safe (≤2.5°C)' };
+                  return (
+                    <span className={`inline-block self-start px-2 py-0.5 rounded-[var(--radius-chip)] border text-[10.5px] font-semibold ${cue.cls}`}>
+                      {cue.text}
+                    </span>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -866,85 +919,128 @@ export const WeighingWorkspace: React.FC<{
             </div>
           )}
 
-          <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-            <div className="min-w-0">
-              <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
-                <Scale className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
-                <span>
-                  {scaleDeviceName
-                    ? `Live Scale: ${scaleDeviceName}`
-                    : 'Direct Digital Scale Bridge (Bluetooth GATT / USB RS-232)'}
-                </span>
+          <Disclosure
+            open={hardwareOpen || Boolean(scaleDeviceName) || weightSource === 'MANUAL'}
+            onToggle={() => setHardwareOpen((prev) => !prev)}
+            title="Scale Hardware & Manual Override"
+            summary={scaleDeviceName ? `Connected: ${scaleDeviceName}` : weightSource === 'MANUAL' ? 'Manual PIN override' : 'Digital scale bridge / BLE / USB'}
+          >
+            <div className="flex flex-col gap-3">
+              <Select
+                label={t('weighing.scaleAdapter')}
+                value={weightSource}
+                onChange={(e) =>
+                  setWeightSource(e.target.value as 'BLE_SCALE' | 'MANUAL')
+                }
+                options={[
+                  { value: 'BLE_SCALE', label: 'Digital scale indicator (25 kg / box)' },
+                  { value: 'MANUAL', label: 'Manual override (requires Supervisor PIN)' },
+                ]}
+              />
+              <div className="p-3 rounded-[var(--radius-control)] bg-[var(--bg-sunken)]/70 border border-[var(--border-hair)] flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-[var(--text-primary)] flex items-center gap-1.5">
+                    <Scale className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" />
+                    <span>
+                      {scaleDeviceName
+                        ? `Live Scale: ${scaleDeviceName}`
+                        : 'Direct Digital Scale Bridge (Bluetooth GATT / USB RS-232)'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
+                    {lastScaleReading
+                      ? `Last packet: ${lastScaleReading.weightKg} kg (${lastScaleReading.stable ? 'Stable' : 'Settling…'}) · ${lastScaleReading.rawFrame}`
+                      : hardwareCaps.bluetoothAvailable || hardwareCaps.serialAvailable
+                        ? 'Pair a dockside Bluetooth or USB serial weighing indicator for 0-typing capture.'
+                        : 'Use Chrome/Edge on Android or Desktop for direct scale pairing, or capture weight above.'}
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+                  {scaleDeviceName ? (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="sm"
+                      onClick={() => void handleDisconnectScale()}
+                    >
+                      Disconnect Scale
+                    </Button>
+                  ) : (
+                    <>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        data-testid="connect-ble-scale-btn"
+                        icon={<Bluetooth className="w-3.5 h-3.5" />}
+                        onClick={() => void handleConnectHardwareScale('bluetooth')}
+                      >
+                        Pair BLE Scale
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        data-testid="connect-serial-scale-btn"
+                        icon={<Cable className="w-3.5 h-3.5" />}
+                        onClick={() => void handleConnectHardwareScale('serial')}
+                      >
+                        USB / RS-232
+                      </Button>
+                    </>
+                  )}
+                </div>
               </div>
-              <p className="text-[11px] text-[var(--text-muted)] mt-0.5">
-                {lastScaleReading
-                  ? `Last packet: ${lastScaleReading.weightKg} kg (${lastScaleReading.stable ? 'Stable' : 'Settling…'}) · ${lastScaleReading.rawFrame}`
-                  : hardwareCaps.bluetoothAvailable || hardwareCaps.serialAvailable
-                    ? 'Pair a dockside Bluetooth or USB serial weighing indicator for 0-typing capture.'
-                    : 'Use Chrome/Edge on Android or Desktop for direct scale pairing, or capture weight below.'}
-              </p>
             </div>
-            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
-              {scaleDeviceName ? (
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => void handleDisconnectScale()}
-                >
-                  Disconnect Scale
-                </Button>
-              ) : (
-                <>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    data-testid="connect-ble-scale-btn"
-                    icon={<Bluetooth className="w-3.5 h-3.5" />}
-                    onClick={() => void handleConnectHardwareScale('bluetooth')}
-                  >
-                    Pair BLE Scale
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    data-testid="connect-serial-scale-btn"
-                    icon={<Cable className="w-3.5 h-3.5" />}
-                    onClick={() => void handleConnectHardwareScale('serial')}
-                  >
-                    USB / RS-232
-                  </Button>
-                </>
-              )}
-            </div>
-          </div>
+          </Disclosure>
 
-          <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3 pt-3 border-t border-[var(--border-hair)]">
-            <Button
-              type="button"
-              variant="secondary"
-              size="dock"
-              icon={<Scale className="w-4 h-4 sm:w-5 sm:h-5" />}
-              onClick={handleSimulateScaleRead}
-              className="w-full sm:w-auto min-h-[46px]"
-            >
-              {t('workspaces.weighingScaleBtn')}
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              size="dock"
-              loading={submitting}
-              icon={<QrCode className="w-4 h-4 sm:w-5 sm:h-5" />}
-              className="w-full sm:w-auto min-h-[46px]"
-            >
-              {isOfflineMode
-                ? t('workspaces.weighingOfflineSubmit')
-                : t('workspaces.weighingSubmit')}
-            </Button>
-          </div>
+          {(() => {
+            const hasSetup = data.vessels.length > 0 && data.species.length > 0;
+            const hasValidWeight = Number(netKgInput) > 0;
+            const canSubmit = hasSetup && hasValidWeight;
+            const disabledReason =
+              data.vessels.length === 0
+                ? 'Register at least 1 vessel in Harbour Setup before locking a lot.'
+                : data.species.length === 0
+                  ? 'Add at least 1 catch species in Harbour Setup before locking a lot.'
+                  : !hasValidWeight
+                    ? 'Capture or enter a net catch weight greater than 0 kg.'
+                    : null;
+            return (
+              <div className="flex flex-col gap-2 pt-3 border-t border-[var(--border-hair)]">
+                <div className="flex flex-col sm:flex-row sm:flex-wrap items-stretch sm:items-center justify-between gap-3">
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="dock"
+                    icon={<Scale className="w-4 h-4 sm:w-5 sm:h-5" />}
+                    onClick={handleSimulateScaleRead}
+                    className="w-full sm:w-auto min-h-[46px]"
+                  >
+                    {t('workspaces.weighingScaleBtn')}
+                  </Button>
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="dock"
+                    loading={submitting}
+                    disabled={!submitting && !canSubmit}
+                    icon={<QrCode className="w-4 h-4 sm:w-5 sm:h-5" />}
+                    className="w-full sm:w-auto min-h-[46px]"
+                  >
+                    {isOfflineMode
+                      ? t('workspaces.weighingOfflineSubmit')
+                      : t('workspaces.weighingSubmit')}
+                  </Button>
+                </div>
+                {disabledReason && (
+                  <p className="text-[11.5px] font-medium text-[var(--warning)] sm:text-right">
+                    {disabledReason}
+                  </p>
+                )}
+              </div>
+            );
+          })()}
         </form>
       </Card>
 

@@ -611,80 +611,48 @@ export const TenantOnboardingWizard: React.FC<TenantOnboardingWizardProps> = ({
               </Button>
             </div>
             <div className="flex flex-col gap-3 max-h-[340px] overflow-y-auto pr-1">
-              {operators.map((op, index) => (
-                <div
-                  key={op.id}
-                  className="p-3.5 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-3"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-xs font-semibold text-[var(--text-secondary)]">
-                      Operator #{index + 1}
-                    </span>
-                    {operators.length > 1 && (
-                      <button
-                        type="button"
-                        aria-label={`Remove operator ${index + 1}`}
-                        onClick={() => handleRemoveOperator(op.id)}
-                        className="text-xs text-[var(--text-muted)] hover:text-[var(--danger)] inline-flex items-center gap-1 cursor-pointer"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                        <span>Remove</span>
-                      </button>
-                    )}
+              {operators.map((op, index) => {
+                const updateOp = (patch: Partial<OnboardingOperatorDraft>) => {
+                  setOperatorsCustomized(true);
+                  setOperators((prev) => prev.map((item) => (item.id === op.id ? { ...item, ...patch } : item)));
+                };
+                return (
+                  <div
+                    key={op.id}
+                    className="p-3.5 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-3"
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold text-[var(--text-secondary)]">
+                        Operator #{index + 1}
+                      </span>
+                      {operators.length > 1 && (
+                        <button
+                          type="button"
+                          aria-label={`Remove operator ${index + 1}`}
+                          onClick={() => handleRemoveOperator(op.id)}
+                          className="text-xs text-[var(--text-muted)] hover:text-[var(--danger)] inline-flex items-center gap-1 cursor-pointer"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          <span>Remove</span>
+                        </button>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <Input label="Full Name" value={op.fullName} onChange={(e) => updateOp({ fullName: e.target.value })} />
+                      <Select
+                        label="Dashboard Role"
+                        value={op.role}
+                        onChange={(e) => updateOp({ role: e.target.value as Role })}
+                        options={ROLE_OPTIONS}
+                      />
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <Input label="Mobile (E.164)" mono value={op.phoneE164} onChange={(e) => updateOp({ phoneE164: e.target.value })} />
+                      <Input label="Supervisor PIN" mono value={op.pinCode} onChange={(e) => updateOp({ pinCode: e.target.value })} />
+                    </div>
                   </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Input
-                      label="Full Name"
-                      value={op.fullName}
-                      onChange={(e) => {
-                        setOperatorsCustomized(true);
-                        const val = e.target.value;
-                        setOperators((prev) =>
-                          prev.map((item) => (item.id === op.id ? { ...item, fullName: val } : item))
-                        );
-                      }}
-                    />
-                    <Select
-                      label="Dashboard Role"
-                      value={op.role}
-                      onChange={(e) => {
-                        setOperatorsCustomized(true);
-                        const val = e.target.value as Role;
-                        setOperators((prev) =>
-                          prev.map((item) => (item.id === op.id ? { ...item, role: val } : item))
-                        );
-                      }}
-                      options={ROLE_OPTIONS.map((r) => ({ value: r.value, label: r.label }))}
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <Input
-                      label="Mobile (E.164)"
-                      mono
-                      value={op.phoneE164}
-                      onChange={(e) => {
-                        setOperatorsCustomized(true);
-                        const val = e.target.value;
-                        setOperators((prev) =>
-                          prev.map((item) => (item.id === op.id ? { ...item, phoneE164: val } : item))
-                        );
-                      }}
-                    />
-                    <Input
-                      label="Supervisor PIN"
-                      mono
-                      value={op.pinCode}
-                      onChange={(e) => {
-                        setOperatorsCustomized(true);
-                        const val = e.target.value;
-                        setOperators((prev) =>
-                          prev.map((item) => (item.id === op.id ? { ...item, pinCode: val } : item))
-                        );
-                      }}
-                    />
-                  </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         )}
@@ -752,35 +720,20 @@ export const TenantOnboardingWizard: React.FC<TenantOnboardingWizardProps> = ({
 
             {masterdata.seedStarterOperations && (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 p-3.5 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)]">
-                <Input
-                  label="Co-op Society Name"
-                  value={masterdata.societyName}
-                  onChange={(e) =>
-                    setMasterdata((prev) => ({ ...prev, societyName: e.target.value }))
-                  }
-                />
-                <Input
-                  label="First Landed Vessel Name"
-                  value={masterdata.vesselName}
-                  onChange={(e) =>
-                    setMasterdata((prev) => ({ ...prev, vesselName: e.target.value }))
-                  }
-                />
-                <Input
-                  label="Vessel Registration No."
-                  mono
-                  value={masterdata.vesselRegNo}
-                  onChange={(e) =>
-                    setMasterdata((prev) => ({ ...prev, vesselRegNo: e.target.value }))
-                  }
-                />
-                <Input
-                  label="First Wholesale Buyer"
-                  value={masterdata.buyerName}
-                  onChange={(e) =>
-                    setMasterdata((prev) => ({ ...prev, buyerName: e.target.value }))
-                  }
-                />
+                {([
+                  ['societyName', 'Co-op Society Name', false],
+                  ['vesselName', 'First Landed Vessel Name', false],
+                  ['vesselRegNo', 'Vessel Registration No.', true],
+                  ['buyerName', 'First Wholesale Buyer', false],
+                ] as const).map(([key, label, mono]) => (
+                  <Input
+                    key={key}
+                    label={label}
+                    mono={mono}
+                    value={masterdata[key]}
+                    onChange={(e) => setMasterdata((prev) => ({ ...prev, [key]: e.target.value }))}
+                  />
+                ))}
               </div>
             )}
           </div>

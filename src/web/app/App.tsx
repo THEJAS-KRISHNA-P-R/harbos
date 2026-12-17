@@ -1,6 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  CheckCircle2,
   BookOpen,
   Languages,
   Plus,
@@ -11,9 +10,7 @@ import {
 } from 'lucide-react';
 import {
   AppShell,
-  DocksideShell,
   Button,
-  Modal,
   Toast,
   EmptyState,
   ErrorBoundary,
@@ -95,6 +92,7 @@ import { OperatorProfileDrawer } from '@web/app/components/OperatorProfileDrawer
 import { LoginPortalScreen } from '@web/app/components/LoginPortalScreen.tsx';
 import { CommandPaletteModal } from '@web/app/components/CommandPaletteModal.tsx';
 import { TenantOnboardingWizard } from '@web/app/components/TenantOnboardingWizard.tsx';
+import { WorkflowGuideStrip } from '@web/app/components/WorkflowGuideStrip.tsx';
 import { WorkspaceBreadcrumbs } from '@web/app/components/WorkspaceBreadcrumbs.tsx';
 import { WorkspaceExportMenu } from '@web/app/components/WorkspaceExportMenu.tsx';
 import { PWAInstallButton } from '@web/app/components/PWAInstallButton.tsx';
@@ -171,7 +169,7 @@ const ROLE_DEFAULT_WORKSPACE: Record<Role, WorkspaceId> = {
   AUTHORIZED_INSPECTOR: 'inspector',
   HARBOUR_ADMIN: 'harbour',
   ACCOUNTANT: 'harbour',
-  SUPER_ADMIN: 'platform',
+  SUPER_ADMIN: 'harbour',
 };
 
 const LEDGER_ALLOWED_ROLES: ReadonlySet<Role> = new Set([
@@ -233,11 +231,10 @@ export const App: React.FC = () => {
     return 'harbour';
   });
   const [screenMode, setScreenMode] = useState<'workspace' | 'login' | 'gallery'>(() => {
-    if (typeof window !== 'undefined' && window.location.pathname === '/ui') return 'gallery';
     if (typeof window !== 'undefined' && window.location.pathname === '/login') return 'login';
+    if (typeof window !== 'undefined' && window.location.pathname === '/ui') return 'gallery';
     return 'workspace';
   });
-  const [docksideMobileLayout, setDocksideMobileLayout] = useState(false);
 
   // OTP Login states
   const [phoneInput, setPhoneInput] = useState('');
@@ -261,7 +258,6 @@ export const App: React.FC = () => {
     title: string;
     msg: string;
   } | null>(null);
-  const [galleryModalOpen, setGalleryModalOpen] = useState(false);
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
   const [commandPaletteInitialScope, setCommandPaletteInitialScope] =
     useState<CommandPaletteFilterScope>('all');
@@ -1529,8 +1525,6 @@ export const App: React.FC = () => {
     );
   }
 
-  const ShellComponent = docksideMobileLayout ? DocksideShell : AppShell;
-
   const handleBreadcrumbTenantClick: (() => void) | undefined = allowedWorkspaceIds.has('platform')
     ? () => handleSelectWorkspace('platform')
     : allowedWorkspaceIds.has('harbour')
@@ -1650,7 +1644,7 @@ export const App: React.FC = () => {
   ) : undefined;
 
   return (
-    <ShellComponent
+    <AppShell
       brandSubtitle={bootstrap?.tenant?.name_en ?? 'HarbourOS HMS'}
       navItems={navItems}
       activeNavId={activeWorkspace}
@@ -1684,9 +1678,6 @@ export const App: React.FC = () => {
           }
         >
           <DevDesignSystemGalleryScreen
-            docksideMobileLayout={docksideMobileLayout}
-            onToggleDocksideLayout={() => setDocksideMobileLayout((prev) => !prev)}
-            onOpenOverlayModal={() => setGalleryModalOpen(true)}
             onOpenProfileDrawer={() => setProfileDrawerOpen(true)}
             goldenVectorRows={GOLDEN_VECTOR_ROWS}
           />
@@ -1734,7 +1725,14 @@ export const App: React.FC = () => {
               <WorkspaceSkeleton workspace={activeWorkspace} label={t('workspaces.loadingWorkspace')} />
             }
           >
-            <div key={activeWorkspace} className="animate-workspace-enter min-w-0">
+            <div key={activeWorkspace} className="animate-workspace-enter min-w-0 flex flex-col gap-5">
+              <WorkflowGuideStrip
+                bootstrap={bootstrap}
+                activeWorkspace={activeWorkspace}
+                role={user?.role}
+                allowedWorkspaceIds={allowedWorkspaceIds}
+                onSelectWorkspace={handleSelectWorkspace}
+              />
               {activeWorkspace === 'weighing' && (
                 <WeighingWorkspace
                   data={bootstrap}
@@ -1749,6 +1747,7 @@ export const App: React.FC = () => {
                       ? () => replayPendingQueue(token, activeTenantId)
                       : undefined
                   }
+                  onNavigateWorkspace={handleSelectWorkspace}
                   onRefresh={() => loadBootstrap(token)}
                 />
               )}
@@ -1759,6 +1758,7 @@ export const App: React.FC = () => {
                   realtimeTick={realtimeTick}
                   loading={false}
                   refreshing={bootstrapRefreshing}
+                  onNavigateWorkspace={handleSelectWorkspace}
                   onRefresh={() => loadBootstrap(token)}
                 />
               )}
@@ -1770,6 +1770,7 @@ export const App: React.FC = () => {
                   currentUserEntityRefId={user?.entityRefId ?? null}
                   loading={false}
                   refreshing={bootstrapRefreshing}
+                  onNavigateWorkspace={handleSelectWorkspace}
                   onRefresh={() => loadBootstrap(token)}
                 />
               )}
@@ -1787,6 +1788,7 @@ export const App: React.FC = () => {
                   token={token}
                   loading={false}
                   refreshing={bootstrapRefreshing}
+                  onNavigateWorkspace={handleSelectWorkspace}
                   onRefresh={() => loadBootstrap(token)}
                 />
               )}
@@ -1799,6 +1801,7 @@ export const App: React.FC = () => {
                   browserOnline={isOnline}
                   queuedLedgerApprovalIds={queuedLedgerApprovalIds}
                   onQueueApproveLedger={handleQueueApproveLedger}
+                  onNavigateWorkspace={handleSelectWorkspace}
                   onRefresh={() => loadBootstrap(token)}
                 />
               )}
@@ -1897,24 +1900,6 @@ export const App: React.FC = () => {
         onExecuteItem={handleExecuteCommandItem}
       />
 
-      <Modal
-        open={galleryModalOpen}
-        onClose={() => setGalleryModalOpen(false)}
-        title="HarbourOS Design System Overlay"
-        description="16px radius card surface with --shadow-overlay and pill actions"
-        footer={
-          <Button variant="primary" onClick={() => setGalleryModalOpen(false)}>
-            Done
-          </Button>
-        }
-      >
-        <div className="flex items-start gap-3">
-          <CheckCircle2 className="w-5 h-5 text-[var(--brand)] shrink-0 mt-0.5" />
-          <p className="text-sm text-[var(--text-secondary)]">
-            Every interactive control in HarbourOS uses high-contrast <code>var(--border-strong)</code> (3.57:1 on <code>var(--bg-app)</code>) and pill geometry (<code>--radius-pill: 9999px</code>) with zero green tokens anywhere in the codebase.
-          </p>
-        </div>
-      </Modal>
       <TenantOnboardingWizard
         open={onboardingOpen}
         onClose={() => setOnboardingOpen(false)}
@@ -1923,6 +1908,6 @@ export const App: React.FC = () => {
         existingTenants={allTenants}
         onProvisionComplete={handleOnboardingComplete}
       />
-    </ShellComponent>
+    </AppShell>
   );
 };

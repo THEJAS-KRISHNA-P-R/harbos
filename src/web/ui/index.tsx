@@ -479,7 +479,7 @@ export const Disclosure: React.FC<DisclosureProps> = ({
           aria-hidden="true"
         />
       </button>
-      <div className="harbour-accordion" data-open={open ? 'true' : 'false'}>
+      <div className="harbour-accordion" data-open={open ? 'true' : 'false'} aria-hidden={!open}>
         <div className="harbour-accordion-inner">
           <div className="p-3.5 border-t border-[var(--border-hair)]">
             {children}
@@ -2085,6 +2085,61 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
     { id: 'governance', title: 'Governance & Platform' },
   ];
 
+  const renderNavGroups = (mobile: boolean, collapsed: boolean) =>
+    navGroups.map((grp) => {
+      const groupItems = navItems.filter((item) => (item.group ?? 'operations') === grp.id);
+      if (groupItems.length === 0) return null;
+      return (
+        <div
+          key={grp.id}
+          className="flex flex-col gap-0.5 pt-3 border-t border-[var(--sidebar-border)] first:pt-0 first:border-t-0"
+        >
+          {!collapsed && (
+            <div className="px-2.5 pb-1 text-[11px] font-medium text-[var(--text-muted)]">
+              {grp.title}
+            </div>
+          )}
+          {groupItems.map((item) => {
+            const active = item.id === activeNavId;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  onSelectNav(item.id);
+                  if (mobile) setMobileNavOpen(false);
+                }}
+                title={item.labelEn}
+                aria-label={item.labelEn}
+                aria-current={active ? 'page' : undefined}
+                className={`harbour-press relative rounded-[var(--radius-control)] flex items-center cursor-pointer text-[13px] ${
+                  mobile ? 'min-h-[44px] w-full px-3 justify-between gap-2 text-left' : collapsed ? 'h-9 w-9 mx-auto justify-center' : 'h-9 w-full px-2.5 justify-between gap-2 text-left'
+                } ${
+                  active
+                    ? 'bg-[var(--sidebar-active)] text-[var(--brand)] font-semibold'
+                    : 'text-[var(--sidebar-text-muted)] font-medium hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)]'
+                }`}
+              >
+                {active && !collapsed && !mobile && (
+                  <span
+                    aria-hidden="true"
+                    className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full bg-[var(--brand)]"
+                  />
+                )}
+                <span className={`flex items-center min-w-0 ${collapsed ? 'justify-center' : 'gap-2.5'}`}>
+                  <span className={`shrink-0 ${active ? 'text-[var(--brand)]' : 'opacity-70'}`}>
+                    {item.icon}
+                  </span>
+                  {!collapsed && <span className="truncate">{item.labelEn}</span>}
+                </span>
+                {!collapsed && item.badge && <SidebarBadge label={item.badge} active={active} />}
+              </button>
+            );
+          })}
+        </div>
+      );
+    });
+
   const activeItem = navItems.find((n) => n.id === activeNavId);
   const showBottomNav = navItems.length > 1;
 
@@ -2155,51 +2210,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
               )}
 
               <nav className="flex flex-col gap-3" aria-label="Mobile Grouped Navigation">
-                {navGroups.map((grp) => {
-                  const groupItems = navItems.filter(
-                    (item) => (item.group ?? 'operations') === grp.id
-                  );
-                  if (groupItems.length === 0) return null;
-                  return (
-                    <div
-                      key={grp.id}
-                      className="flex flex-col gap-0.5 pt-3 border-t border-[var(--sidebar-border)]/70 first:pt-0 first:border-t-0"
-                    >
-                      <div className="px-3 pb-1 text-[11px] font-semibold tracking-[0.02em] text-[var(--sidebar-text-muted)]">
-                        {grp.title}
-                      </div>
-                      {groupItems.map((item) => {
-                        const active = item.id === activeNavId;
-                        const labelText = item.labelEn;
-                        return (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => {
-                              onSelectNav(item.id);
-                              setMobileNavOpen(false);
-                            }}
-                            className={`harbour-press min-h-[44px] w-full px-3 rounded-[var(--radius-control)] flex items-center justify-between gap-2 text-left text-[13px] cursor-pointer ${
-                              active
-                                ? 'bg-[var(--sidebar-active)] text-[var(--brand)] font-semibold'
-                                : 'text-[var(--sidebar-text-muted)] font-medium hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)]'
-                            }`}
-                          >
-                            <span className="flex items-center gap-2.5 min-w-0">
-                              <span className={`shrink-0 ${active ? 'text-[var(--brand)]' : 'opacity-75'}`}>
-                                {item.icon}
-                              </span>
-                              <span className="truncate">{labelText}</span>
-                            </span>
-                            {item.badge && (
-                              <SidebarBadge label={item.badge} active={active} />
-                            )}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  );
-                })}
+                {renderNavGroups(true, false)}
               </nav>
             </div>
 
@@ -2278,69 +2289,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
           )}
 
           <nav className="flex flex-col gap-3.5 w-full" aria-label="Workspace Navigation">
-            {navGroups.map((grp) => {
-              const groupItems = navItems.filter(
-                (item) => (item.group ?? 'operations') === grp.id
-              );
-              if (groupItems.length === 0) return null;
-              return (
-                <div
-                  key={grp.id}
-                  className="flex flex-col gap-0.5 pt-3 border-t border-[var(--sidebar-border)] first:pt-0 first:border-t-0"
-                >
-                  {!sidebarCollapsed && (
-                    <div className="px-2.5 pb-1 text-[11px] font-medium text-[var(--text-muted)]">
-                      {grp.title}
-                    </div>
-                  )}
-                  {groupItems.map((item) => {
-                    const active = item.id === activeNavId;
-                    const labelText = item.labelEn;
-                    return (
-                      <button
-                        key={item.id}
-                        type="button"
-                        onClick={() => onSelectNav(item.id)}
-                        title={labelText}
-                        aria-label={labelText}
-                        aria-current={active ? 'page' : undefined}
-                        className={`harbour-press relative h-9 rounded-[var(--radius-control)] flex items-center cursor-pointer ${
-                          sidebarCollapsed
-                            ? 'w-9 mx-auto justify-center px-0'
-                            : 'w-full px-2.5 justify-between gap-2 text-left'
-                        } text-[13px] ${
-                          active
-                            ? 'bg-[var(--sidebar-active)] text-[var(--brand)] font-semibold'
-                            : 'text-[var(--sidebar-text-muted)] font-medium hover:bg-[var(--sidebar-hover)] hover:text-[var(--sidebar-text)]'
-                        }`}
-                      >
-                        {active && !sidebarCollapsed && (
-                          <span
-                            aria-hidden="true"
-                            className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r-full bg-[var(--brand)]"
-                          />
-                        )}
-                        <span
-                          className={`flex items-center min-w-0 ${
-                            sidebarCollapsed ? 'justify-center' : 'gap-2.5'
-                          }`}
-                        >
-                          <span className={`shrink-0 ${active ? 'text-[var(--brand)]' : 'opacity-70'}`}>
-                            {item.icon}
-                          </span>
-                          {!sidebarCollapsed && (
-                            <span className="truncate">{labelText}</span>
-                          )}
-                        </span>
-                        {!sidebarCollapsed && item.badge && (
-                          <SidebarBadge label={item.badge} active={active} />
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-              );
-            })}
+            {renderNavGroups(false, sidebarCollapsed)}
           </nav>
         </div>
 
@@ -2470,71 +2419,6 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
           {children}
         </main>
       </div>
-    </div>
-  );
-};
-
-export const DocksideShell: React.FC<ShellLayoutProps> = ({
-  brandSubtitle,
-  navItems,
-  activeNavId,
-  onSelectNav,
-  lang,
-  headerRight,
-  refreshing = false,
-  refreshingLabel,
-  workspaceTopBar,
-  children,
-}) => {
-  return (
-    <div className="min-h-screen flex flex-col bg-[var(--bg-app)] text-[var(--text-primary)] pb-24 overflow-x-clip">
-      <TopProgressBar
-        active={refreshing}
-        label={refreshingLabel}
-        placement="fixed"
-      />
-      <SpeciesGlyphSprite />
-      <header className="sticky top-0 z-30 px-3 sm:px-6 lg:px-8 py-3 bg-white/95 backdrop-blur-md border-b border-[var(--border-hair)] shadow-[var(--shadow-topbar)] flex flex-wrap items-center justify-between gap-3 no-print">
-        <div className="flex items-center gap-2.5">
-          <MaritimeCrestSvgEmblem size={36} />
-          <div>
-            <span className="text-base font-extrabold tracking-[-0.02em] text-[var(--text-primary)]">HarbourOS</span>
-            <span className="text-xs font-medium text-[var(--text-muted)] ml-2">{brandSubtitle}</span>
-          </div>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">{headerRight}</div>
-      </header>
-
-      <main className="flex-1 w-full max-w-[1200px] mx-auto px-3 sm:px-6 lg:px-8 py-5 sm:py-6 flex flex-col gap-6">
-        {workspaceTopBar}
-        {children}
-      </main>
-
-      <nav
-        aria-label="Dockside Workspace Switcher"
-        className="fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[var(--border-hair)] shadow-[var(--shadow-overlay)] px-2 sm:px-4 py-2 flex items-center justify-around gap-1.5 sm:gap-2 no-print"
-      >
-        {navItems.slice(0, 4).map((item) => {
-          const active = item.id === activeNavId;
-          return (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => onSelectNav(item.id)}
-              className={`harbour-press min-h-[60px] flex-1 max-w-[260px] px-2.5 sm:px-4 rounded-[var(--radius-control)] flex items-center justify-center gap-1.5 sm:gap-2.5 text-xs sm:text-sm font-bold whitespace-nowrap cursor-pointer ${
-                active
-                  ? 'bg-gradient-to-r from-[var(--accent-bright)] to-[var(--brand)] text-white shadow-[var(--shadow-cta)]'
-                  : 'bg-[var(--brand-soft)] text-[var(--brand-soft-fg)] hover:bg-[var(--navy-100)]'
-              }`}
-            >
-              <span className="shrink-0">{item.icon}</span>
-              <span className="truncate">
-                {item.labelEn}
-              </span>
-            </button>
-          );
-        })}
-      </nav>
     </div>
   );
 };

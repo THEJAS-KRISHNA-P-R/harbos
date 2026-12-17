@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Anchor, ArrowLeft, ArrowRight, MessageSquareText, ShieldCheck } from 'lucide-react';
-import { Toast, MaritimeCrestSvgEmblem } from '@web/ui/index.tsx';
+import { Anchor, ArrowLeft, ArrowRight, KeyRound, MessageSquareText, QrCode, ShieldCheck, Smartphone } from 'lucide-react';
+import { FisherVesselPassbookIcon, MaritimeCrestSvgEmblem, Toast } from '@web/ui/index.tsx';
 import { useI18n } from '@web/i18n/index.tsx';
 import { apiRequest, type SessionUser } from '@web/lib/api.ts';
 import {
@@ -152,9 +152,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
       {/* Minimal Floating Top Bar */}
       <header className="relative z-10 w-full max-w-6xl mx-auto px-5 sm:px-8 pt-[calc(18px+env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-4">
         <div className="flex items-center gap-3">
-          <span className="portal-3d-crest w-10 h-10 rounded-xl inline-flex items-center justify-center shrink-0">
-            <MaritimeCrestSvgEmblem size={28} className="shadow-none" />
-          </span>
+          <MaritimeCrestSvgEmblem size={40} className="drop-shadow-sm" />
           <div className="leading-tight">
             <span className="text-base font-extrabold tracking-tight text-[var(--text-primary)] block">
               HarbourOS
@@ -225,6 +223,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                     <div className="sm:col-span-2">
                       <TactileInput3D
                         label="Fishing Harbour Name"
+                        leadingIcon={<Anchor className="w-4 h-4" />}
                         placeholder="e.g. Cochin Fisheries Harbour"
                         value={harbourNameEn}
                         onChange={(e) => setHarbourNameEn(e.target.value)}
@@ -233,6 +232,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                     </div>
                     <TactileInput3D
                       label="Short Code"
+                      leadingIcon={<QrCode className="w-4 h-4" />}
                       mono
                       maxLength={6}
                       placeholder="KCH"
@@ -243,6 +243,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                   </div>
                   <TactileInput3D
                     label="Primary Administrator Name"
+                    leadingIcon={<FisherVesselPassbookIcon size={16} />}
                     placeholder="Full name"
                     value={adminFullName}
                     onChange={(e) => setAdminFullName(e.target.value)}
@@ -251,6 +252,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                     <TactileInput3D
                       label="Administrator Mobile"
+                      leadingIcon={<Smartphone className="w-4 h-4" />}
                       mono
                       type="tel"
                       inputMode="tel"
@@ -261,6 +263,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                     />
                     <TactileInput3D
                       label="Supervisor PIN"
+                      leadingIcon={<KeyRound className="w-4 h-4" />}
                       mono
                       type="password"
                       inputMode="numeric"
@@ -324,6 +327,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                   >
                     <TactileInput3D
                       label={t('login.phoneLabel')}
+                      leadingIcon={<Smartphone className="w-4 h-4" />}
                       mono
                       type="tel"
                       inputMode="tel"

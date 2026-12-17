@@ -1,6 +1,5 @@
 import React from 'react';
 import {
-  Anchor,
   Compass,
   Fish,
   Gavel,
@@ -28,7 +27,26 @@ export const HarbourCrestIcon: React.FC<CustomIconProps> = ({
   className = '',
   ...rest
 }) => (
-  <Anchor size={size} strokeWidth={1.75} className={iconClasses(className)} aria-hidden="true" {...rest} />
+  <svg
+    viewBox="0 0 24 24"
+    width={size}
+    height={size}
+    fill="none"
+    stroke="currentColor"
+    strokeWidth={1.75}
+    strokeLinecap="round"
+    strokeLinejoin="round"
+    className={iconClasses(className)}
+    aria-hidden="true"
+    {...rest}
+  >
+    <circle cx="12" cy="5" r="1.5" />
+    <path d="M12 6.5V19" />
+    <path d="M6.5 9.5H17.5" />
+    <path d="M4.5 14L6.5 9.5L8.5 14H4.5Z" />
+    <path d="M15.5 14L17.5 9.5L19.5 14H15.5Z" />
+    <path d="M6 16.5C7.6 18.8 9.7 20 12 20C14.3 20 16.4 18.8 18 16.5" />
+  </svg>
 );
 
 export const DockScaleIcon: React.FC<CustomIconProps> = ({

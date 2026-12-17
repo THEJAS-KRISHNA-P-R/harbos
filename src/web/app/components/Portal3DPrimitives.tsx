@@ -1,6 +1,11 @@
 import React, { useId, useRef, useState } from 'react';
-import { Loader2, Scale, Gavel, ShieldCheck } from 'lucide-react';
-import { MaritimeCrestSvgEmblem } from '@web/ui/index.tsx';
+import { Loader2 } from 'lucide-react';
+import {
+  AuctionGavelBellIcon,
+  DockScaleIcon,
+  MaritimeCrestSvgEmblem,
+  StatutorySealIcon,
+} from '@web/ui/index.tsx';
 
 export const FluidOceanBackdrop: React.FC = () => (
   <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden select-none z-0">
@@ -48,7 +53,7 @@ export const Harbour3DStage: React.FC<{ tagline: string }> = ({ tagline }) => {
           {tagline}
         </h2>
         <p className="mt-3 text-sm text-[var(--text-secondary)] leading-relaxed">
-          Quay weighing, live auction clearing, and instant Act 16 settlement in one quiet workspace.
+          Quay weighing, live auction clearing, and instant Act 16 settlement in one clear workflow.
         </p>
       </div>
 
@@ -62,8 +67,8 @@ export const Harbour3DStage: React.FC<{ tagline: string }> = ({ tagline }) => {
             aria-hidden="true"
             className="portal-3d-glass-tile portal-3d-float-a absolute -top-5 -right-3 z-20 rounded-xl px-3.5 py-2.5 flex items-center gap-2.5"
           >
-            <span className="w-8 h-8 rounded-lg bg-[var(--brand-soft)] text-[var(--brand)] inline-flex items-center justify-center shrink-0">
-              <Scale className="w-4 h-4" />
+            <span className="portal-tile-cobalt w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0">
+              <DockScaleIcon size={17} />
             </span>
             <div className="leading-tight">
               <div className="text-xs font-bold text-[var(--text-primary)]">Exact Gram Lock</div>
@@ -73,33 +78,36 @@ export const Harbour3DStage: React.FC<{ tagline: string }> = ({ tagline }) => {
 
           <div className="portal-3d-slab rounded-2xl p-6 text-white">
             <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-2.5">
-                <span className="w-9 h-9 rounded-lg bg-white inline-flex items-center justify-center shadow-sm">
-                  <MaritimeCrestSvgEmblem size={26} className="shadow-none" />
-                </span>
+              <div className="flex items-center gap-3">
+                <MaritimeCrestSvgEmblem size={40} className="rounded-[11px] ring-1 ring-white/25 shadow-md" />
                 <div className="leading-tight">
                   <div className="text-sm font-bold text-white">Harbour Clearing Vault</div>
                   <div className="text-[11px] text-[var(--hero-ink-soft)]">Double-entry · SHA-256 chained</div>
                 </div>
               </div>
-              <span className="font-mono-code text-[11px] font-semibold text-[var(--hero-ink-soft)]">
+              <span className="font-mono-code text-[11px] font-semibold text-[var(--hero-ink-soft)] px-2 py-0.5 rounded-md bg-white/10 border border-white/15">
                 Act 16
               </span>
             </div>
 
             <div className="mt-6 grid grid-cols-3 gap-2">
               {[
-                { icon: Scale, step: 'Weigh', detail: 'Crate lock' },
-                { icon: Gavel, step: 'Auction', detail: 'Live pit' },
-                { icon: ShieldCheck, step: 'Settle', detail: '95 / 5 split' },
-              ].map(({ icon: Icon, step, detail }) => (
+                { icon: <DockScaleIcon size={16} />, step: '1. Weigh', detail: 'Crate lock', accent: 'bg-[var(--hero-accent)]' },
+                { icon: <AuctionGavelBellIcon size={16} />, step: '2. Auction', detail: 'Live pit', accent: 'bg-[var(--hero-amber)]' },
+                { icon: <StatutorySealIcon size={16} />, step: '3. Settle', detail: '95 / 5 split', accent: 'bg-white' },
+              ].map(({ icon, step, detail, accent }) => (
                 <div
                   key={step}
-                  className="rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 flex flex-col gap-1"
+                  className="rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 flex flex-col gap-1.5"
                 >
-                  <Icon className="w-3.5 h-3.5 text-[var(--hero-accent)]" aria-hidden="true" />
-                  <span className="text-xs font-semibold text-white leading-tight">{step}</span>
-                  <span className="text-[11px] text-[var(--hero-ink-sub)] leading-tight">{detail}</span>
+                  <div className="flex items-center justify-between">
+                    <span className="text-[var(--hero-accent)]">{icon}</span>
+                    <span className={`w-1.5 h-1.5 rounded-full ${accent}`} />
+                  </div>
+                  <div>
+                    <span className="block text-xs font-semibold text-white leading-tight">{step}</span>
+                    <span className="block text-[11px] text-[var(--hero-ink-sub)] leading-tight">{detail}</span>
+                  </div>
                 </div>
               ))}
             </div>
@@ -119,8 +127,8 @@ export const Harbour3DStage: React.FC<{ tagline: string }> = ({ tagline }) => {
             aria-hidden="true"
             className="portal-3d-glass-tile portal-3d-float-b absolute -bottom-5 -left-3 z-20 rounded-xl px-3.5 py-2.5 flex items-center gap-2.5"
           >
-            <span className="w-8 h-8 rounded-lg bg-[var(--info-bg)] text-[var(--info)] inline-flex items-center justify-center shrink-0">
-              <ShieldCheck className="w-4 h-4" />
+            <span className="portal-tile-navy w-8 h-8 rounded-lg inline-flex items-center justify-center shrink-0">
+              <StatutorySealIcon size={17} />
             </span>
             <div className="leading-tight">
               <div className="text-xs font-bold text-[var(--text-primary)]">Zero-Seed Isolation</div>
@@ -142,12 +150,14 @@ export interface TactileInput3DProps extends React.InputHTMLAttributes<HTMLInput
   label: string;
   hint?: string;
   mono?: boolean;
+  leadingIcon?: React.ReactNode;
 }
 
 export const TactileInput3D: React.FC<TactileInput3DProps> = ({
   label,
   hint,
   mono = false,
+  leadingIcon,
   id,
   className = '',
   ...rest
@@ -160,7 +170,15 @@ export const TactileInput3D: React.FC<TactileInput3DProps> = ({
       <label htmlFor={inputId} className="text-xs font-semibold text-[var(--text-secondary)] leading-tight">
         {label}
       </label>
-      <div className="portal-3d-input rounded-xl min-h-[44px] px-3.5 flex items-center">
+      <div className="group portal-3d-input rounded-xl min-h-[44px] px-3 flex items-center gap-2.5">
+        {leadingIcon && (
+          <span
+            aria-hidden="true"
+            className="shrink-0 text-[var(--text-muted)] group-focus-within:text-[var(--brand)] transition-colors inline-flex items-center"
+          >
+            {leadingIcon}
+          </span>
+        )}
         <input
           id={inputId}
           {...rest}

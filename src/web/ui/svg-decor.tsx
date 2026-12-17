@@ -24,17 +24,33 @@ export const MaritimeCrestSvgEmblem: React.FC<SvgDecorProps> = ({
   className = '',
   title = 'HarbourOS Maritime Statutory Crest',
 }) => {
-  const glyphSize = Math.max(14, Math.round(size * 0.52));
-  const radius = Math.max(8, Math.round(size * 0.3));
+  const gradId = React.useId();
   return (
-    <span
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 40 40"
+      width={size}
+      height={size}
+      fill="none"
       role="img"
       aria-label={title}
-      style={{ width: size, height: size, borderRadius: radius }}
-      className={`inline-flex items-center justify-center shrink-0 select-none bg-gradient-to-br from-[var(--accent-bright)] to-[var(--navy-900)] text-white shadow-[var(--shadow-cta)] ${className}`}
+      className={`shrink-0 select-none ${className}`}
     >
-      <Anchor size={glyphSize} strokeWidth={2.25} aria-hidden="true" />
-    </span>
+      <defs>
+        <linearGradient id={gradId} x1="4" y1="2" x2="36" y2="38" gradientUnits="userSpaceOnUse">
+          <stop offset="0" stopColor="var(--accent-bright)" />
+          <stop offset="1" stopColor="var(--navy-900)" />
+        </linearGradient>
+      </defs>
+      <rect width="40" height="40" rx="10" fill={`url(#${gradId})`} />
+      <rect x="0.75" y="0.75" width="38.5" height="38.5" rx="9.25" stroke="white" strokeOpacity="0.2" strokeWidth="1.5" />
+      <path d="M20 9.5V29" stroke="white" strokeWidth="2.2" strokeLinecap="round" />
+      <path d="M12.5 15H27.5" stroke="white" strokeWidth="2.1" strokeLinecap="round" />
+      <circle cx="20" cy="9" r="2.2" fill="white" />
+      <path d="M9.5 21L12.5 15.2L15.5 21H9.5Z" fill="white" fillOpacity="0.92" />
+      <path d="M24.5 21L27.5 15.2L30.5 21H24.5Z" fill="white" fillOpacity="0.92" />
+      <path d="M10.5 24.5C13 28.5 16.3 30.3 20 30.3C23.7 30.3 27 28.5 29.5 24.5" stroke="var(--hero-accent)" strokeWidth="2.4" strokeLinecap="round" />
+    </svg>
   );
 };
 

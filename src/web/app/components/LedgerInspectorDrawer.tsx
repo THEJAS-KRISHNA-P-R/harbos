@@ -65,6 +65,55 @@ export interface LedgerInspectorDrawerProps {
   autoOpenUtrMapperSignal?: number;
 }
 
+const buildInvalidBreakdown = (
+  rows: ReadonlyArray<{
+    status: string;
+    rawBatchRef: string;
+    bankUtr: string;
+    reason: string;
+    matchedBatch: { batch_code: string; batch_id: string } | null;
+  }>
+): UtrImportBreakdownItem[] =>
+  rows
+    .filter((r) => r.status !== 'READY_TO_RECONCILE')
+    .map((r) => ({
+      batchCode: r.matchedBatch?.batch_code ?? (r.rawBatchRef || 'UNMATCHED_REF'),
+      batchId: r.matchedBatch?.batch_id ?? null,
+      bankUtr: r.bankUtr || '—',
+      status: r.status === 'UNMATCHED_BATCH' ? 'UNMATCHED_BATCH' : 'INVALID_UTR',
+      reason: r.reason,
+    }));
+
+const buildWarnHistoryEntry = (
+  importId: string,
+  actorName: string,
+  sourceLabel: string,
+  preview: {
+    rows: ReadonlyArray<{
+      status: string;
+      rawBatchRef: string;
+      bankUtr: string;
+      reason: string;
+      matchedBatch: { batch_code: string; batch_id: string } | null;
+    }>;
+    invalidUtrCount: number;
+    unmatchedCount: number;
+  }
+): UtrImportHistoryEntry => ({
+  importId,
+  timestampIso: new Date().toISOString(),
+  actorName,
+  sourceLabel,
+  status: 'VALIDATION_WARN',
+  batchesReconciledCount: 0,
+  totalRowsParsed: preview.rows.length,
+  invalidOrUnmatchedCount: preview.invalidUtrCount + preview.unmatchedCount,
+  batchCodes: preview.rows.map((r) => r.matchedBatch?.batch_code ?? r.rawBatchRef).filter(Boolean),
+  bankUtrs: preview.rows.map((r) => r.bankUtr).filter(Boolean),
+  mappedItems: [],
+  invalidItems: buildInvalidBreakdown(preview.rows),
+});
+
 export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
   open,
   onClose,
@@ -292,35 +341,10 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
         content,
         bootstrap?.payoutBatches ?? []
       );
-      const invalidOrUnmatched = preview.invalidUtrCount + preview.unmatchedCount;
       if (preview.readyCount === 0 && preview.rows.length > 0) {
         const newId = `IMP-FILE-${Date.now()}`;
-        const invalidRows: UtrImportBreakdownItem[] = preview.rows
-          .filter((r) => r.status !== 'READY_TO_RECONCILE')
-          .map((r) => ({
-            batchCode: r.matchedBatch?.batch_code ?? (r.rawBatchRef || 'UNMATCHED_REF'),
-            batchId: r.matchedBatch?.batch_id ?? null,
-            bankUtr: r.bankUtr || '—',
-            status: r.status === 'UNMATCHED_BATCH' ? 'UNMATCHED_BATCH' : 'INVALID_UTR',
-            reason: r.reason,
-          }));
         setSessionImportHistory((prev) => [
-          {
-            importId: newId,
-            timestampIso: new Date().toISOString(),
-            actorName: 'Current Operator (CSV Upload)',
-            sourceLabel: file.name,
-            status: 'VALIDATION_WARN',
-            batchesReconciledCount: 0,
-            totalRowsParsed: preview.rows.length,
-            invalidOrUnmatchedCount: invalidOrUnmatched,
-            batchCodes: preview.rows
-              .map((r) => r.matchedBatch?.batch_code ?? r.rawBatchRef)
-              .filter(Boolean),
-            bankUtrs: preview.rows.map((r) => r.bankUtr).filter(Boolean),
-            mappedItems: [],
-            invalidItems: invalidRows,
-          },
+          buildWarnHistoryEntry(newId, 'Current Operator (CSV Upload)', file.name, preview),
           ...prev,
         ]);
         setExpandedHistoryId(newId);
@@ -348,15 +372,7 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
 
     const invalidOrUnmatchedCount =
       parsedUtrCsv.invalidUtrCount + parsedUtrCsv.unmatchedCount;
-    const invalidBreakdownItems: UtrImportBreakdownItem[] = parsedUtrCsv.rows
-      .filter((r) => r.status !== 'READY_TO_RECONCILE')
-      .map((r) => ({
-        batchCode: r.matchedBatch?.batch_code ?? (r.rawBatchRef || 'UNMATCHED_REF'),
-        batchId: r.matchedBatch?.batch_id ?? null,
-        bankUtr: r.bankUtr || '—',
-        status: r.status === 'UNMATCHED_BATCH' ? 'UNMATCHED_BATCH' : 'INVALID_UTR',
-        reason: r.reason,
-      }));
+    const invalidBreakdownItems = buildInvalidBreakdown(parsedUtrCsv.rows);
 
     setUtrReconciling(true);
     setUtrFeedback(null);
@@ -833,37 +849,12 @@ export const LedgerInspectorDrawer: React.FC<LedgerInspectorDrawerProps> = ({
                               );
                               const valImportId = `IMP-VAL-${Date.now()}`;
                               setSessionImportHistory((prev) => [
-                                {
-                                  importId: valImportId,
-                                  timestampIso: new Date().toISOString(),
-                                  actorName: 'Current Operator (Validation Check)',
-                                  sourceLabel: 'Simulated-Invalid-UTR.csv',
-                                  status: 'VALIDATION_WARN',
-                                  batchesReconciledCount: 0,
-                                  totalRowsParsed: invalidPreview.rows.length,
-                                  invalidOrUnmatchedCount:
-                                    invalidPreview.invalidUtrCount +
-                                    invalidPreview.unmatchedCount,
-                                  batchCodes: invalidPreview.rows
-                                    .map((r) => r.matchedBatch?.batch_code ?? r.rawBatchRef)
-                                    .filter(Boolean),
-                                  bankUtrs: invalidPreview.rows
-                                    .map((r) => r.bankUtr)
-                                    .filter(Boolean),
-                                  mappedItems: [],
-                                  invalidItems: invalidPreview.rows.map((r) => ({
-                                    batchCode:
-                                      r.matchedBatch?.batch_code ??
-                                      (r.rawBatchRef || 'UNMATCHED_REF'),
-                                    batchId: r.matchedBatch?.batch_id ?? null,
-                                    bankUtr: r.bankUtr || '—',
-                                    status:
-                                      r.status === 'UNMATCHED_BATCH'
-                                        ? 'UNMATCHED_BATCH'
-                                        : 'INVALID_UTR',
-                                    reason: r.reason,
-                                  })),
-                                },
+                                buildWarnHistoryEntry(
+                                  valImportId,
+                                  'Current Operator (Validation Check)',
+                                  'Simulated-Invalid-UTR.csv',
+                                  invalidPreview
+                                ),
                                 ...prev,
                               ]);
                               setExpandedHistoryId(valImportId);

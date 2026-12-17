@@ -3,7 +3,7 @@ import { Upload, CheckCircle2, AlertTriangle, FileSpreadsheet } from 'lucide-rea
 import { Button, Card, Badge, Select, Toast, SkeletonCard, SkeletonList } from '@web/ui/index.tsx';
 import { apiRequest, type BootstrapData } from '@web/lib/api.ts';
 import { useI18n } from '@web/i18n/index.tsx';
-import { ClerkMasterdataForms } from './ClerkMasterdataForms.tsx';
+import { ClerkMasterdataForms, type ClerkFormTab } from './ClerkMasterdataForms.tsx';
 
 type MasterdataEntityType =
   | 'coop-societies'
@@ -40,8 +40,9 @@ const SAMPLE_CSV_TEMPLATES: Record<MasterdataEntityType, string> = {
 export const MasterdataCsvPanel: React.FC<{
   data: BootstrapData;
   token: string;
+  initialFormTab?: ClerkFormTab | undefined;
   onRefresh: () => Promise<void>;
-}> = ({ data, token, onRefresh }) => {
+}> = ({ data, token, initialFormTab, onRefresh }) => {
   const { t } = useI18n();
   const [entityType, setEntityType] = useState<MasterdataEntityType>('species');
   const [csvText, setCsvText] = useState<string>(SAMPLE_CSV_TEMPLATES.species);
@@ -83,28 +84,44 @@ export const MasterdataCsvPanel: React.FC<{
     <div className="flex flex-col gap-5" data-testid="masterdata-csv-panel">
       <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
         {[
-          { label: 'Species', count: data.species.length },
-          { label: 'Vessels', count: data.vessels.length },
-          { label: 'Fishermen', count: data.fishermen.length },
-          { label: 'Buyers', count: data.buyers.length },
-          { label: 'Licences', count: data.licences.length },
-          { label: 'Accounts', count: data.accounts.length },
-        ].map((item) => (
-          <div
-            key={item.label}
-            className="p-3 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)]"
-          >
-            <div className="text-xs text-[var(--text-muted)] uppercase font-semibold">
-              {item.label}
+          { label: 'Fishermen', count: data.fishermen.length, required: true },
+          { label: 'Vessels', count: data.vessels.length, required: true },
+          { label: 'Species', count: data.species.length, required: true },
+          { label: 'Buyers', count: data.buyers.length, required: true },
+          { label: 'Licences', count: data.licences.length, required: false },
+          { label: 'Accounts', count: data.accounts.length, required: false },
+        ].map((item) => {
+          const cueClass =
+            item.count > 0
+              ? 'cue-stripe-aqua'
+              : item.required
+                ? 'cue-stripe-amber'
+                : 'cue-stripe-navy';
+          return (
+            <div
+              key={item.label}
+              className={`p-3 rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] ${cueClass}`}
+            >
+              <div className="flex items-center justify-between gap-1 text-xs text-[var(--text-muted)] uppercase font-semibold">
+                <span>{item.label}</span>
+                {item.required && item.count === 0 && (
+                  <span className="w-2 h-2 rounded-full cue-dot-amber" aria-label="Setup needed" />
+                )}
+              </div>
+              <div className="text-lg font-bold font-mono-code text-[var(--text-primary)] mt-0.5">
+                {item.count}
+              </div>
             </div>
-            <div className="text-lg font-bold font-mono-code text-[var(--text-primary)] mt-0.5">
-              {item.count}
-            </div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
-      <ClerkMasterdataForms data={data} token={token} onRefresh={onRefresh} />
+      <ClerkMasterdataForms
+        data={data}
+        token={token}
+        initialTab={initialFormTab}
+        onRefresh={onRefresh}
+      />
 
       <Card
         title={t('actions.importMasterdata')}

@@ -81,12 +81,15 @@ export function buildHarbourExecutiveSummary(
   let totalGramsLanded = 0n;
   let qualityClearedLots = 0;
   let qualityRejectedLots = 0;
+  let qualityPendingLots = 0;
   let openLotsCount = 0;
 
   for (const lot of lots) {
     totalGramsLanded += BigInt(lot.net_grams);
-    if (lot.status === 'REJECTED_S21') {
+    if (lot.status === 'REJECTED_S21' || lot.inspection_grade === 'REJECTED_UNFIT') {
       qualityRejectedLots += 1;
+    } else if (!lot.inspection_grade) {
+      qualityPendingLots += 1;
     } else {
       qualityClearedLots += 1;
       if (lot.available_boxes > 0 && lot.status !== 'SOLD_OUT') {
@@ -132,8 +135,12 @@ export function buildHarbourExecutiveSummary(
       label: 'Quality Cleared',
       count: qualityClearedLots,
       secondaryValue:
-        qualityRejectedLots > 0 ? `${qualityRejectedLots} S21 hold` : '0 holds',
-      statusTone: qualityRejectedLots > 0 ? 'warn' : 'ok',
+        qualityRejectedLots > 0
+          ? `${qualityRejectedLots} S21 hold`
+          : qualityPendingLots > 0
+          ? `${qualityPendingLots} awaiting QC`
+          : '0 holds',
+      statusTone: qualityRejectedLots > 0 || qualityPendingLots > 0 ? 'warn' : 'ok',
       detail: `${qualityClearedLots} of ${lots.length} cleared for pit`,
     },
     {

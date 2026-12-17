@@ -3,6 +3,7 @@ import { Volume2, FileDown, CheckCircle2, Anchor, Printer, ArchiveRestore, Shiel
 import {
   Button,
   Card,
+  Disclosure,
   DataTable,
   Modal,
   Toast,
@@ -38,13 +39,30 @@ export const FisherWorkspace: React.FC<{
   refreshing?: boolean;
 }> = ({ data, currentUserEntityRefId = null, loading = false, refreshing = false }) => {
   const { locale, t } = useI18n();
-  const fisherman = useMemo(
-    () =>
-      (currentUserEntityRefId
-        ? data.fishermen.find((f) => f.fisherman_id === currentUserEntityRefId)
-        : undefined) ?? data.fishermen[0],
-    [data.fishermen, currentUserEntityRefId]
-  );
+  const fisherman = useMemo(() => {
+    if (currentUserEntityRefId) {
+      return (
+        data.fishermen.find((f) => f.fisherman_id === currentUserEntityRefId) ??
+        data.fishermen[0]
+      );
+    }
+    const lotById = new Map(data.lots.map((l) => [l.lot_id, l]));
+    const activeFisherIds = new Set(
+      data.allocations
+        .map((a) => lotById.get(a.lot_id)?.fisherman_id)
+        .filter((id): id is string => Boolean(id))
+    );
+    const activeAccountBalances = new Map(
+      data.accounts.map((a) => [a.account_id, BigInt(a.balance_paise || '0')])
+    );
+    return (
+      data.fishermen.find((f) => activeFisherIds.has(f.fisherman_id)) ??
+      data.fishermen.find(
+        (f) => (activeAccountBalances.get(f.payable_account_id) ?? 0n) > 0n
+      ) ??
+      data.fishermen[0]
+    );
+  }, [data.fishermen, data.lots, data.allocations, data.accounts, currentUserEntityRefId]);
   const ownedVessels = useMemo(
     () => data.vessels.filter((v) => v.owner_fisherman_id === fisherman?.fisherman_id),
     [data.vessels, fisherman?.fisherman_id]
@@ -101,6 +119,7 @@ export const FisherWorkspace: React.FC<{
   const [voucherModalOpen, setVoucherModalOpen] = useState(false);
   const [voucherFormat, setVoucherFormat] = useState<'80mm' | 'A4'>('80mm');
   const [isReprint, setIsReprint] = useState(false);
+  const [crewManualOpen, setCrewManualOpen] = useState<boolean | null>(null);
 
   const tenantScope = data.tenant?.tenant_id ?? 'TEN-MUN';
   const saleSelection = useBulkSelection({
@@ -362,12 +381,23 @@ export const FisherWorkspace: React.FC<{
       {/* Airy Executive Summary Card: the one number a fisher cares about */}
       <section
         aria-label={t('workspaces.fisherHeroLabel')}
-        className="bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] overflow-hidden"
+        className={`bg-[var(--bg-surface)] border border-[var(--border-hair)] rounded-[var(--radius-card)] shadow-[var(--shadow-card)] overflow-hidden ${
+          totalNetPaise > 0n ? 'cue-stripe-aqua' : 'cue-stripe-navy'
+        }`}
       >
         <div className="p-5 sm:p-6 flex flex-col gap-1">
-          <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)]">
-            <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
-            <span>{t('workspaces.fisherHeroLabel')}</span>
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center gap-1.5 text-[12px] font-medium text-[var(--text-muted)]">
+              <ShieldCheck className="w-3.5 h-3.5 text-[var(--brand)] shrink-0" aria-hidden="true" />
+              <span>{t('workspaces.fisherHeroLabel')}</span>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded-[var(--radius-chip)] border text-[11px] font-semibold ${
+                totalNetPaise > 0n ? 'cue-surface-aqua' : 'cue-surface-navy'
+              }`}
+            >
+              {totalNetPaise > 0n ? '95% Net Credited' : 'Awaiting Catch Sale'}
+            </span>
           </div>
           <p
             data-testid="fisher-hero-amount"
@@ -487,15 +517,27 @@ export const FisherWorkspace: React.FC<{
         )}
       </Card>
 
-      {/* Boat Owner Trip Economics & Crew Share ("Panku") */}
-      <TripCrewShareCard
-        harbourName={data.tenant?.name_en ?? 'Munambam Harbour'}
-        vesselId={vessel?.vessel_id}
-        vesselName={vessel?.vessel_name_en ?? 'Vessel'}
-        fishermanName={fisherman?.full_name ?? 'Boat Owner'}
-        netAuctionProceedsPaise={totalNetPaise > 0n ? totalNetPaise : BigInt(payableAccount?.balance_paise ?? '0')}
-        onPerCrewShareChange={setPerCrewSharePaise}
-      />
+      {/* Boat Owner Trip Economics & Crew Share ("Panku") — collapsed until catch is sold */}
+      <Disclosure
+        open={crewManualOpen ?? totalNetPaise > 0n}
+        onToggle={() => setCrewManualOpen((prev) => !(prev ?? totalNetPaise > 0n))}
+        title="Trip & Crew Share Split (Panku Estimator)"
+        summary={
+          totalNetPaise > 0n
+            ? 'Calculate diesel, ice, supplies & per-crew panku share'
+            : 'Optional trip expense & crew share planner'
+        }
+        testId="fisher-crew-panku-disclosure"
+      >
+        <TripCrewShareCard
+          harbourName={data.tenant?.name_en ?? 'Munambam Harbour'}
+          vesselId={vessel?.vessel_id}
+          vesselName={vessel?.vessel_name_en ?? 'Vessel'}
+          fishermanName={fisherman?.full_name ?? 'Boat Owner'}
+          netAuctionProceedsPaise={totalNetPaise > 0n ? totalNetPaise : BigInt(payableAccount?.balance_paise ?? '0')}
+          onPerCrewShareChange={setPerCrewSharePaise}
+        />
+      </Disclosure>
 
       {/* Today's Catch Sales Table */}
       <Card

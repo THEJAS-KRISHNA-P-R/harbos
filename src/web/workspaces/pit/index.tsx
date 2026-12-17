@@ -47,6 +47,7 @@ import {
   extractManglishName,
 } from '@web/lib/ui-formatters.ts';
 import type { AuctionMode } from '@shared/ids.ts';
+import type { WorkspaceId } from '@shared/contracts/rbac.ts';
 import { computeDutchClockPrice } from '@shared/domain/dutch-clock.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 import { BulkActionToolbar } from '@web/app/components/BulkActionToolbar.tsx';
@@ -72,8 +73,17 @@ export const PitWorkspace: React.FC<{
   realtimeTick?: number;
   loading?: boolean;
   refreshing?: boolean;
+  onNavigateWorkspace?: ((ws: WorkspaceId) => void) | undefined;
   onRefresh: () => Promise<void>;
-}> = ({ data, token, realtimeTick = 0, loading = false, refreshing = false, onRefresh }) => {
+}> = ({
+  data,
+  token,
+  realtimeTick = 0,
+  loading = false,
+  refreshing = false,
+  onNavigateWorkspace,
+  onRefresh,
+}) => {
   const { t } = useI18n();
   const [selectedFloorId, setSelectedFloorId] = useState<string>('');
   const {
@@ -626,7 +636,10 @@ export const PitWorkspace: React.FC<{
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
         <div className="lg:col-span-7 flex flex-col gap-4">
           {/* Step 1: Visual Landed Lot Selector Cards */}
-          <Card title={t('workspaces.pitSelectLot')}>
+          <Card
+            title={t('workspaces.pitSelectLot')}
+            subtitle="Ocean Cobalt = cleared for sale · Amber = needs QC or loan-tied · Crimson = unfit/blocked"
+          >
             {refreshing || submitting ? (
               <SkeletonCardGrid
                 count={Math.max(2, Math.min(4, data.lots.length))}
@@ -652,6 +665,13 @@ export const PitWorkspace: React.FC<{
                 const selected = lot.lot_id === currentLot?.lot_id;
                 const unfit = lot.inspection_grade === 'REJECTED_UNFIT';
                 const soldOut = lot.available_boxes <= 0;
+                const stripeClass = unfit
+                  ? 'cue-stripe-danger'
+                  : soldOut
+                    ? ''
+                    : !lot.inspection_grade || vessel?.has_active_society_loan
+                      ? 'cue-stripe-amber'
+                      : 'cue-stripe-aqua';
                 return (
                   <button
                     key={lot.lot_id}
@@ -659,7 +679,7 @@ export const PitWorkspace: React.FC<{
                     role="radio"
                     aria-checked={selected}
                     onClick={() => handleSelectLot(lot.lot_id)}
-                    className={`harbour-press harbour-hover-lift min-h-[58px] p-2.5 rounded-[var(--radius-control)] border text-left transition-colors cursor-pointer flex flex-col gap-1 ${
+                    className={`harbour-press harbour-hover-lift min-h-[58px] p-2.5 rounded-[var(--radius-control)] border text-left transition-colors cursor-pointer flex flex-col gap-1 ${stripeClass} ${
                       selected
                         ? 'bg-[var(--brand-soft)] border-[var(--brand)] ring-1 ring-[var(--brand)]'
                         : unfit
@@ -1098,7 +1118,13 @@ export const PitWorkspace: React.FC<{
             <section
               aria-label="Active lot sale summary"
               data-testid="pit-active-lot-card"
-              className="rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] shadow-[var(--shadow-card)] p-5 flex flex-col gap-3"
+              className={`rounded-[var(--radius-card)] bg-[var(--bg-surface)] border border-[var(--border-hair)] shadow-[var(--shadow-card)] p-5 flex flex-col gap-3 ${
+                isLotBlocked
+                  ? 'cue-stripe-danger'
+                  : salePreview.floorStatus === 'BELOW'
+                    ? 'cue-stripe-amber'
+                    : 'cue-stripe-aqua'
+              }`}
             >
               <div className="flex items-start justify-between gap-2.5">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -1317,43 +1343,133 @@ export const PitWorkspace: React.FC<{
             </section>
           )}
 
-          <Card
-            title={t('pit.bidAndConfirmTitle')}
-            actions={
-              <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] cursor-pointer select-none">
-                <input
-                  type="checkbox"
-                  data-testid="pit-auto-next-toggle"
-                  checked={autoNextLot}
-                  onChange={(e) => setAutoNextLot(e.target.checked)}
-                />
-                <span>Auto-Next Lot</span>
-              </label>
-            }
-          >
-            <div className="flex flex-col gap-3">
-              <Keypad
-                value={bidPriceRupeesPerKg}
-                onChange={setBidPriceRupeesPerKg}
-                onQuickIncrement={(delta) =>
-                  setBidPriceRupeesPerKg((prev) => String(Math.max(0, (Number(prev) || 0) + delta)))
-                }
-              />
+          {(() => {
+            const blocker: {
+              surfaceClass: string;
+              title: string;
+              msg: string;
+              ctaLabel?: string;
+              ctaTarget?: WorkspaceId;
+            } | null =
+              mergedLots.length === 0
+                ? {
+                    surfaceClass: 'cue-surface-amber cue-stripe-amber',
+                    title: 'No landed lots available yet',
+                    msg: 'Weigh and tag catch first so lots appear on the auction floor.',
+                    ctaLabel: 'Go to Weigh Catch →',
+                    ctaTarget: 'weighing',
+                  }
+                : data.buyers.length === 0
+                  ? {
+                      surfaceClass: 'cue-surface-amber cue-stripe-amber',
+                      title: 'Add at least 1 buyer paddle',
+                      msg: 'Register a wholesale buyer in Harbour Masterdata before recording sales.',
+                      ctaLabel: 'Add Buyer →',
+                      ctaTarget: 'harbour',
+                    }
+                  : data.licences.length === 0
+                    ? {
+                        surfaceClass: 'cue-surface-amber cue-stripe-amber',
+                        title: 'Add active auctioneer licence',
+                        msg: 'Issue an active auctioneer licence in Harbour Masterdata to authorize sales.',
+                        ctaLabel: 'Add Licence →',
+                        ctaTarget: 'harbour',
+                      }
+                    : isLotBlocked
+                      ? {
+                          surfaceClass: 'cue-surface-danger cue-stripe-danger',
+                          title: 'Lot quarantined — sale blocked',
+                          msg: 'This lot failed Quality Check and cannot be hammered. Pick a Cobalt-cleared lot on the left.',
+                          ctaLabel: 'Open Quality Check →',
+                          ctaTarget: 'inspector',
+                        }
+                      : isLotSoldOut
+                        ? {
+                            surfaceClass: 'cue-surface-amber cue-stripe-amber',
+                            title: 'Lot completely allocated',
+                            msg: '0 boxes left on this lot. Pick another available lot on the left.',
+                          }
+                        : currentLot && !currentLot.inspection_grade
+                          ? {
+                              surfaceClass: 'cue-surface-amber cue-stripe-amber',
+                              title: 'Cold-chain QC still pending',
+                              msg: 'Recommended: verify temperature & freshness in Quality Check before hammering.',
+                              ctaLabel: 'Open Quality Check →',
+                              ctaTarget: 'inspector',
+                            }
+                          : null;
 
-              <Button
-                variant="primary"
-                size="dock"
-                data-testid="pit-confirm-hammer-btn"
-                loading={submitting}
-                disabled={isLotSoldOut}
-                icon={<Gavel className="w-4 h-4" />}
-                onClick={handleConfirmAllocation}
-                className="w-full"
-              >
-                {t('workspaces.pitConfirmBtn')}
-              </Button>
-            </div>
-          </Card>
+            const hammerDisabled =
+              !currentLot ||
+              isLotBlocked ||
+              isLotSoldOut ||
+              data.buyers.length === 0 ||
+              data.licences.length === 0;
+
+            return (
+              <>
+                {blocker && (
+                  <div
+                    data-testid="pit-readiness-banner"
+                    className={`p-3.5 rounded-[var(--radius-control)] border flex flex-col gap-2 text-xs ${blocker.surfaceClass}`}
+                  >
+                    <div className="font-bold">{blocker.title}</div>
+                    <p className="opacity-90 leading-snug">{blocker.msg}</p>
+                    {blocker.ctaLabel && blocker.ctaTarget && onNavigateWorkspace && (
+                      <div className="pt-0.5">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => onNavigateWorkspace(blocker.ctaTarget!)}
+                        >
+                          {blocker.ctaLabel}
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                <Card
+                  title={t('pit.bidAndConfirmTitle')}
+                  actions={
+                    <label className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--text-secondary)] cursor-pointer select-none">
+                      <input
+                        type="checkbox"
+                        data-testid="pit-auto-next-toggle"
+                        checked={autoNextLot}
+                        onChange={(e) => setAutoNextLot(e.target.checked)}
+                      />
+                      <span>Auto-Next Lot</span>
+                    </label>
+                  }
+                >
+                  <div className="flex flex-col gap-3">
+                    <Keypad
+                      value={bidPriceRupeesPerKg}
+                      onChange={setBidPriceRupeesPerKg}
+                      onQuickIncrement={(delta) =>
+                        setBidPriceRupeesPerKg((prev) => String(Math.max(0, (Number(prev) || 0) + delta)))
+                      }
+                    />
+
+                    <Button
+                      variant="primary"
+                      size="dock"
+                      data-testid="pit-confirm-hammer-btn"
+                      loading={submitting}
+                      disabled={hammerDisabled}
+                      icon={<Gavel className="w-4 h-4" />}
+                      onClick={handleConfirmAllocation}
+                      className="w-full"
+                    >
+                      {t('workspaces.pitConfirmBtn')}
+                    </Button>
+                  </div>
+                </Card>
+              </>
+            );
+          })()}
         </div>
       </div>
 

@@ -13,7 +13,6 @@ import {
   QrCode,
   MessageSquare,
   Zap,
-  Terminal,
 } from 'lucide-react';
 import {
   Button,
@@ -58,7 +57,15 @@ import type { FloorEnforcement } from '@shared/ids.ts';
 import type { BeneficiaryType } from '@shared/domain/bank-account.ts';
 import type { BankPayoutFormat } from '@shared/domain/payout-file.ts';
 import { useI18n } from '@web/i18n/index.tsx';
+import type { WorkspaceId } from '@shared/contracts/rbac.ts';
+import {
+  SHIFT_USE_CASES,
+  runShiftUseCasePack,
+  type ShiftUseCaseId,
+} from '@web/lib/sample-shift-packs.ts';
+import { Disclosure } from '@web/ui/index.tsx';
 import { MasterdataCsvPanel } from './MasterdataCsvPanel.tsx';
+import type { ClerkFormTab } from './ClerkMasterdataForms.tsx';
 import { ReportsShadowPanel } from './ReportsShadowPanel.tsx';
 import { HarbourCollectionsCard } from './HarbourCollectionsCard.tsx';
 import { DailyMarketRateTicker } from './DailyMarketRateTicker.tsx';
@@ -84,6 +91,7 @@ export const HarbourWorkspace: React.FC<{
   browserOnline?: boolean;
   queuedLedgerApprovalIds?: ReadonlySet<string> | undefined;
   onQueueApproveLedger?: ((reversalId: string, label: string) => void) | undefined;
+  onNavigateWorkspace?: ((ws: WorkspaceId) => void) | undefined;
   onRefresh: () => Promise<void>;
 }> = ({
   data,
@@ -93,11 +101,15 @@ export const HarbourWorkspace: React.FC<{
   browserOnline = true,
   queuedLedgerApprovalIds,
   onQueueApproveLedger,
+  onNavigateWorkspace,
   onRefresh,
 }) => {
   const { t } = useI18n();
   const [activeTab, setActiveTab] = useState<'today' | 'masterdata' | 'accounting' | 'reports' | 'audit'>('today');
+  const [masterdataFormTab, setMasterdataFormTab] = useState<ClerkFormTab>('fisherman');
   const [mutating, setMutating] = useState(false);
+  const [runningUseCaseId, setRunningUseCaseId] = useState<ShiftUseCaseId | null>(null);
+  const [useCasesOpen, setUseCasesOpen] = useState(false);
   const [utrInput, setUtrInput] = useState('UTR-FEDB-20261106-994182');
   const [floorEditSpeciesId, setFloorEditSpeciesId] = useState(
     data.species[0]?.species_id ?? 'SPC-01'
@@ -185,10 +197,49 @@ export const HarbourWorkspace: React.FC<{
 
   const isFetchingRows = refreshing || mutating;
 
-  const handleUpdateFloorSchedule = async (e: React.FormEvent): Promise<void> => {
-    e.preventDefault();
+  const runHarbourAction = async (
+    failTitle: string,
+    fn: () => Promise<void>
+  ): Promise<void> => {
     setMutating(true);
     try {
+      await fn();
+    } catch (err) {
+      setFeedback({
+        tone: 'danger',
+        title: failTitle,
+        msg: err instanceof Error ? err.message : 'Request failed',
+      });
+    } finally {
+      setMutating(false);
+    }
+  };
+
+  const handleLoadUseCase = async (packId: ShiftUseCaseId): Promise<void> => {
+    setRunningUseCaseId(packId);
+    setFeedback(null);
+    try {
+      const res = await runShiftUseCasePack({ packId, data, token });
+      await onRefresh();
+      setFeedback({
+        tone: 'ok',
+        title: res.title,
+        msg: res.summary,
+      });
+    } catch (err) {
+      setFeedback({
+        tone: 'danger',
+        title: 'Could not load shift scenario',
+        msg: err instanceof Error ? err.message : 'Scenario setup failed.',
+      });
+    } finally {
+      setRunningUseCaseId(null);
+    }
+  };
+
+  const handleUpdateFloorSchedule = (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    return runHarbourAction('Update Failed', async () => {
       const floorPaise = BigInt(Math.round((Number(floorEditRupees) || 0) * 100));
       await apiRequest('/api/v1/floor-prices', {
         method: 'POST',
@@ -202,23 +253,14 @@ export const HarbourWorkspace: React.FC<{
       setFeedback({
         tone: 'ok',
         title: 'Floor price schedule updated',
-        msg: `Enforcement mode set to ${humanizeCode(floorEnforcement)}; species floor updated to ₹${floorEditRupees}/kg.`,
+        msg: `Mode: ${humanizeCode(floorEnforcement)} · ₹${floorEditRupees}/kg.`,
       });
       await onRefresh();
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        title: 'Update Failed',
-        msg: err instanceof Error ? err.message : 'Error updating floor price',
-      });
-    } finally {
-      setMutating(false);
-    }
+    });
   };
 
-  const handleGenerateBatch = async (): Promise<void> => {
-    setMutating(true);
-    try {
+  const handleGenerateBatch = (): Promise<void> =>
+    runHarbourAction('Batch Generation Failed', async () => {
       const res = await apiRequest<{
         batchCode: string;
         itemCount: number;
@@ -237,24 +279,14 @@ export const HarbourWorkspace: React.FC<{
         title: `Payout Batch ${res.batchCode} Generated (${res.itemCount} verified items)`,
         msg:
           excludedCount > 0
-            ? `${excludedCount} unverified beneficiary account(s) were excluded. Verify them in Beneficiary Bank Accounts to include them in the next batch.`
-            : 'Server-verified payout batch ready for corporate bank file export and submission.',
+            ? `${excludedCount} unverified beneficiary account(s) excluded.`
+            : 'Ready for verified corporate bank file export.',
       });
       await onRefresh();
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        title: 'Batch Generation Failed',
-        msg: err instanceof Error ? err.message : 'Error',
-      });
-    } finally {
-      setMutating(false);
-    }
-  };
+    });
 
-  const handleReconcileBatch = async (batchId: string): Promise<void> => {
-    setMutating(true);
-    try {
+  const handleReconcileBatch = (batchId: string): Promise<void> =>
+    runHarbourAction('UTR Reconciliation Failed', async () => {
       await apiRequest(`/api/v1/payout-batches/${batchId}/reconcile`, {
         method: 'POST',
         token,
@@ -263,19 +295,10 @@ export const HarbourWorkspace: React.FC<{
       setFeedback({
         tone: 'ok',
         title: 'Bank UTR Reconciled',
-        msg: `Batch ${batchId} reconciled with UTR ${utrInput} — zero unexplained difference.`,
+        msg: `Batch ${batchId} reconciled with UTR ${utrInput}.`,
       });
       await onRefresh();
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        title: 'UTR Reconciliation Failed',
-        msg: err instanceof Error ? err.message : 'Error',
-      });
-    } finally {
-      setMutating(false);
-    }
-  };
+    });
 
   const handleApproveDualKeyReversal = async (reversalId: string): Promise<void> => {
     if (!browserOnline && onQueueApproveLedger) {
@@ -283,13 +306,12 @@ export const HarbourWorkspace: React.FC<{
       setFeedback({
         tone: 'warn',
         title: `Approval queued offline: ${reversalId}`,
-        msg: 'Dual-key ledger approval is saved in IndexedDB and will replay automatically once connection returns.',
+        msg: 'Saved offline in IndexedDB and will replay when back online.',
       });
       return;
     }
 
-    setMutating(true);
-    try {
+    await runHarbourAction('Dual-Key Guardrail Blocked Approval', async () => {
       const res = await apiRequest<{ compensatingJournalId: string }>(
         '/api/v1/ledger/reversals',
         {
@@ -301,21 +323,10 @@ export const HarbourWorkspace: React.FC<{
       setFeedback({
         tone: 'ok',
         title: `Dual-Key Reversal Executed: ${res.compensatingJournalId}`,
-        msg: 'Compensating journal posted with two distinct authorizing users (Accountant + Harbour Admin).',
+        msg: 'Compensating journal posted with two distinct authorizing users.',
       });
       await onRefresh();
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        title: 'Dual-Key Guardrail Blocked Approval',
-        msg:
-          err instanceof Error
-            ? err.message
-            : 'Approver must be a different user than requester',
-      });
-    } finally {
-      setMutating(false);
-    }
+    });
   };
 
   const handleRequestReversal = async (e: React.FormEvent): Promise<void> => {
@@ -326,7 +337,7 @@ export const HarbourWorkspace: React.FC<{
       setFeedback({
         tone: 'warn',
         title: 'Select a journal to reverse',
-        msg: 'Choose an existing sale or settlement journal ID before submitting.',
+        msg: 'Choose an existing sale or settlement journal ID.',
       });
       return;
     }
@@ -334,12 +345,11 @@ export const HarbourWorkspace: React.FC<{
       setFeedback({
         tone: 'warn',
         title: 'Audit reason required',
-        msg: 'Enter a clear statutory reason (at least 6 characters) explaining the adjustment.',
+        msg: 'Enter a clear statutory reason (at least 6 characters).',
       });
       return;
     }
-    setMutating(true);
-    try {
+    await runHarbourAction('Reversal Request Failed', async () => {
       const res = await apiRequest<{ reversalId: string }>('/api/v1/ledger/reversals', {
         method: 'POST',
         token,
@@ -357,20 +367,11 @@ export const HarbourWorkspace: React.FC<{
         msg: `Pending 2nd-key supervisor approval for journal ${targetJournal}.`,
       });
       await onRefresh();
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        title: 'Reversal Request Failed',
-        msg: err instanceof Error ? err.message : 'Unable to submit reversal request.',
-      });
-    } finally {
-      setMutating(false);
-    }
+    });
   };
 
-  const handleDownloadBankPayoutCsv = async (batch: PayoutBatchRow): Promise<void> => {
-    setMutating(true);
-    try {
+  const handleDownloadBankPayoutCsv = (batch: PayoutBatchRow): Promise<void> =>
+    runHarbourAction('Bank File Export Failed', async () => {
       const exported = await apiDownloadText(
         `/api/v1/payout-batches/${batch.batch_id}/file?format=${encodeURIComponent(bankExportFormat)}`,
         {
@@ -384,21 +385,12 @@ export const HarbourWorkspace: React.FC<{
         title: 'Server-Verified Bank Upload File Downloaded',
         msg: `Saved ${exported.filename}${
           exported.rowCount !== null
-            ? ` (${exported.rowCount} verified payout ${exported.rowCount === 1 ? 'row' : 'rows'})`
+            ? ` (${exported.rowCount} verified ${exported.rowCount === 1 ? 'row' : 'rows'})`
             : ''
-        } built from persisted batch items and verified encrypted bank accounts.`,
+        }.`,
       });
       await onRefresh();
-    } catch (err) {
-      setFeedback({
-        tone: 'danger',
-        title: 'Bank File Export Failed',
-        msg: err instanceof Error ? err.message : 'Unable to generate verified payout file',
-      });
-    } finally {
-      setMutating(false);
-    }
-  };
+    });
 
   const handleBulkApproveBatches = async (): Promise<void> => {
     const selectedIds = batchSelection.selectedVisibleIds;
@@ -477,35 +469,33 @@ export const HarbourWorkspace: React.FC<{
     }
   };
 
-  const handleBulkArchiveBatches = (): void => {
-    const count = batchSelection.archiveSelected();
+  const archiveSelectedWithNotice = (archiveFn: () => number, singular: string, plural: string): void => {
+    const count = archiveFn();
     if (count > 0) {
       setFeedback({
         tone: 'info',
-        title: `Archived ${count} payout ${count === 1 ? 'batch' : 'batches'}`,
-        msg: 'Removed from active clearing view. Use "Restore archived" on the Payout Batches card to unarchive anytime.',
+        title: `Archived ${count} ${count === 1 ? singular : plural}`,
+        msg: 'Hidden from active view. Use "Restore archived" to bring items back.',
       });
     }
   };
 
-  const handleBulkArchiveReversals = (): void => {
-    const count = reversalSelection.archiveSelected();
-    if (count > 0) {
-      setFeedback({
-        tone: 'info',
-        title: `Archived ${count} dual-key ${count === 1 ? 'reversal' : 'reversals'}`,
-        msg: 'Hidden from active approval queue. Use "Restore archived" on the Dual-Key Reversals card to bring them back.',
-      });
-    }
-  };
+  const handleBulkArchiveBatches = (): void =>
+    archiveSelectedWithNotice(batchSelection.archiveSelected, 'payout batch', 'payout batches');
 
-  const handleBulkArchiveAuditLogs = (): void => {
-    const count = auditSelection.archiveSelected();
-    if (count > 0) {
+  const handleBulkArchiveReversals = (): void =>
+    archiveSelectedWithNotice(reversalSelection.archiveSelected, 'dual-key reversal', 'dual-key reversals');
+
+  const handleBulkArchiveAuditLogs = (): void =>
+    archiveSelectedWithNotice(auditSelection.archiveSelected, 'audit entry', 'audit entries');
+
+  const restoreArchivedWithNotice = (restoreFn: () => number, singular: string, plural: string): void => {
+    const restored = restoreFn();
+    if (restored > 0) {
       setFeedback({
         tone: 'info',
-        title: `Archived ${count} audit ${count === 1 ? 'entry' : 'entries'}`,
-        msg: 'Cleared from your active review view. Underlying statutory logs remain immutable and can be restored anytime.',
+        title: `Restored ${restored} archived ${restored === 1 ? singular : plural}`,
+        msg: `Archived ${plural} are visible again.`,
       });
     }
   };
@@ -821,16 +811,7 @@ export const HarbourWorkspace: React.FC<{
               size="sm"
               data-testid="restore-archived-audit-btn"
               icon={<ArchiveRestore className="w-3.5 h-3.5" />}
-              onClick={() => {
-                const restored = auditSelection.restoreArchived();
-                if (restored > 0) {
-                  setFeedback({
-                    tone: 'info',
-                    title: `Restored ${restored} archived audit ${restored === 1 ? 'entry' : 'entries'}`,
-                    msg: 'All archived audit records are visible again.',
-                  });
-                }
-              }}
+              onClick={() => restoreArchivedWithNotice(auditSelection.restoreArchived, 'audit entry', 'audit entries')}
             >
               Restore {auditSelection.archivedInDatasetCount} archived
             </Button>
@@ -1163,11 +1144,129 @@ export const HarbourWorkspace: React.FC<{
 
       {activeTab === 'today' && (
         <div key="tab-today" className="flex flex-col gap-5 animate-tab-panel-in">
-          <HarbourClearingCharts
-            data={data}
-            reconciliationRatePct={executiveSummary.reconciliationRatePct}
-            reconciledBatchesCount={executiveSummary.reconciledBatchesCount}
-          />
+          {(() => {
+            const isFreshHarbour =
+              data.lots.length === 0 ||
+              data.vessels.length === 0 ||
+              data.species.length === 0 ||
+              data.buyers.length === 0;
+            const useCaseCards = (
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3" data-testid="harbour-use-case-grid">
+                {SHIFT_USE_CASES.map((uc) => (
+                  <div
+                    key={uc.id}
+                    className={`p-3.5 rounded-[var(--radius-control)] border flex flex-col justify-between gap-3 cue-stripe-${uc.cue}`}
+                  >
+                    <div className="flex flex-col gap-1.5">
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-[13px] font-bold text-[var(--text-primary)]">
+                          {uc.title}
+                        </span>
+                        <span
+                          className={`px-1.5 py-0.5 rounded-[var(--radius-chip)] border text-[10.5px] font-semibold shrink-0 cue-surface-${uc.cue}`}
+                        >
+                          {uc.roleBadge}
+                        </span>
+                      </div>
+                      <p className="text-xs text-[var(--text-secondary)] leading-snug">{uc.summary}</p>
+                      <p className="text-[11px] text-[var(--text-muted)]">{uc.outcome}</p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        size="sm"
+                        variant={uc.cue === 'navy' ? 'primary' : 'secondary'}
+                        loading={runningUseCaseId === uc.id}
+                        disabled={runningUseCaseId !== null}
+                        data-testid={`load-use-case-${uc.id}`}
+                        icon={<Zap className="w-3.5 h-3.5" />}
+                        onClick={() => void handleLoadUseCase(uc.id)}
+                      >
+                        {uc.ctaLabel}
+                      </Button>
+                      {onNavigateWorkspace && (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => onNavigateWorkspace(uc.recommendedWorkspace)}
+                        >
+                          Open →
+                        </Button>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            );
+
+            if (isFreshHarbour) {
+              return (
+                <Card
+                  title="Start a Harbour Shift — Pick a Use Case or Setup Manually"
+                  subtitle="Load a real coastal harbour scenario in 1 click, or register fishermen, boats, species, and buyers step by step"
+                  actions={
+                    <span className="px-2 py-0.5 rounded-[var(--radius-chip)] border text-xs font-semibold cue-surface-amber">
+                      Ready to start
+                    </span>
+                  }
+                >
+                  <div className="flex flex-col gap-4">
+                    {useCaseCards}
+                    <div className="pt-3 border-t border-[var(--border-hair)]">
+                      <div className="text-xs font-semibold text-[var(--text-secondary)] mb-2">
+                        Or configure harbour masterdata manually (4 quick steps):
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-2.5">
+                        {[
+                          { step: '1', title: 'Fisherman', count: data.fishermen.length, target: 'fisherman' as ClerkFormTab },
+                          { step: '2', title: 'Vessel', count: data.vessels.length, target: 'vessel' as ClerkFormTab },
+                          { step: '3', title: 'Species & Floor', count: data.species.length, target: 'species' as ClerkFormTab },
+                          { step: '4', title: 'Wholesale Buyer', count: data.buyers.length, target: 'buyer' as ClerkFormTab },
+                        ].map((s) => {
+                          const done = s.count > 0;
+                          return (
+                            <button
+                              key={s.target}
+                              type="button"
+                              onClick={() => {
+                                setMasterdataFormTab(s.target);
+                                setActiveTab('masterdata');
+                              }}
+                              className={`harbour-press p-2.5 rounded-[var(--radius-control)] border text-left flex items-center justify-between gap-2 cursor-pointer ${
+                                done ? 'cue-stripe-aqua' : 'cue-stripe-amber'
+                              }`}
+                            >
+                              <span className="text-xs font-bold text-[var(--text-primary)] truncate">
+                                {s.step}. {s.title}
+                              </span>
+                              <span
+                                className={`px-1.5 py-0.5 rounded-[var(--radius-chip)] border text-[10.5px] font-semibold shrink-0 ${
+                                  done ? 'cue-surface-aqua' : 'cue-surface-amber'
+                                }`}
+                              >
+                                {done ? `${s.count} ready` : 'Add →'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  </div>
+                </Card>
+              );
+            }
+
+            return (
+              <Disclosure
+                open={useCasesOpen}
+                onToggle={() => setUseCasesOpen((prev) => !prev)}
+                title="Try Another Harbour Use Case"
+                summary="Load Morning Landing, Cold-Chain QC Hold, or Full 95/5 Settlement demo data"
+                testId="harbour-use-cases-disclosure"
+              >
+                {useCaseCards}
+              </Disclosure>
+            );
+          })()}
 
           {/* Operational Clearing Pipeline Strip */}
           <section
@@ -1181,7 +1280,7 @@ export const HarbourWorkspace: React.FC<{
                   End-to-End Clearing Pipeline
                 </span>
                 <span className="text-[12px] text-[var(--text-muted)] hidden sm:inline">
-                  · Quay weighing through nodal bank UTR reconciliation
+                  · Tap any stage to inspect or act
                 </span>
               </div>
               <span className="text-[12px] font-semibold tabular-nums text-[var(--brand)]">
@@ -1192,14 +1291,25 @@ export const HarbourWorkspace: React.FC<{
               {executiveSummary.pipeline.map((stage, idx) => {
                 const targetTab: 'today' | 'masterdata' | 'accounting' | 'reports' | 'audit' =
                   idx >= 3 ? 'accounting' : idx === 2 ? 'reports' : 'today';
+                const dotClass =
+                  stage.statusTone === 'ok'
+                    ? 'cue-dot-aqua'
+                    : stage.statusTone === 'warn'
+                      ? 'cue-dot-amber'
+                      : 'cue-dot-navy';
                 return (
                   <button
                     key={stage.id}
                     type="button"
-                    onClick={() => setActiveTab(targetTab)}
+                    onClick={() => {
+                      if (idx === 0 && onNavigateWorkspace) onNavigateWorkspace('weighing');
+                      else if (idx === 1 && onNavigateWorkspace) onNavigateWorkspace('inspector');
+                      else setActiveTab(targetTab);
+                    }}
                     className="harbour-press px-5 py-4 flex flex-col gap-1 min-w-0 text-left hover:bg-[var(--bg-tint)]/70 cursor-pointer"
                   >
                     <div className="flex items-center gap-1.5 text-[11.5px] font-medium text-[var(--text-muted)] truncate">
+                      <span className={`w-2 h-2 rounded-full shrink-0 ${dotClass}`} aria-hidden="true" />
                       <span className="font-mono-code text-[11px] text-[var(--brand)] font-semibold shrink-0">
                         0{idx + 1}
                       </span>
@@ -1220,203 +1330,121 @@ export const HarbourWorkspace: React.FC<{
             </div>
           </section>
 
-          <DailyMarketRateTicker data={data} />
+          <HarbourClearingCharts
+            data={data}
+            reconciliationRatePct={executiveSummary.reconciliationRatePct}
+            reconciledBatchesCount={executiveSummary.reconciledBatchesCount}
+          />
 
           <div
             data-testid="harbour-office-grid"
             className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start"
           >
-            {/* Main Office Column */}
             <div className="xl:col-span-8 flex flex-col gap-5 min-w-0">
+              <DailyMarketRateTicker data={data} />
+
               <Card
-                title={t('harbour.payoutBatchesTitle')}
-                subtitle="Select rows to bulk-reconcile or archive, or reconcile individual batches with nodal bank UTR"
-                actions={
-                  <div className="flex flex-wrap items-center gap-2">
-                    {batchSelection.archivedInDatasetCount > 0 && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        data-testid="restore-archived-batches-btn"
-                        icon={<ArchiveRestore className="w-3.5 h-3.5" />}
-                        onClick={() => {
-                          const restored = batchSelection.restoreArchived();
-                          if (restored > 0) {
-                            setFeedback({
-                              tone: 'info',
-                              title: `Restored ${restored} archived payout ${
-                                restored === 1 ? 'batch' : 'batches'
-                              }`,
-                              msg: 'Archived payout batches are visible in the clearing table again.',
-                            });
-                          }
-                        }}
-                      >
-                        Restore {batchSelection.archivedInDatasetCount} archived
-                      </Button>
-                    )}
-                    <Button
-                      variant="ghost"
-                      size="sm"
-                      onClick={() => setActiveTab('accounting')}
-                    >
+                title="Active Shift Summary & Quick Navigation"
+                subtitle="Jump straight to Fleet Registration, Accounting Clearing, or Statutory Returns"
+              >
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('masterdata')}
+                    className="harbour-press p-3 rounded-[var(--radius-control)] border border-[var(--border-hair)] bg-[var(--bg-tint)]/55 hover:border-[var(--brand)] text-left flex flex-col gap-1 cursor-pointer"
+                  >
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">
+                      Fleet &amp; Floor Schedule
+                    </span>
+                    <span className="text-[11.5px] text-[var(--text-muted)]">
+                      {data.vessels.length} vessels · {data.species.length} species · {data.licences.length} licences
+                    </span>
+                    <span className="text-[11px] font-semibold text-[var(--brand)] mt-1">
+                      Open Masterdata →
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('accounting')}
+                    className="harbour-press p-3 rounded-[var(--radius-control)] border border-[var(--border-hair)] bg-[var(--bg-tint)]/55 hover:border-[var(--brand)] text-left flex flex-col gap-1 cursor-pointer"
+                  >
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">
+                      Payouts &amp; UTR Clearing
+                    </span>
+                    <span className="text-[11.5px] text-[var(--text-muted)]">
+                      {data.payoutBatches.length} batches · {pendingBatchesCount} pending UTR
+                    </span>
+                    <span className="text-[11px] font-semibold text-[var(--brand)] mt-1">
                       Open Accounting →
-                    </Button>
-                  </div>
-                }
-              >
-                <DataTable
-                  caption="Payout Batches"
-                  columns={batchColumns}
-                  rows={batchSelection.visibleRows}
-                  loading={isFetchingRows}
-                  getRowKey={getBatchRowId}
-                  selectedRowKeys={batchSelection.selectedIds}
-                  onToggleRowSelection={(id) => {
-                    reversalSelection.clearSelection();
-                    batchSelection.toggleRow(id);
-                  }}
-                  onToggleSelectAll={(ids) => {
-                    reversalSelection.clearSelection();
-                    batchSelection.toggleSelectAll(ids);
-                  }}
-                  selectionAriaLabel="Select payout batch"
-                />
-              </Card>
-
-              <HarbourCollectionsCard data={data} token={token} onRefresh={onRefresh} />
-
-              <Card
-                title={t('harbour.floorScheduleTitle')}
-                subtitle="Statutory minimum reserve prices per species active on the auction floor"
-                actions={
-                  <Badge
-                    tone={floorEnforcement === 'BLOCK' ? 'warn' : 'info'}
-                    label={`Mode: ${floorEnforcement}`}
-                  />
-                }
-              >
-                <DataTable
-                  caption="Species Floor Schedule"
-                  columns={speciesColumns}
-                  rows={data.species}
-                  loading={isFetchingRows}
-                  getRowKey={(r) => r.species_id}
-                />
-              </Card>
-
-              <Card
-                title={t('harbour.licensedAuctioneersTitle')}
-                subtitle="Authorised auctioneers and co-operative society deputations"
-              >
-                <DataTable
-                  caption="Licensed Auctioneers Registry"
-                  columns={licenceColumns}
-                  rows={data.licences}
-                  loading={isFetchingRows}
-                  getRowKey={(r) => r.licence_id}
-                />
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('reports')}
+                    className="harbour-press p-3 rounded-[var(--radius-control)] border border-[var(--border-hair)] bg-[var(--bg-tint)]/55 hover:border-[var(--brand)] text-left flex flex-col gap-1 cursor-pointer"
+                  >
+                    <span className="text-xs font-semibold text-[var(--text-primary)]">
+                      Statutory Returns &amp; Audit
+                    </span>
+                    <span className="text-[11.5px] text-[var(--text-muted)]">
+                      {data.allocations.length} sales · {allAuditLogs.length} audit events
+                    </span>
+                    <span className="text-[11px] font-semibold text-[var(--brand)] mt-1">
+                      Open Reports →
+                    </span>
+                  </button>
+                </div>
               </Card>
             </div>
 
-            {/* Right Management Rail: Action Queue, Bank UTR Control, Floor Policy & Activity */}
             <aside className="xl:col-span-4 flex flex-col gap-4 xl:sticky xl:top-20 min-w-0">
               {executiveSummary.actionQueue.length > 0 && (
                 <Card
                   title="Attention Required"
-                  subtitle="Operational bottlenecks awaiting executive action"
+                  subtitle="Items waiting for operator or supervisor action"
                 >
-                  <div data-testid="harbour-action-queue" className="flex flex-col divide-y divide-[var(--border-hair)] -my-1.5">
-                    {executiveSummary.actionQueue.map((item) => (
-                      <div key={item.id} className="py-3 flex flex-col gap-2">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs font-semibold text-[var(--text-primary)] leading-snug">
-                            {item.title}
-                          </span>
-                          <Badge
-                            tone={item.severity === 'danger' ? 'danger' : item.severity === 'warn' ? 'warn' : 'info'}
-                            label={item.countLabel}
-                            className="shrink-0"
-                          />
+                  <div data-testid="harbour-action-queue" className="flex flex-col gap-2.5">
+                    {executiveSummary.actionQueue.map((item) => {
+                      const stripeClass =
+                        item.severity === 'danger'
+                          ? 'cue-stripe-danger'
+                          : item.severity === 'warn'
+                            ? 'cue-stripe-amber'
+                            : 'cue-stripe-aqua';
+                      return (
+                        <div
+                          key={item.id}
+                          className={`p-3 rounded-[var(--radius-control)] border flex flex-col gap-2 ${stripeClass}`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs font-semibold text-[var(--text-primary)] leading-snug">
+                              {item.title}
+                            </span>
+                            <Badge
+                              tone={item.severity === 'danger' ? 'danger' : item.severity === 'warn' ? 'warn' : 'info'}
+                              label={item.countLabel}
+                              className="shrink-0"
+                            />
+                          </div>
+                          <div className="flex items-end justify-between gap-3">
+                            <p className="text-[11px] text-[var(--text-muted)] leading-relaxed flex-1 min-w-0">
+                              {item.detail}
+                            </p>
+                            <Button
+                              variant="outline"
+                              size="sm"
+                              onClick={() => setActiveTab(item.targetTab)}
+                              className="shrink-0"
+                            >
+                              {item.ctaLabel}
+                            </Button>
+                          </div>
                         </div>
-                        <div className="flex items-end justify-between gap-3">
-                          <p className="text-[11px] text-[var(--text-muted)] leading-relaxed flex-1 min-w-0">
-                            {item.detail}
-                          </p>
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => setActiveTab(item.targetTab)}
-                            className="shrink-0"
-                          >
-                            {item.ctaLabel}
-                          </Button>
-                        </div>
-                      </div>
-                    ))}
+                      );
+                    })}
                   </div>
                 </Card>
               )}
-
-              <Card
-                title={t('harbour.utrClearingPanelTitle')}
-                subtitle={t('harbour.utrClearingPanelSub')}
-              >
-                <div className="flex flex-col gap-3">
-                  <div className="flex items-center justify-between text-xs">
-                    <span className="font-medium text-[var(--text-secondary)]">
-                      {t('harbour.pendingBatches')}
-                    </span>
-                    <span className="font-mono-code font-semibold text-[var(--text-primary)]">
-                      {pendingBatchesCount} pending
-                    </span>
-                  </div>
-                  <Input
-                    label={t('harbour.bankUtrReference')}
-                    mono
-                    value={utrInput}
-                    onChange={(e) => setUtrInput(e.target.value)}
-                    placeholder="UTR reference…"
-                  />
-                </div>
-              </Card>
-
-              <Card
-                title={t('harbour.quickFloorTitle')}
-                subtitle={t('harbour.quickFloorSubtitle')}
-              >
-                <form onSubmit={handleUpdateFloorSchedule} className="flex flex-col gap-3">
-                  <Select
-                    label={t('harbour.enforcementLabel')}
-                    value={floorEnforcement}
-                    onChange={(e) => setFloorEnforcement(e.target.value as FloorEnforcement)}
-                    options={[
-                      { value: 'WARN', label: 'Warn — flag sales below floor' },
-                      { value: 'BLOCK', label: 'Block — reject sales below floor' },
-                      { value: 'OFF', label: 'Off — advisory only' },
-                    ]}
-                  />
-                  <Select
-                    label={t('harbour.speciesToUpdate')}
-                    value={floorEditSpeciesId}
-                    onChange={(e) => setFloorEditSpeciesId(e.target.value)}
-                    options={data.species.map((s) => ({
-                      value: s.species_id,
-                      label: `${s.name_en} (${s.code})`,
-                    }))}
-                  />
-                  <Input
-                    label={t('harbour.newFloorPrice')}
-                    type="number"
-                    mono
-                    value={floorEditRupees}
-                    onChange={(e) => setFloorEditRupees(e.target.value)}
-                  />
-                  <Button type="submit" variant="primary" className="w-full">
-                    {t('harbour.saveFloorSchedule')}
-                  </Button>
-                </form>
-              </Card>
 
               <Card
                 title={t('harbour.recentActivityTitle')}
@@ -1436,7 +1464,7 @@ export const HarbourWorkspace: React.FC<{
                   />
                 ) : (
                   <div className="flex flex-col divide-y divide-[var(--border-hair)] -my-1.5">
-                    {allAuditLogs.slice(0, 5).map((log) => (
+                    {allAuditLogs.slice(0, 4).map((log) => (
                       <div key={log.audit_id} className="py-2.5 flex flex-col gap-0.5 text-xs">
                         <div className="flex items-center justify-between gap-2">
                           <span className="font-semibold text-[var(--text-primary)] truncate">
@@ -1448,8 +1476,7 @@ export const HarbourWorkspace: React.FC<{
                           </span>
                         </div>
                         <div className="text-[11px] text-[var(--text-muted)] truncate">
-                          {log.actor_name ?? log.actor_user_id} · {humanizeCode(log.actor_role)} ·{' '}
-                          <span className="font-mono-code">{log.target_id}</span>
+                          {log.actor_name ?? log.actor_user_id} · <span className="font-mono-code">{log.target_id}</span>
                         </div>
                       </div>
                     ))}
@@ -1474,7 +1501,88 @@ export const HarbourWorkspace: React.FC<{
 
       {activeTab === 'masterdata' && (
         <div key="tab-masterdata" className="flex flex-col gap-5 animate-tab-panel-in">
-          <MasterdataCsvPanel data={data} token={token} onRefresh={onRefresh} />
+          <MasterdataCsvPanel
+            data={data}
+            token={token}
+            initialFormTab={masterdataFormTab}
+            onRefresh={onRefresh}
+          />
+          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
+            <div className="xl:col-span-8 flex flex-col gap-5 min-w-0">
+              <Card
+                title={t('harbour.floorScheduleTitle')}
+                subtitle="Statutory minimum reserve prices per species active on the auction floor"
+                actions={
+                  <Badge
+                    tone={floorEnforcement === 'BLOCK' ? 'warn' : 'info'}
+                    label={`Mode: ${floorEnforcement}`}
+                  />
+                }
+              >
+                <DataTable
+                  caption="Species Floor Schedule"
+                  columns={speciesColumns}
+                  rows={data.species}
+                  loading={isFetchingRows}
+                  getRowKey={(r) => r.species_id}
+                />
+              </Card>
+              <Card
+                title={t('harbour.licensedAuctioneersTitle')}
+                subtitle="Authorised auctioneers and co-operative society deputations"
+              >
+                <DataTable
+                  caption="Licensed Auctioneers Registry"
+                  columns={licenceColumns}
+                  rows={data.licences}
+                  loading={isFetchingRows}
+                  getRowKey={(r) => r.licence_id}
+                />
+              </Card>
+            </div>
+            <div className="xl:col-span-4">
+              <Card
+                title={t('harbour.quickFloorTitle')}
+                subtitle={t('harbour.quickFloorSubtitle')}
+              >
+                <form onSubmit={handleUpdateFloorSchedule} className="flex flex-col gap-3">
+                  <Select
+                    label={t('harbour.enforcementLabel')}
+                    value={floorEnforcement}
+                    onChange={(e) => setFloorEnforcement(e.target.value as FloorEnforcement)}
+                    options={[
+                      { value: 'WARN', label: 'Warn — flag sales below floor' },
+                      { value: 'BLOCK', label: 'Block — reject sales below floor' },
+                      { value: 'OFF', label: 'Off — advisory only' },
+                    ]}
+                  />
+                  <Select
+                    label={t('harbour.speciesToUpdate')}
+                    value={floorEditSpeciesId}
+                    onChange={(e) => setFloorEditSpeciesId(e.target.value)}
+                    options={
+                      data.species.length > 0
+                        ? data.species.map((s) => ({
+                            value: s.species_id,
+                            label: `${s.name_en} (${s.code})`,
+                          }))
+                        : [{ value: '', label: 'Add a catch species first' }]
+                    }
+                  />
+                  <Input
+                    label={t('harbour.newFloorPrice')}
+                    type="number"
+                    mono
+                    value={floorEditRupees}
+                    onChange={(e) => setFloorEditRupees(e.target.value)}
+                  />
+                  <Button type="submit" variant="primary" disabled={data.species.length === 0} className="w-full">
+                    {t('harbour.saveFloorSchedule')}
+                  </Button>
+                </form>
+              </Card>
+            </div>
+          </div>
           <NotificationTemplatesPanel token={token} />
         </div>
       )}
@@ -1499,18 +1607,7 @@ export const HarbourWorkspace: React.FC<{
                     size="sm"
                     data-testid="restore-archived-batches-accounting-btn"
                     icon={<ArchiveRestore className="w-3.5 h-3.5" />}
-                    onClick={() => {
-                      const restored = batchSelection.restoreArchived();
-                      if (restored > 0) {
-                        setFeedback({
-                          tone: 'info',
-                          title: `Restored ${restored} archived payout ${
-                            restored === 1 ? 'batch' : 'batches'
-                          }`,
-                          msg: 'Archived payout batches are visible in the clearing table again.',
-                        });
-                      }
-                    }}
+                    onClick={() => restoreArchivedWithNotice(batchSelection.restoreArchived, 'payout batch', 'payout batches')}
                   >
                     Restore {batchSelection.archivedInDatasetCount} archived
                   </Button>
@@ -1613,18 +1710,7 @@ export const HarbourWorkspace: React.FC<{
                       size="sm"
                       data-testid="restore-archived-reversals-btn"
                       icon={<ArchiveRestore className="w-3.5 h-3.5" />}
-                      onClick={() => {
-                        const restored = reversalSelection.restoreArchived();
-                        if (restored > 0) {
-                          setFeedback({
-                            tone: 'info',
-                            title: `Restored ${restored} archived ${
-                              restored === 1 ? 'reversal' : 'reversals'
-                            }`,
-                            msg: 'Archived dual-key reversals are visible again.',
-                          });
-                        }
-                      }}
+                      onClick={() => restoreArchivedWithNotice(reversalSelection.restoreArchived, 'reversal', 'reversals')}
                     >
                       Restore {reversalSelection.archivedInDatasetCount} archived
                     </Button>
@@ -1748,38 +1834,29 @@ export const HarbourWorkspace: React.FC<{
             }
           >
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="p-5 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-2">
+              <div className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">
-                    Licensed Auctioneer Return
-                  </span>
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">Licensed Auctioneer Return</span>
                   <Badge tone="ok" label="READY" />
                 </div>
-                <p className="text-sm text-[var(--text-secondary)]">
-                  Itemizes every lot auctioned, vessel registration, winning buyer, gross hammer value, and the 5% statutory apportionment for submission to the Authorised Officer.
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Lots auctioned, vessels, buyers, hammer value, and 5% statutory split for the Authorised Officer.
                 </p>
-                <div className="text-xs font-mono-code text-[var(--text-muted)] pt-1">
-                  Total Volume:{' '}
-                  {formatKgFromGrams(
-                    data.allocations.reduce((acc, a) => acc + BigInt(a.grams_allocated), 0n)
-                  )}{' '}
-                  across {data.allocations.length} allocations
+                <div className="text-xs font-mono-code text-[var(--text-muted)]">
+                  {formatKgFromGrams(data.allocations.reduce((acc, a) => acc + BigInt(a.grams_allocated), 0n))} · {data.allocations.length} allocations
                 </div>
               </div>
-
-              <div className="p-5 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-2">
+              <div className="p-4 rounded-[var(--radius-card)] bg-[var(--bg-sunken)] border border-[var(--border-hair)] flex flex-col gap-2">
                 <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-[var(--text-primary)]">
-                    HMS Daily Apportionment & Escrow Certificate
-                  </span>
+                  <span className="text-xs font-semibold text-[var(--text-primary)]">HMS Apportionment &amp; Escrow Certificate</span>
                   <Badge tone="ok" label="SHA-256 ANCHORED" />
                 </div>
-                <p className="text-sm text-[var(--text-secondary)]">
-                  Reconciles 95% Fisherman Net Payables, 20% Auctioneer, 20% HMS, 40% Fisher Annual Bonus Escrow, and 20% Primary Co-op Society shares to the paisa.
+                <p className="text-xs text-[var(--text-secondary)]">
+                  Reconciles 95% fisherman net, 20% auctioneer, 20% HMS, 40% bonus escrow, and 20% co-op shares.
                 </p>
-                <div className="text-xs font-mono-code text-[var(--text-muted)] pt-1 flex items-center gap-1.5">
+                <div className="text-xs font-mono-code text-[var(--text-muted)] flex items-center gap-1.5">
                   <CheckCircle2 className="w-3.5 h-3.5 text-[var(--brand)]" />
-                  <span>Head Hash: {data.ledgerVerification.headHash.slice(0, 24)}…</span>
+                  <span>Head: {data.ledgerVerification.headHash.slice(0, 24)}…</span>
                 </div>
               </div>
             </div>

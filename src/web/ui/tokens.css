@@ -766,14 +766,23 @@ table th {
   display: grid;
   grid-template-rows: 0fr;
   opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
   transition:
     grid-template-rows var(--dur-base) var(--ease-out),
-    opacity var(--dur-fast) var(--ease-out);
+    opacity var(--dur-fast) var(--ease-out),
+    visibility 0s linear var(--dur-base);
 }
 
 .harbour-accordion[data-open="true"] {
   grid-template-rows: 1fr;
   opacity: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition:
+    grid-template-rows var(--dur-base) var(--ease-out),
+    opacity var(--dur-fast) var(--ease-out),
+    visibility 0s linear 0s;
 }
 
 .harbour-accordion-inner {
@@ -791,7 +800,6 @@ table th {
 .portal-orb-b{background:radial-gradient(circle at 60% 40%,rgba(27,94,146,.18),rgba(196,214,240,.06) 58%,transparent 74%);animation:portal-orb 20s ease-in-out infinite reverse}
 .portal-wave-a{animation:portal-wave 14s ease-in-out infinite}
 .portal-wave-b{animation:portal-wave 19s ease-in-out infinite reverse}
-.portal-3d-crest{background:linear-gradient(160deg,#FFF,#EEF3FA);border:1px solid rgba(196,210,232,.9);box-shadow:0 3px 0 rgba(182,198,222,.85),0 10px 20px -8px rgba(15,31,61,.22),inset 0 1px 0 #FFF}
 .portal-3d-scene{perspective:1100px}
 .portal-3d-rig{position:relative;transform-style:preserve-3d;transform:rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform 280ms var(--ease-out);will-change:transform}
 .portal-3d-slab{position:relative;transform-style:preserve-3d;transform:translateZ(16px);background:radial-gradient(110% 90% at 14% 6%,rgba(86,134,206,.34),rgba(31,56,102,0) 56%),linear-gradient(152deg,#244073,#162A4F 54%,#0C1A34);border:1px solid rgba(255,255,255,.16);box-shadow:0 6px 0 #091428,0 28px 56px -18px rgba(12,24,48,.52),inset 0 1px 0 rgba(255,255,255,.28),inset 1px 0 0 rgba(255,255,255,.1)}
@@ -809,6 +817,23 @@ table th {
 .portal-3d-btn:hover:not(:disabled){filter:brightness(1.06)}
 .portal-3d-btn:active:not(:disabled){transform:translateY(2px);box-shadow:0 2px 0 #0D1B35,0 6px 14px -6px rgba(15,31,61,.36),inset 0 1px 0 rgba(255,255,255,.2)}
 .portal-3d-btn:disabled{opacity:.65;cursor:not-allowed}
+
+/* Semantic Visual Color Cues (ADR-009: Zero Green — Navy / Ocean Cobalt / Coastal Amber / Crimson) */
+.cue-stripe-navy{border-color:var(--navy-200);background-color:color-mix(in srgb,var(--brand-soft) 52%,var(--bg-surface))}
+.cue-stripe-aqua{border-color:var(--status-ok-border);background-color:color-mix(in srgb,var(--decor-aqua-soft) 56%,var(--bg-surface))}
+.cue-stripe-amber{border-color:rgba(196,122,22,.42);background-color:color-mix(in srgb,var(--warning-bg) 52%,var(--bg-surface))}
+.cue-stripe-danger{border-color:rgba(180,35,24,.38);background-color:color-mix(in srgb,var(--danger-bg) 55%,var(--bg-surface))}
+.cue-dot-navy{background:var(--brand)}
+.cue-dot-aqua{background:var(--decor-aqua)}
+.cue-dot-amber{background:var(--chart-amber)}
+.cue-dot-danger{background:var(--danger)}
+.cue-surface-aqua{background:var(--decor-aqua-soft);color:var(--decor-aqua);border-color:var(--status-ok-border)}
+.cue-surface-amber{background:var(--warning-bg);color:var(--warning);border-color:rgba(196,122,22,.38)}
+.cue-surface-danger{background:var(--danger-bg);color:var(--danger-fg);border-color:rgba(180,35,24,.35)}
+.cue-surface-navy{background:var(--brand-soft);color:var(--brand-soft-fg);border-color:var(--navy-200)}
+.portal-tile-cobalt{background:var(--decor-aqua-soft);color:var(--decor-aqua);border:1px solid var(--status-ok-border)}
+.portal-tile-navy{background:var(--brand-soft);color:var(--brand);border:1px solid var(--navy-200)}
+.portal-tile-amber{background:var(--warning-bg);color:var(--warning);border:1px solid rgba(196,122,22,.35)}
 
 /* Reduced Motion (Part B7 & S17): keep calm 120ms opacity crossfades; remove movement, scale, blur & shakes */
 @media (prefers-reduced-motion: reduce) {

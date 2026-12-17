@@ -3,15 +3,20 @@ import { Ship, UserPlus, Store, Fish, CheckCircle2, BadgeCheck, ArchiveX } from 
 import { Button, Card, Input, Select, Tabs, Toast } from '@web/ui/index.tsx';
 import { apiRequest, type BootstrapData } from '@web/lib/api.ts';
 
-type ClerkFormTab = 'vessel' | 'fisherman' | 'buyer' | 'species' | 'licence' | 'deactivate';
+export type ClerkFormTab = 'vessel' | 'fisherman' | 'buyer' | 'species' | 'licence' | 'deactivate';
 
 export const ClerkMasterdataForms: React.FC<{
   data: BootstrapData;
   token: string;
+  initialTab?: ClerkFormTab | undefined;
   onRefresh: () => Promise<void>;
-}> = ({ data, token, onRefresh }) => {
-  const [tab, setTab] = useState<ClerkFormTab>('vessel');
+}> = ({ data, token, initialTab, onRefresh }) => {
+  const [tab, setTab] = useState<ClerkFormTab>(initialTab ?? 'fisherman');
   const [submitting, setSubmitting] = useState(false);
+
+  React.useEffect(() => {
+    if (initialTab) setTab(initialTab);
+  }, [initialTab]);
   const [feedback, setFeedback] = useState<{
     tone: 'ok' | 'danger';
     title: string;
@@ -312,12 +317,12 @@ export const ClerkMasterdataForms: React.FC<{
       <div className="flex flex-col gap-4" data-testid="clerk-masterdata-forms">
         <Tabs
           items={[
-            { id: 'vessel', label: 'Register Vessel', badge: data.vessels.length },
-            { id: 'fisherman', label: 'Add Fisherman', badge: data.fishermen.length },
-            { id: 'buyer', label: 'Add Buyer', badge: data.buyers.length },
-            { id: 'species', label: 'Add Species', badge: data.species.length },
-            { id: 'licence', label: 'Issue Licence', badge: data.licences.length },
-            { id: 'deactivate', label: 'Deactivate' },
+            { id: 'fisherman', label: '1. Fishermen', badge: data.fishermen.length },
+            { id: 'vessel', label: '2. Vessels', badge: data.vessels.length },
+            { id: 'species', label: '3. Species', badge: data.species.length },
+            { id: 'buyer', label: '4. Buyers', badge: data.buyers.length },
+            { id: 'licence', label: 'Licences', badge: data.licences.length },
+            { id: 'deactivate', label: 'Retire' },
           ]}
           activeId={tab}
           onChange={(id) => {
@@ -356,10 +361,14 @@ export const ClerkMasterdataForms: React.FC<{
               label="Owner Fisherman"
               value={ownerFishermanId || data.fishermen[0]?.fisherman_id || ''}
               onChange={(e) => setOwnerFishermanId(e.target.value)}
-              options={data.fishermen.map((f) => ({
-                value: f.fisherman_id,
-                label: `${f.full_name} (${f.fisherman_id})`,
-              }))}
+              options={
+                data.fishermen.length > 0
+                  ? data.fishermen.map((f) => ({
+                      value: f.fisherman_id,
+                      label: `${f.full_name} (${f.fisherman_id})`,
+                    }))
+                  : [{ value: '', label: 'Add a Fisherman first (Step 1)' }]
+              }
             />
             <Input
               label="Local / Manglish Name (Optional)"

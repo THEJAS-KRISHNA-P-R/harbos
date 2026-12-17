@@ -4,6 +4,7 @@ import {
   Card,
   Badge,
   Metric,
+  Modal,
   DataTable,
   Skeleton,
   SkeletonMetric,
@@ -35,20 +36,15 @@ import {
 import type { GoldenVectorRow } from '@web/app/components/LedgerInspectorDrawer.tsx';
 
 export interface DesignSystemGalleryScreenProps {
-  docksideMobileLayout: boolean;
-  onToggleDocksideLayout: () => void;
-  onOpenOverlayModal: () => void;
   onOpenProfileDrawer: () => void;
   goldenVectorRows: ReadonlyArray<GoldenVectorRow>;
 }
 
 export const DesignSystemGalleryScreen: React.FC<DesignSystemGalleryScreenProps> = ({
-  docksideMobileLayout,
-  onToggleDocksideLayout,
-  onOpenOverlayModal,
   onOpenProfileDrawer,
   goldenVectorRows,
 }) => {
+  const [modalOpen, setModalOpen] = React.useState(false);
   const gvColumns: ReadonlyArray<DataTableColumn<GoldenVectorRow>> = [
     { key: 'mode', header: 'Commercial Mode', render: (r) => <span className="font-semibold">{r.mode}</span> },
     { key: 'f', header: 'Fisherman Net (95%)', align: 'right', mono: true, render: (r) => r.fisherman },
@@ -72,12 +68,18 @@ export const DesignSystemGalleryScreen: React.FC<DesignSystemGalleryScreenProps>
           </p>
         </div>
         <div className="flex items-center gap-2.5">
-          <Button variant="secondary" onClick={onToggleDocksideLayout}>
-            {docksideMobileLayout ? 'Switch to Desktop AppShell' : 'Preview Mobile DocksideShell'}
-          </Button>
-          <Button variant="primary" onClick={onOpenOverlayModal}>
+          <Button variant="primary" onClick={() => setModalOpen(true)}>
             Open Overlay Modal
           </Button>
+          <Modal
+            open={modalOpen}
+            onClose={() => setModalOpen(false)}
+            title="HarbourOS Design System Overlay"
+            description="16px radius card surface with --shadow-overlay"
+            footer={<Button variant="primary" onClick={() => setModalOpen(false)}>Done</Button>}
+          >
+            <p className="text-sm text-[var(--text-secondary)]">Zero green tokens anywhere in the codebase.</p>
+          </Modal>
         </div>
       </div>
 
