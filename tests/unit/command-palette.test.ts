@@ -7,6 +7,7 @@ import {
   WORKSPACE_GROUP_MAP,
 } from '../../src/web/lib/command-palette.ts';
 import type { WorkspaceId } from '../../src/shared/contracts/rbac.ts';
+import { resolveGlobalKeyboardShortcut } from '../../src/web/lib/api.ts';
 
 test('buildWorkspaceQuickJumpItems covers all 7 workspaces across operations, clearing, and governance', () => {
   const allWorkspaces = buildWorkspaceQuickJumpItems();
@@ -70,4 +71,32 @@ test('buildCommandPaletteItems ranks direct workspace quick-jump matches first f
 
   const utrMatch = buildCommandPaletteItems(null, 'UTR CSV', 'all');
   assert.equal(utrMatch[0]?.id, 'act-utr-import');
+});
+
+test('resolveGlobalKeyboardShortcut handles undefined/empty key safely and resolves shortcuts', () => {
+  assert.deepEqual(
+    resolveGlobalKeyboardShortcut({
+      key: undefined,
+      isEditableTarget: true,
+      ledgerDrawerOpen: false,
+    }),
+    { type: 'NONE' }
+  );
+  assert.deepEqual(
+    resolveGlobalKeyboardShortcut({
+      key: '',
+      isEditableTarget: false,
+      ledgerDrawerOpen: false,
+    }),
+    { type: 'NONE' }
+  );
+  assert.deepEqual(
+    resolveGlobalKeyboardShortcut({
+      key: 'k',
+      metaKey: true,
+      isEditableTarget: true,
+      ledgerDrawerOpen: false,
+    }),
+    { type: 'TOGGLE_COMMAND_PALETTE' }
+  );
 });

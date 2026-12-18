@@ -815,20 +815,17 @@ table th {
 /* Fluid 3D Sign-In & First-Run Portal Surfaces */
 @keyframes portal-orb{0%,100%{transform:translate3d(0,0,0) scale(1)}50%{transform:translate3d(18px,-14px,0) scale(1.04)}}
 @keyframes portal-wave{0%,100%{transform:translate3d(0,0,0)}50%{transform:translate3d(-24px,4px,0)}}
-@keyframes portal-float{0%,100%{transform:translate3d(0,0,var(--tz,44px))}50%{transform:translate3d(0,-5px,var(--tz,44px))}}
 @keyframes portal-pop{0%{transform:scale(.92)}60%{transform:scale(1.04)}100%{transform:scale(1)}}
 .portal-fluid-canvas{position:relative;overflow-x:clip;background:radial-gradient(62% 54% at 18% 16%,rgba(196,214,240,.52),rgba(244,247,252,0) 70%),radial-gradient(50% 48% at 86% 82%,rgba(27,94,146,.14),rgba(244,247,252,0) 72%),linear-gradient(155deg,#F9FBFE 0%,#EFF4FB 52%,#E5EEF9 100%)}
 .portal-orb-a{background:radial-gradient(circle at 35% 35%,rgba(31,56,102,.16),rgba(27,94,146,.04) 60%,transparent 74%);animation:portal-orb 16s ease-in-out infinite}
 .portal-orb-b{background:radial-gradient(circle at 60% 40%,rgba(27,94,146,.18),rgba(196,214,240,.06) 58%,transparent 74%);animation:portal-orb 20s ease-in-out infinite reverse}
 .portal-wave-a{animation:portal-wave 14s ease-in-out infinite}
 .portal-wave-b{animation:portal-wave 19s ease-in-out infinite reverse}
-.portal-3d-scene{perspective:1100px}
-.portal-3d-rig{position:relative;transform-style:preserve-3d;transform:rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg));transition:transform 280ms var(--ease-out);will-change:transform}
-.portal-3d-slab{position:relative;transform-style:preserve-3d;transform:translateZ(16px);background:radial-gradient(110% 90% at 14% 6%,rgba(86,134,206,.34),rgba(31,56,102,0) 56%),linear-gradient(152deg,#244073,#162A4F 54%,#0C1A34);border:1px solid rgba(255,255,255,.16);box-shadow:0 6px 0 #091428,0 28px 56px -18px rgba(12,24,48,.52),inset 0 1px 0 rgba(255,255,255,.28),inset 1px 0 0 rgba(255,255,255,.1)}
-.portal-3d-glass-tile{background:linear-gradient(180deg,rgba(255,255,255,.96),rgba(242,246,252,.92));border:1px solid rgba(203,214,232,.92);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);box-shadow:0 4px 0 rgba(188,202,224,.85),0 18px 34px -14px rgba(15,31,61,.24),inset 0 1px 0 #FFF}
-.portal-3d-float-a{--tz:48px;animation:portal-float 6.5s ease-in-out infinite}
-.portal-3d-float-b{--tz:40px;animation:portal-float 7.8s ease-in-out infinite reverse}
-.portal-3d-ground-shadow{background:radial-gradient(ellipse at center,rgba(15,31,61,.22),rgba(15,31,61,.06) 52%,transparent 74%);transform:translate3d(calc(var(--ry,0deg)*-1.4),0,-24px);transition:transform 280ms var(--ease-out)}
+.portal-3d-scene{perspective:1200px}
+.portal-3d-rig{position:relative;transform-style:preserve-3d;transform:rotateX(var(--rx,5deg)) rotateY(var(--ry,-7deg));transition:transform 320ms var(--ease-out);will-change:transform}
+.portal-3d-monolith{position:relative;transform-style:preserve-3d;transform:translateZ(14px);border-radius:22px;background:radial-gradient(110% 95% at var(--mx,24%) var(--my,18%),rgba(56,189,248,.24),rgba(31,56,102,0) 58%),linear-gradient(148deg,#223D6E,#15284B 58%,#0B1830);border:1px solid rgba(255,255,255,.18);box-shadow:-3px 8px 0 #091428,0 32px 58px -18px rgba(10,22,48,.52),inset 0 1px 0 rgba(255,255,255,.28),inset 1px 0 0 rgba(255,255,255,.1)}
+.portal-3d-ring-mid{transform:translateZ(28px);border:1px solid rgba(255,255,255,.14);box-shadow:inset 0 0 24px rgba(56,189,248,.08)}
+.portal-3d-compass-bezel{transform:translateZ(48px);background:radial-gradient(circle at 30% 25%,rgba(255,255,255,.22),rgba(15,31,61,.72) 76%);border:1px solid rgba(255,255,255,.3);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 6px 0 rgba(9,20,40,.75),0 20px 36px -10px rgba(8,18,38,.58),inset 0 1px 0 rgba(255,255,255,.38)}
 .portal-3d-card{background:linear-gradient(180deg,rgba(255,255,255,.97),rgba(248,250,254,.94));border:1px solid rgba(206,216,234,.92);backdrop-filter:blur(16px);-webkit-backdrop-filter:blur(16px);box-shadow:0 5px 0 rgba(202,214,232,.78),0 26px 60px -20px rgba(15,31,61,.18),0 4px 12px -2px rgba(15,31,61,.06),inset 0 1px 0 #FFF}
 .portal-3d-input{background:#F4F7FC;border:1px solid #CFD9EA;box-shadow:inset 0 2px 4px rgba(15,31,61,.06),0 1px 0 rgba(255,255,255,.95);transition:background-color var(--dur-fast) var(--ease-out),border-color var(--dur-fast) var(--ease-out),box-shadow var(--dur-fast) var(--ease-out)}
 .portal-3d-input:focus-within{background:#FFF;border-color:var(--brand);box-shadow:inset 0 1px 2px rgba(15,31,61,.03),0 0 0 3px rgba(31,56,102,.18),0 4px 12px -4px rgba(15,31,61,.12)}
@@ -854,9 +851,6 @@ table th {
 .cue-surface-amber{background:var(--warning-bg);color:var(--warning);border-color:rgba(196,122,22,.38)}
 .cue-surface-danger{background:var(--danger-bg);color:var(--danger-fg);border-color:rgba(180,35,24,.35)}
 .cue-surface-navy{background:var(--brand-soft);color:var(--brand-soft-fg);border-color:var(--navy-200)}
-.portal-tile-cobalt{background:var(--decor-aqua-soft);color:var(--decor-aqua);border:1px solid var(--status-ok-border)}
-.portal-tile-navy{background:var(--brand-soft);color:var(--brand);border:1px solid var(--navy-200)}
-.portal-tile-amber{background:var(--warning-bg);color:var(--warning);border:1px solid rgba(196,122,22,.35)}
 
 /* Reduced Motion (Part B7 & S17): keep calm 120ms opacity crossfades; remove movement, scale, blur & shakes */
 @media (prefers-reduced-motion: reduce) {
@@ -888,8 +882,6 @@ table th {
   .portal-orb-b,
   .portal-wave-a,
   .portal-wave-b,
-  .portal-3d-float-a,
-  .portal-3d-float-b,
   .portal-3d-keycap[data-filled="true"] {
     animation: none !important;
   }

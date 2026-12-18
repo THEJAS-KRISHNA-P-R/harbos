@@ -887,13 +887,16 @@ export type GlobalShortcutIntent =
   | { type: 'SWITCH_WORKSPACE'; workspaceIndex: number };
 
 export function resolveGlobalKeyboardShortcut(input: {
-  key: string;
+  key?: string | undefined;
   metaKey?: boolean;
   ctrlKey?: boolean;
   altKey?: boolean;
   isEditableTarget: boolean;
   ledgerDrawerOpen: boolean;
 }): GlobalShortcutIntent {
+  if (typeof input.key !== 'string' || input.key.length === 0) {
+    return { type: 'NONE' };
+  }
   const lower = input.key.toLowerCase();
   if ((input.metaKey || input.ctrlKey) && lower === 'k') {
     return { type: 'TOGGLE_COMMAND_PALETTE' };

@@ -900,6 +900,7 @@ export const App: React.FC = () => {
   // Global keyboard shortcuts: ⌘K (Command Palette), L (Ledger Drawer), / or F (Focus Audit Filter), 1-7 (Switch Workspace)
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent): void => {
+      if (typeof e.key !== 'string' || !e.key) return;
       const target = e.target as HTMLElement | null;
       const tag = target?.tagName?.toLowerCase() ?? '';
       const isEditableTarget =

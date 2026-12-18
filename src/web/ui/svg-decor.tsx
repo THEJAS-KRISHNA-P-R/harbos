@@ -44,12 +44,23 @@ export const MaritimeCrestSvgEmblem: React.FC<SvgDecorProps> = ({
       </defs>
       <rect width="40" height="40" rx="10" fill={`url(#${gradId})`} />
       <rect x="0.75" y="0.75" width="38.5" height="38.5" rx="9.25" stroke="white" strokeOpacity="0.2" strokeWidth="1.5" />
-      <path d="M20 9.5V29" stroke="white" strokeWidth="2.2" strokeLinecap="round" />
-      <path d="M12.5 15H27.5" stroke="white" strokeWidth="2.1" strokeLinecap="round" />
-      <circle cx="20" cy="9" r="2.2" fill="white" />
-      <path d="M9.5 21L12.5 15.2L15.5 21H9.5Z" fill="white" fillOpacity="0.92" />
-      <path d="M24.5 21L27.5 15.2L30.5 21H24.5Z" fill="white" fillOpacity="0.92" />
-      <path d="M10.5 24.5C13 28.5 16.3 30.3 20 30.3C23.7 30.3 27 28.5 29.5 24.5" stroke="var(--hero-accent)" strokeWidth="2.4" strokeLinecap="round" />
+      <circle cx="20" cy="10.25" r="2.25" stroke="white" strokeWidth="2" />
+      <path d="M20 12.75V28.25" stroke="white" strokeWidth="2.25" strokeLinecap="round" />
+      <path d="M14.75 16.5H25.25" stroke="white" strokeWidth="2" strokeLinecap="round" />
+      <path
+        d="M11.5 22C12.3 26.2 15.7 28.5 20 28.5C24.3 28.5 27.7 26.2 28.5 22"
+        stroke="white"
+        strokeWidth="2.25"
+        strokeLinecap="round"
+      />
+      <path d="M10.25 23.4L11.5 20.8L13.75 22.3" stroke="white" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M29.75 23.4L28.5 20.8L26.25 22.3" stroke="white" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+      <path
+        d="M11.5 32C14.2 30.6 17 30.6 20 32C23 33.4 25.8 33.4 28.5 32"
+        stroke="var(--hero-accent)"
+        strokeWidth="2.1"
+        strokeLinecap="round"
+      />
     </svg>
   );
 };

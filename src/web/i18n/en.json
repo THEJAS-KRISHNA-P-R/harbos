@@ -296,17 +296,17 @@
     "ledgerChainTitle": "Append-Only Double-Entry Ledger Chain"
   },
   "login": {
-    "harbour": "Fisheries Harbour Management Platform",
+    "harbour": "HarbourOS",
     "tagline": "Fair prices. Instant settlement. Every kilo on record.",
-    "welcome": "Welcome back",
-    "subtitle": "Sign in with your registered mobile number",
+    "welcome": "Sign in",
+    "subtitle": "Enter your mobile number for a one-time code.",
     "phoneLabel": "Mobile number",
     "phoneHint": "We will send a 6-digit code by SMS",
     "sendCode": "Send code",
     "codeSentTo": "Code sent to",
-    "otpLabel": "Enter the 6-digit code",
-    "verify": "Verify and sign in",
-    "changeNumber": "Change number",
+    "otpLabel": "6-digit code",
+    "verify": "Verify & sign in",
+    "changeNumber": "Change",
     "help": "Trouble signing in? Ask your harbour office to confirm your number is registered.",
     "backToWorkspace": "Back to workspace",
     "language": "English"

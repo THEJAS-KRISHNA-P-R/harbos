@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
-import { Anchor, ArrowLeft, ArrowRight, KeyRound, MessageSquareText, QrCode, ShieldCheck, Smartphone } from 'lucide-react';
-import { FisherVesselPassbookIcon, MaritimeCrestSvgEmblem, Toast } from '@web/ui/index.tsx';
+import { ArrowLeft } from 'lucide-react';
+import { MaritimeCrestSvgEmblem, Toast } from '@web/ui/index.tsx';
 import { useI18n } from '@web/i18n/index.tsx';
 import { apiRequest, type SessionUser } from '@web/lib/api.ts';
 import {
@@ -94,19 +94,19 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
     const trimmedPin = supervisorPin.trim();
 
     if (trimmedName.length < 2) {
-      setSetupError('Enter the fishing harbour name (at least 2 characters).');
+      setSetupError('Enter a harbour name.');
       return;
     }
     if (!/^[A-Z0-9]{2,6}$/.test(normalizedCode)) {
-      setSetupError('Short code must be 2 to 6 uppercase letters or digits (e.g. KCH, BYP).');
+      setSetupError('Short code must be 2–6 letters or digits (e.g. KCH).');
       return;
     }
     if (trimmedAdmin.length < 2) {
-      setSetupError('Enter the primary administrator name.');
+      setSetupError('Enter the admin name.');
       return;
     }
     if (!/^\+[1-9][0-9]{7,14}$/.test(normalizedPhone)) {
-      setSetupError('Enter mobile number in E.164 format (e.g. +919847000001).');
+      setSetupError('Enter a valid E.164 mobile number (e.g. +919847000001).');
       return;
     }
     if (trimmedPin.length < 4) {
@@ -140,13 +140,11 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
         });
       }
     } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to initialize harbour.';
+      const msg = err instanceof Error ? err.message : 'Unable to create harbour.';
       if (/already initialized|ALREADY_INITIALIZED/i.test(msg)) {
         setSetupError(null);
         setSetupStatus('initialized');
-        setAlreadyInitializedNotice(
-          'This harbour is already initialized. Sign in below with an active operator mobile OTP.'
-        );
+        setAlreadyInitializedNotice('Harbour already set up. Sign in with OTP.');
         if (/^\+[1-9][0-9]{7,14}$/.test(normalizedPhone)) {
           onChangePhoneInput(normalizedPhone);
         }
@@ -162,18 +160,13 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
     <div className="portal-fluid-canvas relative min-h-screen min-h-[100dvh] flex flex-col text-[var(--text-primary)] overflow-x-clip">
       <FluidOceanBackdrop />
 
-      {/* Minimal Floating Top Bar */}
+      {/* Minimal Top Bar */}
       <header className="relative z-10 w-full max-w-6xl mx-auto px-5 sm:px-8 pt-[calc(18px+env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <MaritimeCrestSvgEmblem size={40} className="drop-shadow-sm" />
-          <div className="leading-tight">
-            <span className="text-base font-extrabold tracking-tight text-[var(--text-primary)] block">
-              HarbourOS
-            </span>
-            <span className="text-[11px] font-medium text-[var(--text-muted)] block">
-              {t('login.harbour')}
-            </span>
-          </div>
+        <div className="flex items-center gap-2.5">
+          <MaritimeCrestSvgEmblem size={32} />
+          <span className="text-base font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
+            HarbourOS
+          </span>
         </div>
         {user && (
           <button
@@ -186,7 +179,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
         )}
       </header>
 
-      {/* Centered Fluid 3D Stage & Tactile Entry Surface */}
+      {/* Main Split Stage */}
       <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 pt-6 pb-[calc(44px+env(safe-area-inset-bottom))] sm:py-8 flex items-center justify-center">
         <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
           <div className="hidden lg:block lg:col-span-6">
@@ -198,10 +191,9 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
               <div
                 aria-busy="true"
                 aria-label="Checking harbour status"
-                className="portal-3d-card rounded-2xl p-6 sm:p-8 min-h-[296px] flex flex-col justify-center gap-4"
+                className="portal-3d-card rounded-2xl p-6 sm:p-8 min-h-[260px] flex flex-col justify-center gap-4"
               >
-                <div className="h-7 w-44 rounded-lg bg-[var(--bg-sunken)] animate-pulse" />
-                <div className="h-4 w-64 rounded bg-[var(--bg-sunken)] animate-pulse" />
+                <div className="h-7 w-40 rounded-lg bg-[var(--bg-sunken)] animate-pulse" />
                 <div className="h-11 w-full rounded-xl bg-[var(--bg-sunken)] animate-pulse mt-2" />
                 <div className="h-11 w-full rounded-xl bg-[var(--bg-sunken)] animate-pulse" />
               </div>
@@ -210,22 +202,17 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                 aria-labelledby="setup-title"
                 className="portal-3d-card rounded-2xl p-6 sm:p-8 flex flex-col gap-5"
               >
-                <div>
-                  <h1
-                    id="setup-title"
-                    className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)] text-balance-heading"
-                  >
-                    Initialize Your Harbour
-                  </h1>
-                  <p className="mt-1.5 text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
-                    Create your first fishing harbour tenant and primary administrator account.
-                  </p>
-                </div>
+                <h1
+                  id="setup-title"
+                  className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)] text-balance-heading"
+                >
+                  Set up your harbour
+                </h1>
 
                 {setupError && (
                   <Toast
                     tone="danger"
-                    title="Setup validation failed"
+                    title="Check details"
                     message={setupError}
                     onDismiss={() => setSetupError(null)}
                   />
@@ -235,17 +222,15 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
                     <div className="sm:col-span-2">
                       <TactileInput3D
-                        label="Fishing Harbour Name"
-                        leadingIcon={<Anchor className="w-4 h-4" />}
-                        placeholder="e.g. Cochin Fisheries Harbour"
+                        label="Harbour name"
+                        placeholder="Cochin Fisheries Harbour"
                         value={harbourNameEn}
                         onChange={(e) => setHarbourNameEn(e.target.value)}
                         required
                       />
                     </div>
                     <TactileInput3D
-                      label="Short Code"
-                      leadingIcon={<QrCode className="w-4 h-4" />}
+                      label="Code"
                       mono
                       maxLength={6}
                       placeholder="KCH"
@@ -255,8 +240,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                     />
                   </div>
                   <TactileInput3D
-                    label="Primary Administrator Name"
-                    leadingIcon={<FisherVesselPassbookIcon size={16} />}
+                    label="Admin name"
                     placeholder="Full name"
                     value={adminFullName}
                     onChange={(e) => setAdminFullName(e.target.value)}
@@ -264,8 +248,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                   />
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
                     <TactileInput3D
-                      label="Administrator Mobile"
-                      leadingIcon={<Smartphone className="w-4 h-4" />}
+                      label="Mobile number"
                       mono
                       type="tel"
                       inputMode="tel"
@@ -276,12 +259,11 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                     />
                     <TactileInput3D
                       label="Supervisor PIN"
-                      leadingIcon={<KeyRound className="w-4 h-4" />}
                       mono
                       type="password"
                       inputMode="numeric"
                       minLength={4}
-                      placeholder="4+ digit PIN"
+                      placeholder="4+ digits"
                       value={supervisorPin}
                       onChange={(e) => setSupervisorPin(e.target.value)}
                       required
@@ -291,27 +273,22 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                     type="submit"
                     loading={setupBusy}
                     disabled={setupBusy}
-                    icon={<Anchor className="w-4 h-4" />}
                     className="mt-1"
                   >
-                    {setupBusy ? 'Initializing Harbour…' : 'Initialize Harbour & Sign In'}
+                    {setupBusy ? 'Creating harbour…' : 'Create harbour'}
                   </TactileButton3D>
                 </form>
 
-                <div className="flex items-start justify-between gap-3 pt-3 border-t border-[var(--border-hair)]">
-                  <p className="flex items-start gap-2 text-xs text-[var(--text-muted)]">
-                    <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[var(--decor-aqua)]" aria-hidden="true" />
-                    <span>Zero sample data preloaded. Every journal starts clean for your harbour.</span>
-                  </p>
+                <div className="flex items-center justify-end pt-3 border-t border-[var(--border-hair)]">
                   <button
                     type="button"
                     onClick={() => {
                       setSetupError(null);
                       setSetupStatus('initialized');
                     }}
-                    className="shrink-0 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer whitespace-nowrap"
+                    className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer whitespace-nowrap"
                   >
-                    Sign in with OTP →
+                    Already set up? Sign in →
                   </button>
                 </div>
               </section>
@@ -327,7 +304,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                   >
                     {t('login.welcome')}
                   </h1>
-                  <p className="mt-1.5 text-xs sm:text-sm text-[var(--text-secondary)] leading-relaxed">
+                  <p className="mt-1 text-xs sm:text-sm text-[var(--text-secondary)]">
                     {t('login.subtitle')}
                   </p>
                 </div>
@@ -335,7 +312,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                 {alreadyInitializedNotice && !authError && (
                   <Toast
                     tone="warn"
-                    title="Harbour already initialized"
+                    title="Already initialized"
                     message={alreadyInitializedNotice}
                     onDismiss={() => setAlreadyInitializedNotice(null)}
                   />
@@ -344,7 +321,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                 {authError && (
                   <Toast
                     tone="danger"
-                    title="Couldn't sign you in"
+                    title="Sign-in failed"
                     message={authError}
                     onDismiss={onDismissAuthError}
                   />
@@ -361,7 +338,6 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                   >
                     <TactileInput3D
                       label={t('login.phoneLabel')}
-                      leadingIcon={<Smartphone className="w-4 h-4" />}
                       mono
                       type="tel"
                       inputMode="tel"
@@ -369,12 +345,8 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                       placeholder="+91 98765 43210"
                       value={phoneInput}
                       onChange={(e) => onChangePhoneInput(e.target.value)}
-                      hint={t('login.phoneHint')}
                     />
-                    <TactileButton3D
-                      type="submit"
-                      icon={<MessageSquareText className="w-4 h-4" />}
-                    >
+                    <TactileButton3D type="submit">
                       {t('login.sendCode')}
                     </TactileButton3D>
                   </form>
@@ -414,23 +386,15 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
 
                     {devEchoOtp && (isDevSandbox || devEchoOtp.length > 0) && (
                       <p className="text-xs rounded-xl bg-[var(--info-bg)] text-[var(--info)] px-3.5 py-2">
-                        Local OTP code: <span className="font-mono-code font-bold">{devEchoOtp}</span>
+                        OTP: <span className="font-mono-code font-bold">{devEchoOtp}</span>
                       </p>
                     )}
 
-                    <TactileButton3D
-                      type="submit"
-                      icon={<ArrowRight className="w-4 h-4" />}
-                    >
+                    <TactileButton3D type="submit">
                       {t('login.verify')}
                     </TactileButton3D>
                   </form>
                 )}
-
-                <p className="flex items-start gap-2 text-xs text-[var(--text-muted)] pt-3 border-t border-[var(--border-hair)]">
-                  <ShieldCheck className="w-4 h-4 shrink-0 mt-0.5 text-[var(--decor-aqua)]" aria-hidden="true" />
-                  <span>{t('login.help')}</span>
-                </p>
               </section>
             )}
           </div>
