@@ -5,6 +5,7 @@ import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import { gzipSync } from 'node:zlib';
+import { gzipSync } from 'node:zlib';
 
 const ROOT_DIR = process.cwd();
 const BIN_DIR = path.join(ROOT_DIR, 'backend', 'bin');
