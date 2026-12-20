@@ -159,9 +159,10 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
   return (
     <div className="portal-fluid-canvas relative min-h-screen min-h-[100dvh] flex flex-col text-[var(--text-primary)] overflow-x-clip">
       <FluidOceanBackdrop />
+      <Harbour3DStage />
 
       {/* Minimal Top Bar */}
-      <header className="relative z-10 w-full max-w-6xl mx-auto px-5 sm:px-8 pt-[calc(18px+env(safe-area-inset-top))] pb-2 flex items-center justify-between gap-4">
+      <header className="relative z-10 pointer-events-none w-full max-w-6xl mx-auto px-5 sm:px-8 pt-[calc(14px+env(safe-area-inset-top))] sm:pt-[calc(18px+env(safe-area-inset-top))] pb-1 sm:pb-2 flex items-center justify-between gap-4">
         <div className="flex items-center gap-2.5">
           <MaritimeCrestSvgEmblem size={32} />
           <span className="text-base font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
@@ -172,26 +173,30 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
           <button
             type="button"
             onClick={onBackToWorkspace}
-            className="harbour-press min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/75 cursor-pointer"
+            className="harbour-press pointer-events-auto min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/75 cursor-pointer"
           >
             <ArrowLeft className="w-3.5 h-3.5" /> {t('login.backToWorkspace')}
           </button>
         )}
       </header>
 
-      {/* Main Split Stage */}
-      <main className="relative z-10 flex-1 w-full max-w-6xl mx-auto px-4 sm:px-8 pt-6 pb-[calc(44px+env(safe-area-inset-bottom))] sm:py-8 flex items-center justify-center">
-        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12 items-center">
-          <div className="hidden lg:block lg:col-span-6">
-            <Harbour3DStage tagline={t('login.tagline')} />
+      {/* Main Split / Tablet-Stacked Stage */}
+      <main className="relative z-10 pointer-events-none flex-1 w-full max-w-6xl mx-auto px-5 sm:px-8 pt-2 pb-[calc(16px+env(safe-area-inset-bottom))] sm:py-3 lg:py-4 flex flex-col justify-center">
+        <div className="portal-stage-grid">
+          <div className="portal-stage-tagline select-none">
+            <h2 className="max-w-lg text-2xl sm:text-[25px] lg:text-[32px] font-bold tracking-tight leading-[1.14] text-[var(--text-primary)] text-balance-heading">
+              {t('login.tagline')}
+            </h2>
           </div>
 
-          <div className="lg:col-span-6 w-full max-w-md mx-auto flex flex-col gap-4 animate-workspace-enter">
+          <div aria-hidden="true" className="portal-stage-spacer" />
+
+          <div className="portal-stage-card flex flex-col gap-3 animate-workspace-enter pointer-events-auto">
             {setupStatus === 'checking' ? (
               <div
                 aria-busy="true"
                 aria-label="Checking harbour status"
-                className="portal-3d-card rounded-2xl p-6 sm:p-8 min-h-[260px] flex flex-col justify-center gap-4"
+                className="portal-3d-card sm:rounded-2xl p-0 sm:p-5 lg:p-7 min-h-[240px] flex flex-col justify-center gap-4"
               >
                 <div className="h-7 w-40 rounded-lg bg-[var(--bg-sunken)] animate-pulse" />
                 <div className="h-11 w-full rounded-xl bg-[var(--bg-sunken)] animate-pulse mt-2" />
@@ -200,14 +205,26 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
             ) : setupStatus === 'needs_setup' ? (
               <section
                 aria-labelledby="setup-title"
-                className="portal-3d-card rounded-2xl p-6 sm:p-8 flex flex-col gap-5"
+                className="portal-3d-card sm:rounded-2xl p-0 sm:p-5 lg:p-7 flex flex-col gap-3.5 lg:gap-4"
               >
-                <h1
-                  id="setup-title"
-                  className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)] text-balance-heading"
-                >
-                  Set up your harbour
-                </h1>
+                <div className="portal-setup-card-head">
+                  <h1
+                    id="setup-title"
+                    className="text-2xl font-bold tracking-tight text-[var(--text-primary)] text-balance-heading"
+                  >
+                    Set up your harbour
+                  </h1>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSetupError(null);
+                      setSetupStatus('initialized');
+                    }}
+                    className="portal-setup-alt-inline min-h-[36px] px-1 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer whitespace-nowrap"
+                  >
+                    Already set up? Sign in →
+                  </button>
+                </div>
 
                 {setupError && (
                   <Toast
@@ -218,9 +235,9 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                   />
                 )}
 
-                <form onSubmit={(e) => void handleFirstRunSubmit(e)} className="flex flex-col gap-3.5">
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-                    <div className="sm:col-span-2">
+                <form onSubmit={(e) => void handleFirstRunSubmit(e)} className="portal-setup-form">
+                  <div className="portal-setup-r1">
+                    <div className="portal-setup-harbour">
                       <TactileInput3D
                         label="Harbour name"
                         placeholder="Cochin Fisheries Harbour"
@@ -229,64 +246,73 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                         required
                       />
                     </div>
+                    <div className="portal-setup-code">
+                      <TactileInput3D
+                        label="Code"
+                        mono
+                        maxLength={6}
+                        placeholder="KCH"
+                        value={shortCode}
+                        onChange={(e) => setShortCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                        required
+                      />
+                    </div>
+                  </div>
+                  <div className="portal-setup-admin">
                     <TactileInput3D
-                      label="Code"
-                      mono
-                      maxLength={6}
-                      placeholder="KCH"
-                      value={shortCode}
-                      onChange={(e) => setShortCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                      label="Admin name"
+                      placeholder="Full name"
+                      value={adminFullName}
+                      onChange={(e) => setAdminFullName(e.target.value)}
                       required
                     />
                   </div>
-                  <TactileInput3D
-                    label="Admin name"
-                    placeholder="Full name"
-                    value={adminFullName}
-                    onChange={(e) => setAdminFullName(e.target.value)}
-                    required
-                  />
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 items-end">
-                    <TactileInput3D
-                      label="Mobile number"
-                      mono
-                      type="tel"
-                      inputMode="tel"
-                      placeholder="+919847000001"
-                      value={adminPhoneE164}
-                      onChange={(e) => setAdminPhoneE164(e.target.value)}
-                      required
-                    />
-                    <TactileInput3D
-                      label="Supervisor PIN"
-                      mono
-                      type="password"
-                      inputMode="numeric"
-                      minLength={4}
-                      placeholder="4+ digits"
-                      value={supervisorPin}
-                      onChange={(e) => setSupervisorPin(e.target.value)}
-                      required
-                    />
+                  <div className="portal-setup-r2">
+                    <div className="portal-setup-phone">
+                      <TactileInput3D
+                        label="Mobile number"
+                        mono
+                        type="tel"
+                        inputMode="tel"
+                        placeholder="+919847000001"
+                        value={adminPhoneE164}
+                        onChange={(e) => setAdminPhoneE164(e.target.value)}
+                        required
+                      />
+                    </div>
+                    <div className="portal-setup-pin">
+                      <TactileInput3D
+                        label="Supervisor PIN"
+                        mono
+                        type="password"
+                        inputMode="numeric"
+                        minLength={4}
+                        placeholder="4+ digits"
+                        value={supervisorPin}
+                        onChange={(e) => setSupervisorPin(e.target.value)}
+                        required
+                      />
+                    </div>
                   </div>
-                  <TactileButton3D
-                    type="submit"
-                    loading={setupBusy}
-                    disabled={setupBusy}
-                    className="mt-1"
-                  >
-                    {setupBusy ? 'Creating harbour…' : 'Create harbour'}
-                  </TactileButton3D>
+                  <div className="portal-setup-submit">
+                    <TactileButton3D
+                      type="submit"
+                      loading={setupBusy}
+                      disabled={setupBusy}
+                    >
+                      {setupBusy ? 'Creating harbour…' : 'Create harbour'}
+                    </TactileButton3D>
+                  </div>
                 </form>
 
-                <div className="flex items-center justify-end pt-3 border-t border-[var(--border-hair)]">
+                <div className="portal-setup-alt-footer pt-3 border-t border-[var(--border-hair)]">
                   <button
                     type="button"
                     onClick={() => {
                       setSetupError(null);
                       setSetupStatus('initialized');
                     }}
-                    className="text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer whitespace-nowrap"
+                    className="min-h-[40px] px-2 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer whitespace-nowrap"
                   >
                     Already set up? Sign in →
                   </button>
@@ -295,16 +321,16 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
             ) : (
               <section
                 aria-labelledby="login-title"
-                className="portal-3d-card rounded-2xl p-6 sm:p-8 flex flex-col gap-5"
+                className="portal-3d-card sm:rounded-2xl p-0 sm:p-5 lg:p-7 flex flex-col gap-4 sm:gap-5"
               >
                 <div>
                   <h1
                     id="login-title"
-                    className="text-xl sm:text-2xl font-bold tracking-tight text-[var(--text-primary)] text-balance-heading"
+                    className="text-2xl font-bold tracking-tight text-[var(--text-primary)] text-balance-heading"
                   >
                     {t('login.welcome')}
                   </h1>
-                  <p className="mt-1 text-xs sm:text-sm text-[var(--text-secondary)]">
+                  <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
                     {t('login.subtitle')}
                   </p>
                 </div>
@@ -334,21 +360,25 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                       setEditingNumber(false);
                       void onRequestOtp(e);
                     }}
-                    className="flex flex-col gap-4 animate-tab-panel-in"
+                    className="portal-login-form animate-tab-panel-in"
                   >
-                    <TactileInput3D
-                      label={t('login.phoneLabel')}
-                      mono
-                      type="tel"
-                      inputMode="tel"
-                      autoComplete="tel"
-                      placeholder="+91 98765 43210"
-                      value={phoneInput}
-                      onChange={(e) => onChangePhoneInput(e.target.value)}
-                    />
-                    <TactileButton3D type="submit">
-                      {t('login.sendCode')}
-                    </TactileButton3D>
+                    <div className="portal-login-phone">
+                      <TactileInput3D
+                        label={t('login.phoneLabel')}
+                        mono
+                        type="tel"
+                        inputMode="tel"
+                        autoComplete="tel"
+                        placeholder="+91 98765 43210"
+                        value={phoneInput}
+                        onChange={(e) => onChangePhoneInput(e.target.value)}
+                      />
+                    </div>
+                    <div className="portal-login-submit">
+                      <TactileButton3D type="submit">
+                        {t('login.sendCode')}
+                      </TactileButton3D>
+                    </div>
                   </form>
                 ) : (
                   <form

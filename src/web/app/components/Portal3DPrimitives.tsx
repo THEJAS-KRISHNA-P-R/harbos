@@ -1,5 +1,7 @@
-import React, { useId, useRef, useState } from 'react';
+import React, { Suspense, lazy, useId, useState } from 'react';
 import { Loader2 } from 'lucide-react';
+
+const LazyShip3DCanvas = lazy(() => import('./ship3d/Ship3DCanvas.tsx'));
 
 export const FluidOceanBackdrop: React.FC = () => (
   <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden select-none z-0">
@@ -22,112 +24,13 @@ export const FluidOceanBackdrop: React.FC = () => (
   </div>
 );
 
-export const Harbour3DStage: React.FC<{ tagline: string }> = ({ tagline }) => {
-  const rigRef = useRef<HTMLDivElement>(null);
-
-  const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>): void => {
-    if (e.pointerType !== 'mouse' || !rigRef.current) return;
-    const rect = e.currentTarget.getBoundingClientRect();
-    const nx = (e.clientX - rect.left) / rect.width - 0.5;
-    const ny = (e.clientY - rect.top) / rect.height - 0.5;
-    rigRef.current.style.setProperty('--rx', `${(4 - ny * 12).toFixed(2)}deg`);
-    rigRef.current.style.setProperty('--ry', `${(-6 + nx * 14).toFixed(2)}deg`);
-    rigRef.current.style.setProperty('--mx', `${(50 + nx * 42).toFixed(1)}%`);
-    rigRef.current.style.setProperty('--my', `${(50 + ny * 42).toFixed(1)}%`);
-  };
-
-  const handlePointerLeave = (): void => {
-    if (!rigRef.current) return;
-    rigRef.current.style.setProperty('--rx', '4deg');
-    rigRef.current.style.setProperty('--ry', '-6deg');
-    rigRef.current.style.setProperty('--mx', '24%');
-    rigRef.current.style.setProperty('--my', '18%');
-  };
-
-  return (
-    <div className="flex flex-col items-center lg:items-start gap-8 w-full">
-      <h2 className="text-center lg:text-left max-w-md text-3xl lg:text-4xl font-bold tracking-tight leading-[1.12] text-[var(--text-primary)] text-balance-heading">
-        {tagline}
-      </h2>
-
-      <div
-        aria-hidden="true"
-        onPointerMove={handlePointerMove}
-        onPointerLeave={handlePointerLeave}
-        className="portal-3d-scene hidden lg:block w-full max-w-[420px] py-3 pr-4 select-none"
-      >
-        <div ref={rigRef} className="portal-3d-rig">
-          <div className="portal-3d-monolith relative h-[236px] flex items-center justify-center">
-            {/* Architectural bathymetric contour lines & coastal survey grid */}
-            <svg
-              viewBox="0 0 420 236"
-              fill="none"
-              className="absolute inset-0 w-full h-full rounded-[22px] pointer-events-none"
-            >
-              <g stroke="white" strokeOpacity="0.09" strokeWidth="1">
-                <circle cx="210" cy="118" r="58" />
-                <circle cx="210" cy="118" r="96" strokeDasharray="3 5" />
-                <circle cx="210" cy="118" r="136" />
-                <line x1="210" y1="16" x2="210" y2="220" />
-                <line x1="36" y1="118" x2="384" y2="118" />
-              </g>
-
-              {/* Calm coastal horizon contours */}
-              <path
-                d="M0 176C68 156 122 192 210 172C298 152 354 186 420 168"
-                stroke="var(--hero-accent)"
-                strokeOpacity="0.34"
-                strokeWidth="1.4"
-              />
-              <path
-                d="M0 198C84 182 146 212 224 194C302 176 362 204 420 190"
-                stroke="white"
-                strokeOpacity="0.14"
-                strokeWidth="1.15"
-              />
-              <path
-                d="M28 24V34H38M392 24V34H382M28 212V202H38M392 212V202H382"
-                stroke="white"
-                strokeOpacity="0.22"
-                strokeWidth="1.25"
-                strokeLinecap="round"
-              />
-            </svg>
-
-            {/* Mid-plane halo ring + elevated compass instrument in 3D Z-space */}
-            <div className="portal-3d-ring-mid absolute w-[152px] h-[152px] rounded-full pointer-events-none" />
-            <div className="portal-3d-compass-bezel relative w-[108px] h-[108px] rounded-full flex items-center justify-center">
-              <svg viewBox="0 0 88 88" fill="none" className="w-[84px] h-[84px]">
-                <circle cx="44" cy="44" r="38" stroke="white" strokeOpacity="0.2" strokeWidth="1" />
-                <circle cx="44" cy="44" r="30" stroke="var(--hero-accent)" strokeOpacity="0.45" strokeWidth="1.1" strokeDasharray="2 4" />
-                <path
-                  d="M44 10L48.5 39.5L44 44L39.5 39.5L44 10Z"
-                  fill="var(--hero-accent)"
-                />
-                <path
-                  d="M44 78L48.5 48.5L44 44L39.5 48.5L44 78Z"
-                  fill="white"
-                  fillOpacity="0.35"
-                />
-                <path
-                  d="M14 44L39.5 41L44 44L39.5 47L14 44Z"
-                  fill="white"
-                  fillOpacity="0.22"
-                />
-                <path
-                  d="M74 44L48.5 41L44 44L48.5 47L74 44Z"
-                  fill="white"
-                  fillOpacity="0.22"
-                />
-                <circle cx="44" cy="44" r="4.5" fill="white" />
-              </svg>
-            </div>
-          </div>
-        </div>
-      </div>
-    </div>
-  );
-};
+export const Harbour3DStage: React.FC = () => (
+  <div className="hidden sm:block fixed inset-0 z-[1] overflow-hidden">
+    <Suspense fallback={null}>
+      <LazyShip3DCanvas />
+    </Suspense>
+  </div>
+);
 
 export interface TactileInput3DProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label: string;
