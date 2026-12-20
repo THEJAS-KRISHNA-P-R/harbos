@@ -36,25 +36,25 @@
     "check": "tsx scripts/check-lockfile.ts && tsx scripts/check-migrations.ts && tsc --noEmit && tsx scripts/check-i18n.ts && ! grep -rnE \"catch\\s*(\\([^)]*\\))?\\s*\\{\\s*(//[^\\n]*)?\\s*\\}\" tests scripts src && npm run test:go && tsx --test tests/unit/*.test.ts && tsx scripts/check-boundaries.ts && tsx scripts/check-deploy.ts && tsx scripts/check-contrast.ts && npm run build && tsx scripts/check-budget.ts"
   },
   "dependencies": {
-    "@electric-sql/pglite": "^0.5.15",
-    "@fontsource/inter": "^5.3.0",
-    "@fontsource/jetbrains-mono": "^5.3.0",
-    "@fontsource/noto-sans-malayalam": "^5.3.0",
-    "lucide-react": "^0.546.0",
+    "@electric-sql/pglite": "^0.6.3",
+    "@fontsource/inter": "^5.3.2",
+    "@fontsource/jetbrains-mono": "^5.3.1",
+    "@fontsource/noto-sans-malayalam": "^5.3.1",
+    "lucide-react": "^0.577.0",
     "react": "^19.0.1",
     "react-dom": "^19.0.1"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.0",
+    "@playwright/test": "^1.66.0",
     "@tailwindcss/vite": "^4.3.3",
-    "@types/node": "^22.14.0",
-    "@types/react": "^19.3.0",
+    "@types/node": "^22.20.8",
+    "@types/react": "^19.3.4",
     "@types/react-dom": "^19.3.0",
-    "@vitejs/plugin-react": "^6.1.1",
-    "autoprefixer": "^10.4.21",
+    "@vitejs/plugin-react": "^6.3.1",
+    "autoprefixer": "^10.7.1",
     "tailwindcss": "^4.3.3",
-    "tsx": "^4.21.0",
+    "tsx": "^4.23.16",
     "typescript": "^7.0.2",
-    "vite": "^8.3.0"
+    "vite": "^8.4.4"
   }
 }
