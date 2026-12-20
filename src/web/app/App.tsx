@@ -46,13 +46,7 @@ import {
   buildWorkspaceBreadcrumbs,
   resolveNetworkStatusPresentation,
 } from '@web/lib/workspace-context.ts';
-import {
-  buildWorkspaceExportDataset,
-  serializeDatasetToCsv,
-  serializeDatasetToPdfBytes,
-  triggerBrowserFileDownload,
-  type WorkspaceExportFormat,
-} from '@web/lib/workspace-export.ts';
+import type { WorkspaceExportFormat } from '@web/lib/workspace-export.ts';
 import {
   classifyReplayErrorStatus,
   enqueueOfflineAction,
@@ -84,14 +78,8 @@ import {
   resolveRehydratedWorkspace,
 } from '@web/lib/session-storage.ts';
 import { WORKSPACES, type Role, type WorkspaceId } from '@shared/contracts/rbac.ts';
-import {
-  LedgerInspectorDrawer,
-  type GoldenVectorRow,
-} from '@web/app/components/LedgerInspectorDrawer.tsx';
-import { OperatorProfileDrawer } from '@web/app/components/OperatorProfileDrawer.tsx';
+import type { GoldenVectorRow } from '@web/app/components/LedgerInspectorDrawer.tsx';
 import { LoginPortalScreen } from '@web/app/components/LoginPortalScreen.tsx';
-import { CommandPaletteModal } from '@web/app/components/CommandPaletteModal.tsx';
-import { TenantOnboardingWizard } from '@web/app/components/TenantOnboardingWizard.tsx';
 import { WorkflowGuideStrip } from '@web/app/components/WorkflowGuideStrip.tsx';
 import { WorkspaceBreadcrumbs } from '@web/app/components/WorkspaceBreadcrumbs.tsx';
 import { WorkspaceExportMenu } from '@web/app/components/WorkspaceExportMenu.tsx';
@@ -133,6 +121,22 @@ const HarbourWorkspace = React.lazy(async () => {
 const PlatformWorkspace = React.lazy(async () => {
   const m = await import('@web/workspaces/platform/index.tsx');
   return { default: m.PlatformWorkspace };
+});
+const LazyOperatorProfileDrawer = React.lazy(async () => {
+  const m = await import('@web/app/components/OperatorProfileDrawer.tsx');
+  return { default: m.OperatorProfileDrawer };
+});
+const LazyLedgerInspectorDrawer = React.lazy(async () => {
+  const m = await import('@web/app/components/LedgerInspectorDrawer.tsx');
+  return { default: m.LedgerInspectorDrawer };
+});
+const LazyCommandPaletteModal = React.lazy(async () => {
+  const m = await import('@web/app/components/CommandPaletteModal.tsx');
+  return { default: m.CommandPaletteModal };
+});
+const LazyTenantOnboardingWizard = React.lazy(async () => {
+  const m = await import('@web/app/components/TenantOnboardingWizard.tsx');
+  return { default: m.TenantOnboardingWizard };
 });
 const DevDesignSystemGalleryScreen = import.meta.env.DEV
   ? React.lazy(async () => {
@@ -1217,53 +1221,74 @@ export const App: React.FC = () => {
     [bootstrap?.tenant?.name_en, activeWorkspace, activeNavLabel, screenMode]
   );
 
-  const currentExportDataset = useMemo(
-    () =>
-      buildWorkspaceExportDataset({
-        workspaceId: activeWorkspace,
-        workspaceLabel: activeNavLabel,
-        bootstrap,
-      }),
-    [activeWorkspace, activeNavLabel, bootstrap]
-  );
+  const currentExportRowCount = useMemo(() => {
+    if (!bootstrap) return 1;
+    switch (activeWorkspace) {
+      case 'weighing':
+      case 'inspector':
+        return bootstrap.lots.length;
+      case 'pit':
+      case 'fisher':
+        return bootstrap.allocations.length;
+      case 'buyer':
+        return bootstrap.buyers.length;
+      case 'harbour':
+        return bootstrap.journals.length;
+      default:
+        return bootstrap.allTenants.length > 0
+          ? bootstrap.allTenants.length
+          : bootstrap.tenant
+            ? 1
+            : 0;
+    }
+  }, [activeWorkspace, bootstrap]);
 
   const handleExportWorkspace = useCallback(
     (format: WorkspaceExportFormat): void => {
-      const dataset = buildWorkspaceExportDataset({
-        workspaceId: activeWorkspace,
-        workspaceLabel: activeNavLabel,
-        bootstrap,
-      });
-      const filename = `${dataset.filenameBase}.${format}`;
-      if (format === 'csv') {
-        const csvContent = serializeDatasetToCsv(dataset);
-        triggerBrowserFileDownload({
-          filename,
-          mimeType: 'text/csv;charset=utf-8',
-          data: csvContent,
-        });
-      } else {
-        const pdfBytes = serializeDatasetToPdfBytes(dataset);
-        triggerBrowserFileDownload({
-          filename,
-          mimeType: 'application/pdf',
-          data: pdfBytes,
-        });
-      }
+      void import('@web/lib/workspace-export.ts').then(
+        ({
+          buildWorkspaceExportDataset,
+          serializeDatasetToCsv,
+          serializeDatasetToPdfBytes,
+          triggerBrowserFileDownload,
+        }) => {
+          const dataset = buildWorkspaceExportDataset({
+            workspaceId: activeWorkspace,
+            workspaceLabel: activeNavLabel,
+            bootstrap,
+          });
+          const filename = `${dataset.filenameBase}.${format}`;
+          if (format === 'csv') {
+            const csvContent = serializeDatasetToCsv(dataset);
+            triggerBrowserFileDownload({
+              filename,
+              mimeType: 'text/csv;charset=utf-8',
+              data: csvContent,
+            });
+          } else {
+            const pdfBytes = serializeDatasetToPdfBytes(dataset);
+            triggerBrowserFileDownload({
+              filename,
+              mimeType: 'application/pdf',
+              data: pdfBytes,
+            });
+          }
 
-      if (exportToastTimerRef.current) {
-        clearTimeout(exportToastTimerRef.current);
-      }
-      setExportFeedback({
-        title: `Exported ${activeNavLabel} (${format.toUpperCase()})`,
-        message: `Downloaded ${filename} (${dataset.rows.length} ${
-          dataset.rows.length === 1 ? 'row' : 'rows'
-        }).`,
-      });
-      exportToastTimerRef.current = setTimeout(() => {
-        setExportFeedback(null);
-        exportToastTimerRef.current = null;
-      }, 4500);
+          if (exportToastTimerRef.current) {
+            clearTimeout(exportToastTimerRef.current);
+          }
+          setExportFeedback({
+            title: `Exported ${activeNavLabel} (${format.toUpperCase()})`,
+            message: `Downloaded ${filename} (${dataset.rows.length} ${
+              dataset.rows.length === 1 ? 'row' : 'rows'
+            }).`,
+          });
+          exportToastTimerRef.current = setTimeout(() => {
+            setExportFeedback(null);
+            exportToastTimerRef.current = null;
+          }, 4500);
+        }
+      );
     },
     [activeWorkspace, activeNavLabel, bootstrap]
   );
@@ -1383,7 +1408,7 @@ export const App: React.FC = () => {
         <div className="hidden sm:block shrink-0">
           <WorkspaceExportMenu
             workspaceLabel={activeNavLabel}
-            rowCount={currentExportDataset.rows.length}
+            rowCount={currentExportRowCount}
             disabled={!bootstrap || !isActiveWorkspaceAuthorized}
             onExport={handleExportWorkspace}
           />
@@ -1516,14 +1541,18 @@ export const App: React.FC = () => {
             ? { onOpenOnboarding: () => setOnboardingOpen(true) }
             : {})}
         />
-        <TenantOnboardingWizard
-          open={onboardingOpen}
-          onClose={() => setOnboardingOpen(false)}
-          token={token}
-          currentUserRole={user?.role ?? null}
-          existingTenants={allTenants}
-          onProvisionComplete={handleOnboardingComplete}
-        />
+        {onboardingOpen && (
+          <React.Suspense fallback={null}>
+            <LazyTenantOnboardingWizard
+              open={onboardingOpen}
+              onClose={() => setOnboardingOpen(false)}
+              token={token}
+              currentUserRole={user?.role ?? null}
+              existingTenants={allTenants}
+              onProvisionComplete={handleOnboardingComplete}
+            />
+          </React.Suspense>
+        )}
       </>
     );
   }
@@ -1824,94 +1853,108 @@ export const App: React.FC = () => {
         </ErrorBoundary>
       )}
 
-      <OperatorProfileDrawer
-        open={profileDrawerOpen}
-        onClose={() => setProfileDrawerOpen(false)}
-        token={token}
-        user={user}
-        demoMode={false}
-        profileTab={profileTab}
-        onChangeTab={setProfileTab}
-        profileData={profileData}
-        profileLoading={profileLoading}
-        editFullName={editFullName}
-        onChangeFullName={setEditFullName}
-        editPhoneE164={editPhoneE164}
-        onChangePhoneE164={setEditPhoneE164}
-        profileSaving={profileSaving}
-        profileFeedback={profileFeedback}
-        onDismissFeedback={() => setProfileFeedback(null)}
-        onSaveProfile={handleSaveProfile}
-        onSelectWorkspace={handleSelectWorkspace}
-        onSignOut={async () => {
-          try {
-            await fetch('/api/v1/auth/logout', {
-              method: 'POST',
-              credentials: 'include',
-            });
-          } catch (err) {
-            console.warn('Server logout revocation failed; clearing local session', err);
-          }
-          clearStoredSession(getBrowserLocalStorage());
-          void getMasterdataCacheAdapter().clear();
-          setToken(null);
-          setUser(null);
-          setBootstrap(null);
-          setSnapshotMeta({ versionStamp: null, cachedAtIso: null, fromCache: false });
-          setProfileData(null);
-          setProfileDrawerOpen(false);
-          setScreenMode('login');
-          if (typeof window !== 'undefined') {
-            window.history.replaceState({}, '', '/login');
-          }
-        }}
-        onOpenFullLoginPortal={() => {
-          setProfileDrawerOpen(false);
-          setScreenMode('login');
-          if (typeof window !== 'undefined') {
-            window.history.replaceState({}, '', '/login');
-          }
-        }}
-      />
-
-      {canAccessLedger && (
-        <LedgerInspectorDrawer
-          open={ledgerDrawerOpen}
-          onClose={() => setLedgerDrawerOpen(false)}
-          bootstrap={bootstrap}
-          token={token}
-          goldenVectorRows={GOLDEN_VECTOR_ROWS}
-          autoOpenUtrMapperSignal={autoOpenUtrSignal}
-          onRefresh={async () => {
-            if (token) {
-              await Promise.all([
-                loadBootstrap(token),
-                loadOperatorProfile(token),
-              ]);
-            }
-          }}
-        />
+      {profileDrawerOpen && (
+        <React.Suspense fallback={null}>
+          <LazyOperatorProfileDrawer
+            open={profileDrawerOpen}
+            onClose={() => setProfileDrawerOpen(false)}
+            token={token}
+            user={user}
+            demoMode={false}
+            profileTab={profileTab}
+            onChangeTab={setProfileTab}
+            profileData={profileData}
+            profileLoading={profileLoading}
+            editFullName={editFullName}
+            onChangeFullName={setEditFullName}
+            editPhoneE164={editPhoneE164}
+            onChangePhoneE164={setEditPhoneE164}
+            profileSaving={profileSaving}
+            profileFeedback={profileFeedback}
+            onDismissFeedback={() => setProfileFeedback(null)}
+            onSaveProfile={handleSaveProfile}
+            onSelectWorkspace={handleSelectWorkspace}
+            onSignOut={async () => {
+              try {
+                await fetch('/api/v1/auth/logout', {
+                  method: 'POST',
+                  credentials: 'include',
+                });
+              } catch (err) {
+                console.warn('Server logout revocation failed; clearing local session', err);
+              }
+              clearStoredSession(getBrowserLocalStorage());
+              void getMasterdataCacheAdapter().clear();
+              setToken(null);
+              setUser(null);
+              setBootstrap(null);
+              setSnapshotMeta({ versionStamp: null, cachedAtIso: null, fromCache: false });
+              setProfileData(null);
+              setProfileDrawerOpen(false);
+              setScreenMode('login');
+              if (typeof window !== 'undefined') {
+                window.history.replaceState({}, '', '/login');
+              }
+            }}
+            onOpenFullLoginPortal={() => {
+              setProfileDrawerOpen(false);
+              setScreenMode('login');
+              if (typeof window !== 'undefined') {
+                window.history.replaceState({}, '', '/login');
+              }
+            }}
+          />
+        </React.Suspense>
       )}
 
-      <CommandPaletteModal
-        open={commandPaletteOpen}
-        onClose={() => setCommandPaletteOpen(false)}
-        bootstrap={bootstrap}
-        allowedWorkspaceIds={allowedWorkspaceIds}
-        activeWorkspace={activeWorkspace}
-        canAccessLedger={canAccessLedger}
-        initialScope={commandPaletteInitialScope}
-        onExecuteItem={handleExecuteCommandItem}
-      />
+      {canAccessLedger && ledgerDrawerOpen && (
+        <React.Suspense fallback={null}>
+          <LazyLedgerInspectorDrawer
+            open={ledgerDrawerOpen}
+            onClose={() => setLedgerDrawerOpen(false)}
+            bootstrap={bootstrap}
+            token={token}
+            goldenVectorRows={GOLDEN_VECTOR_ROWS}
+            autoOpenUtrMapperSignal={autoOpenUtrSignal}
+            onRefresh={async () => {
+              if (token) {
+                await Promise.all([
+                  loadBootstrap(token),
+                  loadOperatorProfile(token),
+                ]);
+              }
+            }}
+          />
+        </React.Suspense>
+      )}
 
-      <TenantOnboardingWizard
-        open={onboardingOpen}
-        onClose={() => setOnboardingOpen(false)}
-        token={token}
-        currentUserRole={user?.role ?? null}
-        existingTenants={allTenants}
-        onProvisionComplete={handleOnboardingComplete}
-      />
+      {commandPaletteOpen && (
+        <React.Suspense fallback={null}>
+          <LazyCommandPaletteModal
+            open={commandPaletteOpen}
+            onClose={() => setCommandPaletteOpen(false)}
+            bootstrap={bootstrap}
+            allowedWorkspaceIds={allowedWorkspaceIds}
+            activeWorkspace={activeWorkspace}
+            canAccessLedger={canAccessLedger}
+            initialScope={commandPaletteInitialScope}
+            onExecuteItem={handleExecuteCommandItem}
+          />
+        </React.Suspense>
+      )}
+
+      {onboardingOpen && (
+        <React.Suspense fallback={null}>
+          <LazyTenantOnboardingWizard
+            open={onboardingOpen}
+            onClose={() => setOnboardingOpen(false)}
+            token={token}
+            currentUserRole={user?.role ?? null}
+            existingTenants={allTenants}
+            onProvisionComplete={handleOnboardingComplete}
+          />
+        </React.Suspense>
+      )}
     </AppShell>
   );
 };

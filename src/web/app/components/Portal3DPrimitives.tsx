@@ -1,10 +1,33 @@
-import React, { Suspense, lazy, useId, useState } from 'react';
+import React, { Suspense, lazy, useEffect, useId, useState } from 'react';
 import { Loader2 } from 'lucide-react';
 
 const LazyShip3DCanvas = lazy(() => import('./ship3d/Ship3DCanvas.tsx'));
+const TABLET_DESKTOP_MQ = '(min-width: 640px)';
 
-export const FluidOceanBackdrop: React.FC = () => (
-  <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden select-none z-0">
+function useShowShip3D(): boolean {
+  const [show, setShow] = useState<boolean>(() =>
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(TABLET_DESKTOP_MQ).matches
+      : false
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return;
+    const mq = window.matchMedia(TABLET_DESKTOP_MQ);
+    const onChange = (e: MediaQueryListEvent) => setShow(e.matches);
+    setShow(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+
+  return show;
+}
+
+export const FluidOceanBackdrop: React.FC = React.memo(() => (
+  <div
+    aria-hidden="true"
+    className="portal-backdrop-layer pointer-events-none fixed inset-0 overflow-hidden select-none z-0"
+  >
     <div className="portal-orb-a absolute -top-24 -left-24 w-96 h-96 rounded-full" />
     <div className="portal-orb-b absolute -bottom-24 -right-20 w-96 h-96 rounded-full" />
     <svg
@@ -22,15 +45,21 @@ export const FluidOceanBackdrop: React.FC = () => (
       <path fill="currentColor" d="M0,120 C310,175 580,68 900,126 C1160,172 1320,92 1440,110 L1440,200 L0,200 Z" />
     </svg>
   </div>
-);
+));
+FluidOceanBackdrop.displayName = 'FluidOceanBackdrop';
 
-export const Harbour3DStage: React.FC = () => (
-  <div className="hidden sm:block fixed inset-0 z-[1] overflow-hidden">
-    <Suspense fallback={null}>
-      <LazyShip3DCanvas />
-    </Suspense>
-  </div>
-);
+export const Harbour3DStage: React.FC = React.memo(() => {
+  const showShip = useShowShip3D();
+  if (!showShip) return null;
+  return (
+    <div className="fixed inset-0 z-[1] overflow-hidden">
+      <Suspense fallback={null}>
+        <LazyShip3DCanvas />
+      </Suspense>
+    </div>
+  );
+});
+Harbour3DStage.displayName = 'Harbour3DStage';
 
 export interface TactileInput3DProps extends React.InputHTMLAttributes<HTMLInputElement> {
   label: string;

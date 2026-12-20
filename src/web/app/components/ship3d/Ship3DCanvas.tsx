@@ -12,6 +12,8 @@ const SHIP_FS = `#version 300 es
 precision highp float;
 #define S smoothstep
 #define V vec3
+const V L1=V(0.5625,0.7077,0.4355);
+const V L2=V(-0.7538,-0.3518,-0.5528);
 in V vW,vL,vN,vC,vM;uniform V uCam;uniform float uA;out vec4 oC;
 void main(){
 V N=normalize(vN),V1=normalize(uCam-vW),bc=vC;
@@ -30,12 +32,12 @@ float ub=vL.y>2.90&&vL.y<3.16?(1.-S(2.95,3.16,vL.y))*.16:0.;
 float uw=vL.y>2.02&&vL.y<2.28?(1.-S(2.05,2.28,vL.y))*.14:0.;
 bc*=(.93+.07*pn)*(1.-ub-uw);
 }
-V L1=normalize(V(.62,.78,.48)),L2=normalize(V(-.75,-.35,-.55));
-float n1=max(dot(N,L1),0.),n2=max(dot(N,L2),0.),fr=pow(1.-max(dot(N,V1),0.),4.);
+float n1=max(dot(N,L1),0.),n2=max(dot(N,L2),0.);
+float f1=1.-max(dot(N,V1),0.),f2=f1*f1,fr=f2*f2;
 float sp=pow(max(dot(N,normalize(L1+V1)),0.),mix(170.,10.,r*r))*mix(.20,1.08,1.-r);
 V hm=mix(V(.24,.36,.52),V(.86,.92,1.),N.y*.5+.5)*.58;
 V col=bc*(1.-m*.45)*(hm+V(1.05,.99,.92)*n1*.92+V(.52,.72,.94)*n2*.42)+mix(V(.95,.98,1.),bc,m*.75)*sp+V(.48,.76,.98)*fr*mix(.16,.58,1.-r)+bc*em*1.25;
-col=pow(col/(col+V(.88)),V(1./1.08));
+col=pow(col/(col+V(.88)),V(0.9259259));
 float a=uA<.99?clamp(uA+fr*.38,.35,.92):1.;
 oC=vec4(col*a,a);
 }`;
@@ -143,19 +145,26 @@ function setModelTransform(
   const lx = Math.cos(localSpinX), lsx = Math.sin(localSpinX);
   const ly = Math.cos(localSpinY), lsy = Math.sin(localSpinY);
   const lz = Math.cos(localSpinZ), lsz = Math.sin(localSpinZ);
-  const r = [r00, r10, r20, r01, r11, r21, r02, r12, r22];
-  const m = [
-    ly * lz, lx * lsz + lsx * lsy * lz, lsx * lsz - lx * lsy * lz,
-    -ly * lsz, lx * lz - lsx * lsy * lsz, lsx * lz + lx * lsy * lsz,
-    lsy, -lsx * ly, lx * ly,
-  ];
-  for (let col = 0; col < 3; col++) {
-    const m0 = m[col * 3]!, m1 = m[col * 3 + 1]!, m2 = m[col * 3 + 2]!;
-    out[col * 4] = r[0]! * m0 + r[1]! * m1 + r[2]! * m2;
-    out[col * 4 + 1] = r[3]! * m0 + r[4]! * m1 + r[5]! * m2;
-    out[col * 4 + 2] = r[6]! * m0 + r[7]! * m1 + r[8]! * m2;
-    out[col * 4 + 3] = 0;
-  }
+
+  const m00 = ly * lz, m01 = lx * lsz + lsx * lsy * lz, m02 = lsx * lsz - lx * lsy * lz;
+  const m10 = -ly * lsz, m11 = lx * lz - lsx * lsy * lsz, m12 = lsx * lz + lx * lsy * lsz;
+  const m20 = lsy, m21 = -lsx * ly, m22 = lx * ly;
+
+  out[0] = r00 * m00 + r10 * m01 + r20 * m02;
+  out[1] = r01 * m00 + r11 * m01 + r21 * m02;
+  out[2] = r02 * m00 + r12 * m01 + r22 * m02;
+  out[3] = 0;
+
+  out[4] = r00 * m10 + r10 * m11 + r20 * m12;
+  out[5] = r01 * m10 + r11 * m11 + r21 * m12;
+  out[6] = r02 * m10 + r12 * m11 + r22 * m12;
+  out[7] = 0;
+
+  out[8] = r00 * m20 + r10 * m21 + r20 * m22;
+  out[9] = r01 * m20 + r11 * m21 + r21 * m22;
+  out[10] = r02 * m20 + r12 * m21 + r22 * m22;
+  out[11] = 0;
+
   out[12] = r00 * px + r10 * py + r20 * pz;
   out[13] = r01 * px + r11 * py + r21 * pz + heaveY;
   out[14] = r02 * px + r12 * py + r22 * pz;
@@ -164,7 +173,8 @@ function setModelTransform(
 
 interface GpuMesh {
   vao: WebGLVertexArrayObject;
-  buffers: WebGLBuffer[];
+  vbo: WebGLBuffer;
+  ibo: WebGLBuffer;
   count: number;
   pivot: readonly [number, number, number];
 }
@@ -172,29 +182,50 @@ interface GpuMesh {
 function uploadSubMesh(gl: WebGL2RenderingContext, sub: ShipSubMesh): GpuMesh {
   const vao = gl.createVertexArray()!;
   gl.bindVertexArray(vao);
-  const buffers: WebGLBuffer[] = [];
 
-  const bindAttr = (loc: number, data: Float32Array, size: number) => {
-    const buf = gl.createBuffer()!;
-    buffers.push(buf);
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
-    gl.enableVertexAttribArray(loc);
-    gl.vertexAttribPointer(loc, size, gl.FLOAT, false, 0, 0);
-  };
+  const vertCount = sub.positions.length / 3;
+  const interleaved = new Float32Array(vertCount * 12);
+  const pos = sub.positions;
+  const norm = sub.normals;
+  const col = sub.colors;
+  const mat = sub.matProps;
+  for (let i = 0; i < vertCount; i++) {
+    const s = i * 3;
+    const d = i * 12;
+    interleaved[d] = pos[s]!;
+    interleaved[d + 1] = pos[s + 1]!;
+    interleaved[d + 2] = pos[s + 2]!;
+    interleaved[d + 3] = norm[s]!;
+    interleaved[d + 4] = norm[s + 1]!;
+    interleaved[d + 5] = norm[s + 2]!;
+    interleaved[d + 6] = col[s]!;
+    interleaved[d + 7] = col[s + 1]!;
+    interleaved[d + 8] = col[s + 2]!;
+    interleaved[d + 9] = mat[s]!;
+    interleaved[d + 10] = mat[s + 1]!;
+    interleaved[d + 11] = mat[s + 2]!;
+  }
 
-  bindAttr(0, sub.positions, 3);
-  bindAttr(1, sub.normals, 3);
-  bindAttr(2, sub.colors, 3);
-  bindAttr(3, sub.matProps, 3);
+  const vbo = gl.createBuffer()!;
+  gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+  gl.bufferData(gl.ARRAY_BUFFER, interleaved, gl.STATIC_DRAW);
 
-  const ibuf = gl.createBuffer()!;
-  buffers.push(ibuf);
-  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibuf);
+  const stride = 48; // 12 floats * 4 bytes
+  gl.enableVertexAttribArray(0);
+  gl.vertexAttribPointer(0, 3, gl.FLOAT, false, stride, 0);
+  gl.enableVertexAttribArray(1);
+  gl.vertexAttribPointer(1, 3, gl.FLOAT, false, stride, 12);
+  gl.enableVertexAttribArray(2);
+  gl.vertexAttribPointer(2, 3, gl.FLOAT, false, stride, 24);
+  gl.enableVertexAttribArray(3);
+  gl.vertexAttribPointer(3, 3, gl.FLOAT, false, stride, 36);
+
+  const ibo = gl.createBuffer()!;
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, ibo);
   gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, sub.indices, gl.STATIC_DRAW);
   gl.bindVertexArray(null);
 
-  return { vao, buffers, count: sub.indices.length, pivot: sub.pivot };
+  return { vao, vbo, ibo, count: sub.indices.length, pivot: sub.pivot };
 }
 
 function detectSoftwareGl(): boolean {
@@ -231,6 +262,8 @@ export const Ship3DCanvas: React.FC = () => {
       alpha: true,
       premultipliedAlpha: true,
       antialias: !isSoftwareGl,
+      depth: true,
+      stencil: false,
       powerPreference: 'high-performance',
     });
 
@@ -287,6 +320,8 @@ export const Ship3DCanvas: React.FC = () => {
     let contextLost = false;
     let disposed = false;
 
+    let projDirty = true;
+    let tabHidden = typeof document !== 'undefined' ? document.hidden : false;
     const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     const syncSize = () => {
       const cssW = Math.max(1, host.clientWidth);
@@ -312,6 +347,7 @@ export const Ship3DCanvas: React.FC = () => {
         framing.shiftX,
         framing.shiftY
       );
+      projDirty = true;
     };
     syncSize();
     const ro = new ResizeObserver(syncSize);
@@ -400,6 +436,15 @@ export const Ship3DCanvas: React.FC = () => {
       scheduleNext();
     };
 
+    const onVisibilityChange = () => {
+      tabHidden = document.hidden;
+      if (!tabHidden && !disposed && !contextLost && !reducedMotion) {
+        lastTs = performance.now();
+        cancelAnimationFrame(frameId);
+        scheduleNext();
+      }
+    };
+
     const evs: [EventTarget, string, EventListenerOrEventListenerObject, AddEventListenerOptions?][] = [
       [canvas, 'pointerdown', onPointerDown as EventListener],
       [window, 'pointermove', onPointerMove as EventListener],
@@ -409,6 +454,7 @@ export const Ship3DCanvas: React.FC = () => {
       [canvas, 'wheel', onWheel as EventListener, { passive: false }],
       [canvas, 'webglcontextlost', onContextLost],
       [canvas, 'webglcontextrestored', onContextRestored],
+      [document, 'visibilitychange', onVisibilityChange],
     ];
     for (const [t, k, fn, op] of evs) t.addEventListener(k, fn, op);
 
@@ -446,7 +492,10 @@ export const Ship3DCanvas: React.FC = () => {
       gl.disable(gl.BLEND);
       gl.depthMask(true);
       gl.useProgram(shipProg);
-      gl.uniformMatrix4fv(uProjShip, false, proj);
+      if (projDirty) {
+        gl.uniformMatrix4fv(uProjShip, false, proj);
+        projDirty = false;
+      }
       gl.uniformMatrix4fv(uViewShip, false, view);
       gl.uniform3f(uCamShip, ex, ey, ez);
       gl.uniform1f(uAlphaShip, 1.0);
@@ -486,8 +535,9 @@ export const Ship3DCanvas: React.FC = () => {
     };
 
     const scheduleNext = () => {
-      if (disposed || reducedMotion) return;
+      if (disposed || reducedMotion || tabHidden) return;
       frameId = requestAnimationFrame((ts) => {
+        if (tabHidden || disposed) return;
         if (!isSoftwareGl || ts - lastDrawTs >= 50) {
           lastDrawTs = ts;
           drawFrame(ts);
@@ -497,7 +547,7 @@ export const Ship3DCanvas: React.FC = () => {
     };
 
     drawFrame(startTs);
-    if (!reducedMotion) {
+    if (!reducedMotion && !tabHidden) {
       scheduleNext();
     }
 
@@ -508,7 +558,8 @@ export const Ship3DCanvas: React.FC = () => {
       for (const [t, k, fn] of evs) t.removeEventListener(k, fn);
       for (const m of [hullGpu, radarGpu, propGpu, craneGpu, drumGpu, flagGpu, glassGpu]) {
         gl.deleteVertexArray(m.vao);
-        m.buffers.forEach((b) => gl.deleteBuffer(b));
+        gl.deleteBuffer(m.vbo);
+        gl.deleteBuffer(m.ibo);
       }
       gl.deleteProgram(shipProg);
       gl.getExtension('WEBGL_lose_context')?.loseContext();

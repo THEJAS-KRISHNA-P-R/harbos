@@ -40,34 +40,102 @@ const PAL: readonly (readonly [number, number, number, number, number])[] = [
 const c = (idx: number): Rgb => { const e = PAL[idx]!; return [e[0], e[1], e[2]]; };
 const rm = (idx: number): readonly [number, number] => { const e = PAL[idx]!; return [e[3], e[4]]; };
 type Pt = readonly [number, number, number];
-interface MeshAcc { pos: number[]; norm: number[]; col: number[]; mat: number[]; idx: number[]; parts: number; }
-const makeAcc = (): MeshAcc => ({ pos: [], norm: [], col: [], mat: [], idx: [], parts: 0 });
+interface MeshAcc {
+  pos: Float32Array;
+  norm: Float32Array;
+  col: Float32Array;
+  mat: Float32Array;
+  idx: Uint32Array;
+  vLen: number;
+  iLen: number;
+  parts: number;
+}
+
+const makeAcc = (initVerts = 256, initIdx = 768): MeshAcc => ({
+  pos: new Float32Array(initVerts * 3),
+  norm: new Float32Array(initVerts * 3),
+  col: new Float32Array(initVerts * 3),
+  mat: new Float32Array(initVerts * 3),
+  idx: new Uint32Array(initIdx),
+  vLen: 0,
+  iLen: 0,
+  parts: 0,
+});
+
+function growF32(src: Float32Array, needed: number): Float32Array {
+  let cap = src.length || 768;
+  while (cap < needed) cap *= 2;
+  const dst = new Float32Array(cap);
+  dst.set(src);
+  return dst;
+}
+
+function reserveVerts(acc: MeshAcc, addCount: number): void {
+  const needed = (acc.vLen + addCount) * 3;
+  if (needed > acc.pos.length) {
+    acc.pos = growF32(acc.pos, needed);
+    acc.norm = growF32(acc.norm, needed);
+    acc.col = growF32(acc.col, needed);
+    acc.mat = growF32(acc.mat, needed);
+  }
+}
+
+function reserveIndices(acc: MeshAcc, addCount: number): void {
+  const needed = acc.iLen + addCount;
+  if (needed > acc.idx.length) {
+    let cap = acc.idx.length || 768;
+    while (cap < needed) cap *= 2;
+    const dst = new Uint32Array(cap);
+    dst.set(acc.idx);
+    acc.idx = dst;
+  }
+}
 
 function toSubMesh(acc: MeshAcc, pivot: Pt): ShipSubMesh {
+  const vEnd = acc.vLen * 3;
   return {
-    positions: new Float32Array(acc.pos),
-    normals: new Float32Array(acc.norm),
-    colors: new Float32Array(acc.col),
-    matProps: new Float32Array(acc.mat),
-    indices: new Uint32Array(acc.idx),
+    positions: acc.pos.subarray(0, vEnd),
+    normals: acc.norm.subarray(0, vEnd),
+    colors: acc.col.subarray(0, vEnd),
+    matProps: acc.mat.subarray(0, vEnd),
+    indices: acc.idx.subarray(0, acc.iLen),
     pivot,
   };
+}
+
+let scratchNorm = new Float32Array(2048 * 3);
+
+function pushVert(
+  acc: MeshAcc,
+  x: number, y: number, z: number,
+  nx: number, ny: number, nz: number,
+  cr: number, cg: number, cb: number,
+  rough: number, metal: number, emis: number
+): void {
+  const o = acc.vLen * 3;
+  acc.pos[o] = x; acc.pos[o + 1] = y; acc.pos[o + 2] = z;
+  acc.norm[o] = nx; acc.norm[o + 1] = ny; acc.norm[o + 2] = nz;
+  acc.col[o] = cr; acc.col[o + 1] = cg; acc.col[o + 2] = cb;
+  acc.mat[o] = rough; acc.mat[o + 1] = metal; acc.mat[o + 2] = emis;
+  acc.vLen++;
 }
 
 function pushTri(acc: MeshAcc, a: Pt, b: Pt, d: Pt, col: Rgb, rough: number, metal: number, emis = 0): void {
   const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
   const vx = d[0] - a[0], vy = d[1] - a[1], vz = d[2] - a[2];
   let nx = uy * vz - uz * vy, ny = uz * vx - ux * vz, nz = ux * vy - uy * vx;
-  const len = Math.hypot(nx, ny, nz) || 1;
-  nx /= len; ny /= len; nz /= len;
-  const base = acc.pos.length / 3;
-  for (const p of [a, b, d]) {
-    acc.pos.push(p[0], p[1], p[2]);
-    acc.norm.push(nx, ny, nz);
-    acc.col.push(col[0], col[1], col[2]);
-    acc.mat.push(rough, metal, emis);
-  }
-  acc.idx.push(base, base + 1, base + 2);
+  const inv = 1 / (Math.hypot(nx, ny, nz) || 1);
+  nx *= inv; ny *= inv; nz *= inv;
+  reserveVerts(acc, 3);
+  reserveIndices(acc, 3);
+  const base = acc.vLen;
+  const cr = col[0], cg = col[1], cb = col[2];
+  pushVert(acc, a[0], a[1], a[2], nx, ny, nz, cr, cg, cb, rough, metal, emis);
+  pushVert(acc, b[0], b[1], b[2], nx, ny, nz, cr, cg, cb, rough, metal, emis);
+  pushVert(acc, d[0], d[1], d[2], nx, ny, nz, cr, cg, cb, rough, metal, emis);
+  const ii = acc.iLen;
+  acc.idx[ii] = base; acc.idx[ii + 1] = base + 1; acc.idx[ii + 2] = base + 2;
+  acc.iLen = ii + 3;
 }
 
 function pushQuad(acc: MeshAcc, a: Pt, b: Pt, d: Pt, e: Pt, col: Rgb, r: number, m: number, em = 0): void {
@@ -95,11 +163,21 @@ function pushSmoothGrid(
   if (rows < 2 || cols < 2) return;
 
   const total = rows * cols;
-  const nAccum = new Float64Array(total * 3);
-  const triList: number[] = [];
+  const nLen3 = total * 3;
+  if (scratchNorm.length < nLen3) {
+    scratchNorm = new Float32Array(nLen3 * 2);
+  }
+  scratchNorm.fill(0, 0, nLen3);
 
   const rLimit = wrapRows ? rows : rows - 1;
   const cLimit = wrapCols ? cols : cols - 1;
+  const base = acc.vLen;
+
+  reserveVerts(acc, total);
+  reserveIndices(acc, rLimit * cLimit * 6);
+
+  const idx = acc.idx;
+  let iLen = acc.iLen;
 
   const addFace = (ia: number, ib: number, ic: number, pa: Pt, pb: Pt, pc: Pt) => {
     const ux = pb[0] - pa[0], uy = pb[1] - pa[1], uz = pb[2] - pa[2];
@@ -109,52 +187,63 @@ function pushSmoothGrid(
     if (len < 1e-8) return;
     const inv = 1 / len;
     const fnx = nx * inv, fny = ny * inv, fnz = nz * inv;
-    for (const vi of [ia, ib, ic]) {
-      nAccum[vi * 3]! += fnx;
-      nAccum[vi * 3 + 1]! += fny;
-      nAccum[vi * 3 + 2]! += fnz;
-    }
-    triList.push(ia, ib, ic);
+    const oa = ia * 3, ob = ib * 3, oc = ic * 3;
+    scratchNorm[oa]! += fnx; scratchNorm[oa + 1]! += fny; scratchNorm[oa + 2]! += fnz;
+    scratchNorm[ob]! += fnx; scratchNorm[ob + 1]! += fny; scratchNorm[ob + 2]! += fnz;
+    scratchNorm[oc]! += fnx; scratchNorm[oc + 1]! += fny; scratchNorm[oc + 2]! += fnz;
+    idx[iLen++] = base + ia;
+    idx[iLen++] = base + ib;
+    idx[iLen++] = base + ic;
   };
 
   for (let r = 0; r < rLimit; r++) {
     const nr = (r + 1) % rows;
+    const rowR = grid[r]!;
+    const rowNR = grid[nr]!;
+    const rOff = r * cols;
+    const nrOff = nr * cols;
     for (let k = 0; k < cLimit; k++) {
       const nc = (k + 1) % cols;
-      const i00 = r * cols + k;
-      const i10 = nr * cols + k;
-      const i11 = nr * cols + nc;
-      const i01 = r * cols + nc;
-      const p00 = grid[r]![k]!;
-      const p10 = grid[nr]![k]!;
-      const p11 = grid[nr]![nc]!;
-      const p01 = grid[r]![nc]!;
+      const i00 = rOff + k;
+      const i10 = nrOff + k;
+      const i11 = nrOff + nc;
+      const i01 = rOff + nc;
+      const p00 = rowR[k]!;
+      const p10 = rowNR[k]!;
+      const p11 = rowNR[nc]!;
+      const p01 = rowR[nc]!;
       addFace(i00, i10, i11, p00, p10, p11);
       addFace(i00, i11, i01, p00, p11, p01);
     }
   }
+  acc.iLen = iLen;
 
-  const base = acc.pos.length / 3;
+  const baseCr = col[0], baseCg = col[1], baseCb = col[2];
   for (let r = 0; r < rows; r++) {
+    const rowR = grid[r]!;
+    const rOff = r * cols;
     for (let k = 0; k < cols; k++) {
-      const p = grid[r]![k]!;
-      const vi = r * cols + k;
-      let nx = nAccum[vi * 3]!, ny = nAccum[vi * 3 + 1]!, nz = nAccum[vi * 3 + 2]!;
+      const p = rowR[k]!;
+      const vo = (rOff + k) * 3;
+      let nx = scratchNorm[vo]!, ny = scratchNorm[vo + 1]!, nz = scratchNorm[vo + 2]!;
       let nLen = Math.hypot(nx, ny, nz);
       if (nLen < 1e-6) {
         nx = 0; ny = 1; nz = 0; nLen = 1;
       }
-      const vc = colFn ? colFn(r, k) : col;
-      acc.pos.push(p[0], p[1], p[2]);
-      acc.norm.push(nx / nLen, ny / nLen, nz / nLen);
-      acc.col.push(vc[0], vc[1], vc[2]);
-      acc.mat.push(rough, metal, emis);
+      const inv = 1 / nLen;
+      if (colFn) {
+        const vc = colFn(r, k);
+        pushVert(acc, p[0], p[1], p[2], nx * inv, ny * inv, nz * inv, vc[0], vc[1], vc[2], rough, metal, emis);
+      } else {
+        pushVert(acc, p[0], p[1], p[2], nx * inv, ny * inv, nz * inv, baseCr, baseCg, baseCb, rough, metal, emis);
+      }
     }
   }
-  for (let i = 0; i < triList.length; i++) {
-    acc.idx.push(base + triList[i]!);
-  }
 }
+
+const BOX_FACES: readonly (readonly [number, number, number, number])[] = [
+  [0, 1, 2, 3], [4, 5, 6, 7], [3, 2, 6, 5], [4, 7, 1, 0], [1, 7, 6, 2], [4, 0, 3, 5],
+];
 
 function addBox(
   acc: MeshAcc, cx: number, cy: number, cz: number, sx: number, sy: number, sz: number,
@@ -162,18 +251,19 @@ function addBox(
 ): void {
   acc.parts++;
   const hx = sx * 0.5, hy = sy * 0.5, hz = sz * 0.5;
-  const raw: readonly Pt[] = [
-    [-hx, -hy, hz], [hx, -hy, hz], [hx, hy, hz], [-hx, hy, hz],
-    [-hx, -hy, -hz], [-hx, hy, -hz], [hx, hy, -hz], [hx, -hy, -hz],
-  ];
   const cxR = Math.cos(rx), sxR = Math.sin(rx), cyR = Math.cos(ry), syR = Math.sin(ry), czR = Math.cos(rz), szR = Math.sin(rz);
-  const v = raw.map(([x, y, z]): Pt => {
+  const xf = (x: number, y: number, z: number): Pt => {
     const x1 = x * czR - y * szR, y1 = x * szR + y * czR;
     const y2 = y1 * cxR - z * sxR, z2 = y1 * sxR + z * cxR;
     return [x1 * cyR + z2 * syR + cx, y2 + cy, -x1 * syR + z2 * cyR + cz];
-  }) as Pt[];
-  for (const [a, b, d, e] of [[0, 1, 2, 3], [4, 5, 6, 7], [3, 2, 6, 5], [4, 7, 1, 0], [1, 7, 6, 2], [4, 0, 3, 5]] as const) {
-    pushQuad(acc, v[a]!, v[b]!, v[d]!, v[e]!, col, rough, metal, emis);
+  };
+  const v: [Pt, Pt, Pt, Pt, Pt, Pt, Pt, Pt] = [
+    xf(-hx, -hy, hz), xf(hx, -hy, hz), xf(hx, hy, hz), xf(-hx, hy, hz),
+    xf(-hx, -hy, -hz), xf(-hx, hy, -hz), xf(hx, hy, -hz), xf(hx, -hy, -hz),
+  ];
+  for (let i = 0; i < 6; i++) {
+    const f = BOX_FACES[i]!;
+    pushQuad(acc, v[f[0]]!, v[f[1]]!, v[f[2]]!, v[f[3]]!, col, rough, metal, emis);
   }
 }
 
@@ -999,7 +1089,13 @@ function buildPropeller(propAcc: MeshAcc): void {
 }
 
 export function createShipAssembly(): ShipAssembly {
-  const hullAcc = makeAcc(), glassAcc = makeAcc(), radarAcc = makeAcc(), propAcc = makeAcc(), craneAcc = makeAcc(), drumAcc = makeAcc(), flagAcc = makeAcc();
+  const hullAcc = makeAcc(112000, 480000);
+  const glassAcc = makeAcc(128, 144);
+  const radarAcc = makeAcc(256, 768);
+  const propAcc = makeAcc(1024, 4096);
+  const craneAcc = makeAcc(4096, 20000);
+  const drumAcc = makeAcc(4096, 20000);
+  const flagAcc = makeAcc(96, 128);
   buildHull(hullAcc);
   buildSuperstructure(hullAcc, glassAcc);
   buildTrawlerGear(hullAcc, craneAcc, drumAcc);

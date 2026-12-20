@@ -4,6 +4,7 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import path from 'node:path';
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createInterface } from 'node:readline';
+import { gzipSync } from 'node:zlib';
 
 const ROOT_DIR = process.cwd();
 const BIN_DIR = path.join(ROOT_DIR, 'backend', 'bin');
@@ -165,6 +166,17 @@ const MIME_TYPES: Record<string, string> = {
   '.ttf': 'font/ttf',
 };
 
+const COMPRESSIBLE_EXTS = new Set(['.html', '.js', '.mjs', '.css', '.json', '.svg']);
+
+interface CachedStaticAsset {
+  raw: Buffer;
+  gzip: Buffer | null;
+  contentType: string;
+  cacheControl: string;
+}
+
+const staticAssetCache = new Map<string, CachedStaticAsset>();
+
 function serveStaticDist(req: IncomingMessage, res: ServerResponse): void {
   const distDir = path.join(ROOT_DIR, 'dist');
   const reqPath = (req.url ?? '/').split('?')[0] ?? '/';
@@ -174,11 +186,38 @@ function serveStaticDist(req: IncomingMessage, res: ServerResponse): void {
     filePath = path.join(distDir, 'index.html');
   }
   const ext = path.extname(filePath).toLowerCase();
-  res.writeHead(200, {
-    'Content-Type': MIME_TYPES[ext] ?? 'application/octet-stream',
-    'Cache-Control': ext === '.html' ? 'no-cache' : 'public, max-age=31536000, immutable',
-  });
-  res.end(readFileSync(filePath));
+  const isHtml = ext === '.html';
+  let asset = !isHtml ? staticAssetCache.get(filePath) : undefined;
+  if (!asset) {
+    const raw = readFileSync(filePath);
+    const compressible = COMPRESSIBLE_EXTS.has(ext) && raw.length >= 1024;
+    asset = {
+      raw,
+      gzip: compressible ? gzipSync(raw, { level: 6 }) : null,
+      contentType: MIME_TYPES[ext] ?? 'application/octet-stream',
+      cacheControl: isHtml ? 'no-cache' : 'public, max-age=31536000, immutable',
+    };
+    if (!isHtml && staticAssetCache.size < 256) {
+      staticAssetCache.set(filePath, asset);
+    }
+  }
+  const acceptGzip = /\bgzip\b/i.test(String(req.headers['accept-encoding'] ?? ''));
+  const useGzip = Boolean(asset.gzip && acceptGzip);
+  const body = useGzip ? asset.gzip! : asset.raw;
+  const headers: Record<string, string | number> = {
+    'Content-Type': asset.contentType,
+    'Cache-Control': asset.cacheControl,
+    'Content-Length': body.length,
+    'X-Content-Type-Options': 'nosniff',
+  };
+  if (asset.gzip) {
+    headers['Vary'] = 'Accept-Encoding';
+  }
+  if (useGzip) {
+    headers['Content-Encoding'] = 'gzip';
+  }
+  res.writeHead(200, headers);
+  res.end(body);
 }
 
 async function main(): Promise<void> {
