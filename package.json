@@ -29,10 +29,11 @@
     "check:contrast": "tsx scripts/check-contrast.ts",
     "check:budget": "tsx scripts/check-budget.ts",
     "check:deploy": "tsx scripts/check-deploy.ts",
+    "check:migrations": "tsx scripts/check-migrations.ts",
     "check:i18n": "tsx scripts/check-i18n.ts",
-    "check:fast": "tsx scripts/check-lockfile.ts && tsc --noEmit && tsx scripts/check-i18n.ts && tsx scripts/check-boundaries.ts && tsx scripts/check-contrast.ts && tsx scripts/check-deploy.ts && tsx --test tests/unit/*.test.ts",
+    "check:fast": "tsx scripts/check-lockfile.ts && tsx scripts/check-migrations.ts && tsc --noEmit && tsx scripts/check-i18n.ts && tsx scripts/check-boundaries.ts && tsx scripts/check-contrast.ts && tsx scripts/check-deploy.ts && tsx --test tests/unit/*.test.ts",
     "ci:local": "bash scripts/ci-local.sh",
-    "check": "tsx scripts/check-lockfile.ts && tsc --noEmit && tsx scripts/check-i18n.ts && ! grep -rnE \"catch\\s*(\\([^)]*\\))?\\s*\\{\\s*(//[^\\n]*)?\\s*\\}\" tests scripts src && npm run test:go && tsx --test tests/unit/*.test.ts && tsx scripts/check-boundaries.ts && tsx scripts/check-deploy.ts && tsx scripts/check-contrast.ts && npm run build && tsx scripts/check-budget.ts"
+    "check": "tsx scripts/check-lockfile.ts && tsx scripts/check-migrations.ts && tsc --noEmit && tsx scripts/check-i18n.ts && ! grep -rnE \"catch\\s*(\\([^)]*\\))?\\s*\\{\\s*(//[^\\n]*)?\\s*\\}\" tests scripts src && npm run test:go && tsx --test tests/unit/*.test.ts && tsx scripts/check-boundaries.ts && tsx scripts/check-deploy.ts && tsx scripts/check-contrast.ts && npm run build && tsx scripts/check-budget.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.15",

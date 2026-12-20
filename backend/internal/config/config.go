@@ -47,6 +47,14 @@ type Config struct {
 	StaticDir                string
 	BankVerificationProvider string
 	TrustProxy               int
+	UnsoldSweepDryRun        bool
+	AnchorKeyID              string
+	AnchorEd25519PrivateKey  string
+	AnchorEd25519PublicKey   string
+	AnchorBucketURL          string
+	AnchorSinkAuthToken      string
+	AnchorWebhookURL         string
+	AnchorWebhookSecret      string
 }
 
 func randomHex(n int) string {
@@ -103,6 +111,12 @@ func Parse(getenv func(string) string) (Config, error) {
 	}
 	if isProd && otpDevEcho {
 		return Config{}, errors.New("OTP_DEV_ECHO=true is forbidden in production")
+	}
+
+	// Default dry-run=true so activating the fixed unsold-lot sweep never mutates live rows until explicitly opted in.
+	unsoldSweepDryRun := true
+	if raw := strings.ToLower(strings.TrimSpace(getenv("UNSOLD_SWEEP_DRY_RUN"))); raw != "" {
+		unsoldSweepDryRun = raw == "true" || raw == "1"
 	}
 
 	jwtSecret := get("JWT_ACCESS_SECRET", get("JWT_SECRET", ""))
@@ -173,6 +187,14 @@ func Parse(getenv func(string) string) (Config, error) {
 		StaticDir:                get("STATIC_DIR", "dist"),
 		BankVerificationProvider: bankVerifProvider,
 		TrustProxy:               trustProxy,
+		UnsoldSweepDryRun:        unsoldSweepDryRun,
+		AnchorKeyID:              get("ANCHOR_KEY_ID", "ed25519-primary"),
+		AnchorEd25519PrivateKey:  get("ANCHOR_ED25519_PRIVATE_KEY", ""),
+		AnchorEd25519PublicKey:   get("ANCHOR_ED25519_PUBLIC_KEY", ""),
+		AnchorBucketURL:          strings.TrimRight(get("ANCHOR_BUCKET_URL", ""), "/"),
+		AnchorSinkAuthToken:      get("ANCHOR_SINK_AUTH_TOKEN", ""),
+		AnchorWebhookURL:         get("ANCHOR_WEBHOOK_URL", ""),
+		AnchorWebhookSecret:      get("ANCHOR_WEBHOOK_SECRET", ""),
 	}
 
 	if err := validate(cfg); err != nil {
@@ -310,6 +332,12 @@ func validate(cfg Config) error {
 			if !strings.HasPrefix(cfg.WhatsAppAPIBaseURL, "https://") {
 				return errors.New("WHATSAPP_API_BASE_URL must use https:// in production")
 			}
+		}
+		if cfg.AnchorBucketURL != "" && !strings.HasPrefix(cfg.AnchorBucketURL, "https://") && !strings.HasPrefix(cfg.AnchorBucketURL, "file://") {
+			return errors.New("ANCHOR_BUCKET_URL must use https:// or file:// in production")
+		}
+		if cfg.AnchorWebhookURL != "" && !strings.HasPrefix(cfg.AnchorWebhookURL, "https://") {
+			return errors.New("ANCHOR_WEBHOOK_URL must use https:// in production")
 		}
 	}
 	if cfg.WhatsAppProvider == "meta_cloud" || cfg.WhatsAppProvider == "whatsapp_cloud" {

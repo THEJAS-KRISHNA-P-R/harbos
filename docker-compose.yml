@@ -74,6 +74,7 @@ services:
       DATABASE_URL: postgres://harbour_app:harbour_app_dev_password@postgres:5432/harbouros?sslmode=disable
       DATABASE_PLATFORM_URL: postgres://harbour_platform:harbour_platform_dev_password@postgres:5432/harbouros?sslmode=disable
       RLS_PLATFORM_MODE: bypassrls
+      UNSOLD_SWEEP_DRY_RUN: "true"
       OTP_DEV_ECHO: "true"
       DEMO_MODE: "true"
       SMS_PROVIDER: "console"
@@ -91,3 +92,46 @@ services:
         limits:
           cpus: "0.5"
           memory: 256M
+
+  # Hourly external ledger anchoring job (self-hosted local write-once dir; mount Ed25519 private key ONLY here)
+  anchor-ledger:
+    build: .
+    profiles: ["ops"]
+    entrypoint: ["/usr/local/bin/harbourctl"]
+    command: ["anchor-ledger"]
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgres://harbour_app:harbour_app_dev_password@postgres:5432/harbouros?sslmode=disable
+      DATABASE_PLATFORM_URL: postgres://harbour_platform:harbour_platform_dev_password@postgres:5432/harbouros?sslmode=disable
+      ANCHOR_KEY_ID: ${ANCHOR_KEY_ID:-ed25519-dev}
+      ANCHOR_ED25519_PRIVATE_KEY: ${ANCHOR_ED25519_PRIVATE_KEY:-}
+      ANCHOR_BUCKET_URL: file:///var/lib/harbouros/anchors
+    volumes:
+      - anchors:/var/lib/harbouros/anchors
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  # Nightly verification job (uses ONLY the Ed25519 public key)
+  verify-ledger:
+    build: .
+    profiles: ["ops"]
+    entrypoint: ["/usr/local/bin/harbourctl"]
+    command: ["verify-ledger", "--all-tenants", "--require-anchor"]
+    environment:
+      APP_ENV: development
+      DATABASE_URL: postgres://harbour_app:harbour_app_dev_password@postgres:5432/harbouros?sslmode=disable
+      DATABASE_PLATFORM_URL: postgres://harbour_platform:harbour_platform_dev_password@postgres:5432/harbouros?sslmode=disable
+      ANCHOR_ED25519_PUBLIC_KEY: ${ANCHOR_ED25519_PUBLIC_KEY:-}
+      ANCHOR_BUCKET_URL: file:///var/lib/harbouros/anchors
+    volumes:
+      - anchors:/var/lib/harbouros/anchors:ro
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+volumes:
+  anchors:
+

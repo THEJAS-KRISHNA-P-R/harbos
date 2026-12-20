@@ -21,12 +21,24 @@ const migrationAdvisoryLockID int64 = 7821042021
 // AllDomainSchemas enumerates all 6 PostgreSQL schemas with tenant-scoped RLS tables.
 var AllDomainSchemas = []string{"core", "harbour", "auction", "ledger", "sync", "payments"}
 
-// Pools manages separate PgBouncer-safe pools for harbour_app (NOBYPASSRLS),
-// harbour_platform (cross-tenant admin/migrations/outbox), and optional read replica.
+// Pools manages separate pools for harbour_app (NOBYPASSRLS, PgBouncer transaction-mode safe),
+// harbour_platform (cross-tenant admin/migrations/outbox — MUST be a DIRECT Postgres connection,
+// never behind a transaction-mode pooler, because worker/scheduler.go uses session advisory locks),
+// and an optional read replica.
 type Pools struct {
 	App      *pgxpool.Pool
 	Platform *pgxpool.Pool
 	Read     *pgxpool.Pool
+}
+
+// ValidatePlatformDirectURL reports an error if a DATABASE_PLATFORM_URL explicitly enables
+// transaction-mode pooling flags incompatible with session-level pg_try_advisory_lock.
+func ValidatePlatformDirectURL(platformURL string) error {
+	lower := strings.ToLower(strings.TrimSpace(platformURL))
+	if strings.Contains(lower, "pgbouncer=true") || strings.Contains(lower, "pool_mode=transaction") {
+		return errors.New("DATABASE_PLATFORM_URL must be a direct PostgreSQL connection (not transaction-mode PgBouncer) because worker advisory locks are session-scoped")
+	}
+	return nil
 }
 
 type PoolStatsSnapshot struct {
@@ -81,6 +93,10 @@ func Connect(ctx context.Context, appURL, platformURL, readURL string) (*Pools, 
 
 	platPool := appPool
 	if platformURL != "" && platformURL != appURL {
+		if err := ValidatePlatformDirectURL(platformURL); err != nil {
+			appPool.Close()
+			return nil, err
+		}
 		platCfg, err := pgxpool.ParseConfig(platformURL)
 		if err != nil {
 			appPool.Close()
@@ -297,44 +313,9 @@ func RunMigrations(ctx context.Context, platformPool *pgxpool.Pool, dir string) 
 	return applied, len(migs), nil
 }
 
-// ApplyOwnerRLSMode grants schema privileges and transfers ownership of all tables across
-// all 6 domain schemas (including payments) to harbour_platform for Cloud SQL owner mode.
-func ApplyOwnerRLSMode(ctx context.Context, platformPool *pgxpool.Pool) error {
-	for _, s := range AllDomainSchemas {
-		if _, err := platformPool.Exec(ctx, fmt.Sprintf(`GRANT ALL ON SCHEMA %s TO harbour_platform`, pgx.Identifier{s}.Sanitize())); err != nil {
-			return fmt.Errorf("grant schema %s: %w", s, err)
-		}
-	}
-	rows, err := platformPool.Query(ctx, `
-		SELECT schemaname, tablename
-		FROM pg_tables
-		WHERE schemaname = ANY($1::text[])
-		ORDER BY schemaname, tablename`, AllDomainSchemas)
-	if err != nil {
-		return err
-	}
-	defer rows.Close()
-
-	type tbl struct{ s, t string }
-	var tables []tbl
-	for rows.Next() {
-		var x tbl
-		if err := rows.Scan(&x.s, &x.t); err != nil {
-			return err
-		}
-		tables = append(tables, x)
-	}
-	if err := rows.Err(); err != nil {
-		return err
-	}
-	for _, x := range tables {
-		fq := pgx.Identifier{x.s, x.t}.Sanitize()
-		if _, err := platformPool.Exec(ctx, `ALTER TABLE `+fq+` OWNER TO harbour_platform`); err != nil {
-			return err
-		}
-		if _, err := platformPool.Exec(ctx, `ALTER TABLE `+fq+` NO FORCE ROW LEVEL SECURITY`); err != nil {
-			return err
-		}
-	}
-	return nil
+// ApplyOwnerRLSMode has been removed by migration 023 (Option 1).
+// harbour_platform must never own domain tables or run with NO FORCE ROW LEVEL SECURITY.
+// Use `harbourctl migrate` with harbour_owner credentials instead.
+func ApplyOwnerRLSMode(_ context.Context, _ *pgxpool.Pool) error {
+	return errors.New("apply-owner-rls has been removed: migration 023 keeps harbour_owner as sole owner with FORCE ROW LEVEL SECURITY and explicit TO harbour_platform policies; see docs/DB.md")
 }

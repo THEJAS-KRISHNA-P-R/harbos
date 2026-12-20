@@ -138,9 +138,10 @@ func TestPhaseG3_Payouts_Webhooks_BonusEscrow_DLT_GST_SaaS_And_Reports(t *testin
 		lid := l["lotId"].(string)
 		_, _ = doJSON(t, handler, http.MethodPost, "/api/v1/lots/"+lid+"/inspect", adminTok, map[string]any{"grade": "A_EXPORT"})
 		_, _ = doJSON(t, handler, http.MethodPost, "/api/v1/auction/floors/"+floorAID+"/active-lot", auctTok, map[string]any{"lotId": lid, "auctionMode": "PHYSICAL_SHOUT"})
+		_, floorView := doJSON(t, handler, http.MethodGet, "/api/v1/auction/floor?floorId="+floorAID, auctTok, nil)
 		c, alc := doJSON(t, handler, http.MethodPost, "/api/v1/lots/"+lid+"/allocate", auctTok, map[string]any{
 			"floorId": floorAID, "auctioneerLicenceId": lic["licenceId"], "buyerId": buyerID,
-			"boxesAllocated": 10, "pricePerKgPaise": 50000, "idempotencyKey": idem,
+			"boxesAllocated": 10, "pricePerKgPaise": 50000, "fencingToken": floorView["fencingToken"], "idempotencyKey": idem,
 		})
 		if c != http.StatusCreated {
 			t.Fatalf("sell lot failed: %d %v", c, alc)

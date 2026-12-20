@@ -150,3 +150,50 @@ func TestParseTrustProxy(t *testing.T) {
 		}
 	}
 }
+
+func TestParseUnsoldSweepDryRunAndAnchorURLs(t *testing.T) {
+	// Default MUST be true (fail-safe dry-run before enabling live carry-over mutation)
+	cfg, err := Parse(mapEnv(map[string]string{"APP_ENV": "test"}))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !cfg.UnsoldSweepDryRun {
+		t.Fatalf("expected UnsoldSweepDryRun to default to true")
+	}
+
+	// Explicit false disables dry-run
+	cfgFalse, err := Parse(mapEnv(map[string]string{"APP_ENV": "test", "UNSOLD_SWEEP_DRY_RUN": "false"}))
+	if err != nil {
+		t.Fatalf("unexpected error parsing UNSOLD_SWEEP_DRY_RUN=false: %v", err)
+	}
+	if cfgFalse.UnsoldSweepDryRun {
+		t.Fatalf("expected UnsoldSweepDryRun=false when explicitly disabled")
+	}
+
+	// Production accepts https:// and file:// anchor bucket URLs, rejects http://
+	okHTTPS := validProdEnv()
+	okHTTPS["ANCHOR_BUCKET_URL"] = "https://storage.googleapis.com/harbouros-anchors"
+	okHTTPS["ANCHOR_WEBHOOK_URL"] = "https://hooks.example.com/anchors"
+	if _, err := Parse(mapEnv(okHTTPS)); err != nil {
+		t.Fatalf("expected https anchor URLs to pass in production, got %v", err)
+	}
+
+	okFile := validProdEnv()
+	okFile["ANCHOR_BUCKET_URL"] = "file:///var/lib/harbouros/anchors"
+	if _, err := Parse(mapEnv(okFile)); err != nil {
+		t.Fatalf("expected file:// anchor bucket URL to pass in production, got %v", err)
+	}
+
+	badBucket := validProdEnv()
+	badBucket["ANCHOR_BUCKET_URL"] = "http://insecure.example.com/anchors"
+	if _, err := Parse(mapEnv(badBucket)); err == nil {
+		t.Fatalf("expected http:// ANCHOR_BUCKET_URL to fail in production")
+	}
+
+	badHook := validProdEnv()
+	badHook["ANCHOR_WEBHOOK_URL"] = "http://insecure.example.com/webhook"
+	if _, err := Parse(mapEnv(badHook)); err == nil {
+		t.Fatalf("expected http:// ANCHOR_WEBHOOK_URL to fail in production")
+	}
+}
+

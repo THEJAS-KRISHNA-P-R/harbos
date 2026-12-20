@@ -67,11 +67,9 @@ docker compose -f docker-compose.prod.example.yml exec postgres \
   -c "ALTER ROLE harbour_platform WITH PASSWORD '<platform-pw>';"
 ```
 
-If using managed PostgreSQL with `RLS_PLATFORM_MODE=owner`, run once after migrations:
-```bash
-docker compose -f docker-compose.prod.example.yml --profile ops run --rm \
-  --entrypoint /usr/local/bin/harbourctl migrate apply-owner-rls
-```
+Migration `023` automatically enforces `harbour_owner` ownership, `FORCE ROW LEVEL SECURITY`, and explicit `TO harbour_platform` policies (see `docs/DB.md`). **`harbourctl apply-owner-rls` has been removed** and refuses to run. For managed Postgres (Cloud SQL/RDS) prerequisite grants before running migration `023`, follow `docs/DB.md` Section 3.
+
+**Worker rollout (`UNSOLD_SWEEP_DRY_RUN`):** `harbouros-worker` ships with `UNSOLD_SWEEP_DRY_RUN=true`. After deploying, inspect `unsold_sweep_dry_run` log entries for at least one IST business-day rollover to verify the matched `OPEN_FOR_AUCTION` / `PARTIALLY_SOLD` counts before setting `UNSOLD_SWEEP_DRY_RUN=false`.
 
 ## 4. Verify Refuse-to-Boot Controls (Optional Sanity Check)
 ```bash
@@ -108,12 +106,23 @@ harbour.example.gov.in {
 ```
 Match `TRUST_PROXY=1` in `.env` for a single proxy hop (e.g., Caddy directly in front of `harbouros-api`), or `TRUST_PROXY=2` if behind a CDN + Caddy.
 
-## 8. Verify Ledger Integrity & Rollback
+## 8. Scheduled Ledger Anchoring & Verification (Cloud Run Jobs & Compose)
+
+Mount **`ANCHOR_ED25519_PRIVATE_KEY`** ONLY on the `anchor-ledger` job (never on the DB host, API, or worker). `verify-ledger` uses only **`ANCHOR_ED25519_PUBLIC_KEY`**.
+
+**Google Cloud Run Jobs + Cloud Scheduler:**
+- Migration job (`deploy/cloud-run-job-migrate.yaml`): ONLY workload holding `harbouros-database-owner-url` (`harbour_owner`).
+- Hourly anchor (`deploy/cloud-run-job-anchor.yaml`): Trigger via Cloud Scheduler at `0 * * * *` (UTC). Writes signed JSON objects to the retention-locked bucket (`ANCHOR_BUCKET_URL`) first, then appends to `ledger.anchor_events`.
+- Nightly verifier (`deploy/cloud-run-job-verify.yaml`): Trigger via Cloud Scheduler at `30 20 * * *` (UTC / `02:00 IST`). Runs `harbourctl verify-ledger --all-tenants --require-anchor`.
+
+**Docker Compose equivalents (self-hosted):**
 ```bash
-# Verify hash chain for a tenant
-docker compose -f docker-compose.prod.example.yml --profile ops run --rm \
-  --entrypoint /usr/local/bin/harbourctl migrate \
-  verify-ledger --tenant "<tenant-id>"
+# Hourly via cron / systemd timer
+docker compose -f docker-compose.prod.example.yml --profile ops run --rm anchor-ledger
+
+# Nightly via cron / systemd timer
+docker compose -f docker-compose.prod.example.yml --profile ops run --rm verify-ledger
 ```
 
-**Rollback:** Migrations are forward-only and immutable. To roll back the application binary, redeploy the previous image tag and restart `harbouros-api` and `harbouros-worker`. Never edit applied migrations or truncate `ledger.journals` / `ledger.entries`.
+**Rollback:** Migrations are forward-only and immutable. To roll back the application binary, redeploy the previous image tag and restart `harbouros-api` and `harbouros-worker`. Never edit applied migrations or truncate `ledger.journals`, `ledger.entries`, or `ledger.anchor_events`. See `docs/DB.md` for full pre-flight SQL, PITR settings, and restore procedure.
+

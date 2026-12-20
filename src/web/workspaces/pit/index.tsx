@@ -382,6 +382,15 @@ export const PitWorkspace: React.FC<{
 
   const handleConfirmAllocation = async (): Promise<void> => {
     if (!currentLot) return;
+    const resolvedFencingToken = Number(fencingToken) || Number(liveSessionToken) || 0;
+    if (!Number.isInteger(resolvedFencingToken) || resolvedFencingToken <= 0) {
+      setFeedback({
+        tone: 'danger',
+        title: 'Active session lease required',
+        msg: 'Refresh the auction floor to acquire a valid fencing token before allocating.',
+      });
+      return;
+    }
     setSubmitting(true);
     setFeedback(null);
 
@@ -408,7 +417,7 @@ export const PitWorkspace: React.FC<{
           buyerId: selectedBuyerId,
           boxesRequested: Math.max(1, Number(boxesRequested) || 1),
           pricePerKgPaise: pricePerKgPaise.toString(),
-          fencingToken: Number(fencingToken) || Number(liveSessionToken) || 1,
+          fencingToken: resolvedFencingToken,
           governmentPermissionRef:
             auctionMode === 'HMS_DIRECT_TAKEOVER' ? govPermissionRef : undefined,
         },

@@ -67,6 +67,9 @@ jobs:
       - name: Production Dependency Vulnerability Audit
         run: npm audit --omit=dev --audit-level=high
 
+      - name: SQL Migration Safety Lint (Task G)
+        run: npx tsx scripts/check-migrations.ts
+
       - name: Go Vet, Build, Race Tests, govulncheck & golangci-lint (Real Postgres 16)
         env:
           DATABASE_URL_TEST: postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_test?sslmode=disable
@@ -82,7 +85,7 @@ jobs:
           DATABASE_URL_TEST: postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_test?sslmode=disable
         run: npm run check
 
-      - name: Run Migrations Against PostgreSQL 16 Service Container (Owner Role)
+      - name: Run Migrations & N-1 Upgrade Test Against PostgreSQL 16 (Owner Role)
         env:
           APP_ENV: development
           DATABASE_URL: postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_test?sslmode=disable
@@ -90,6 +93,25 @@ jobs:
           HARBOUR_APP_PASSWORD: test_app_password_harbour_secret_2026
           HARBOUR_PLATFORM_PASSWORD: test_platform_password_harbour_secret_2026
         run: |
+          set -euo pipefail
+          # N-1 upgrade check: apply 001..022 to a scratch database, then upgrade to 001..026
+          psql "postgresql://postgres:postgrespassword@127.0.0.1:5432/postgres?sslmode=disable" -v ON_ERROR_STOP=1 \
+            -c "DROP DATABASE IF EXISTS harbouros_upgrade_test;" \
+            -c "CREATE DATABASE harbouros_upgrade_test;"
+          TMP_MIG="$(mktemp -d)"
+          for f in db/migrations/00*.sql db/migrations/01*.sql db/migrations/02[0-2]*.sql; do
+            cp "$f" "$TMP_MIG/"
+          done
+          DATABASE_URL="postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_upgrade_test?sslmode=disable" \
+          DATABASE_PLATFORM_URL="postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_upgrade_test?sslmode=disable" \
+            backend/bin/harbourctl migrate --dir "$TMP_MIG"
+          DATABASE_URL="postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_upgrade_test?sslmode=disable" \
+          DATABASE_PLATFORM_URL="postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_upgrade_test?sslmode=disable" \
+            backend/bin/harbourctl migrate --dir db/migrations
+          rm -rf "$TMP_MIG"
+          psql "postgresql://postgres:postgrespassword@127.0.0.1:5432/postgres?sslmode=disable" -v ON_ERROR_STOP=1 \
+            -c "DROP DATABASE harbouros_upgrade_test;"
+
           npm run migrate
           psql "postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_test?sslmode=disable" -v ON_ERROR_STOP=1 \
             -c "ALTER ROLE harbour_app WITH PASSWORD '${HARBOUR_APP_PASSWORD}';" \

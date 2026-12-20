@@ -43,6 +43,7 @@ type Scheduler struct {
 	Now                  func() time.Time
 	GraceInterval        time.Duration
 	HousekeepingInterval time.Duration
+	UnsoldSweepDryRun    bool
 	Logger               *slog.Logger
 
 	mu                 sync.Mutex
@@ -60,6 +61,7 @@ func NewScheduler(pools *db.Pools, billingSvc *billing.Service, logger *slog.Log
 		Now:                  time.Now,
 		GraceInterval:        1 * time.Hour,
 		HousekeepingInterval: 15 * time.Minute,
+		UnsoldSweepDryRun:    true,
 		Logger:               logger,
 	}
 }
@@ -196,11 +198,32 @@ func (s *Scheduler) RunHousekeeping(ctx context.Context) (HousekeepingSummary, e
 			for _, item := range tenants {
 				tr := common.TenantRuntime{TenantID: item.id, Timezone: item.tz}
 				today := tr.BusinessDate(now)
+				if s.UnsoldSweepDryRun {
+					var wouldCarry int64
+					if err := tx.QueryRow(lockCtx, `
+						SELECT COUNT(*)
+						FROM auction.lots
+						WHERE tenant_id = $1
+						  AND status IN ('OPEN_FOR_AUCTION', 'PARTIALLY_SOLD')
+						  AND available_boxes > 0
+						  AND business_date IS NOT NULL
+						  AND business_date < $2
+						  AND unsold_resolution IS NULL
+					`, item.id, today).Scan(&wouldCarry); err == nil && wouldCarry > 0 {
+						s.Logger.Info("unsold_sweep_dry_run",
+							"tenantId", item.id,
+							"businessDateCutoff", today,
+							"wouldCarryOverLots", wouldCarry,
+						)
+						out.CarriedOverUnsoldLots += wouldCarry
+					}
+					continue
+				}
 				tag, err := tx.Exec(lockCtx, `
 					UPDATE auction.lots
 					SET unsold_resolution = 'CARRY_OVER'
 					WHERE tenant_id = $1
-					  AND status = 'OPEN'
+					  AND status IN ('OPEN_FOR_AUCTION', 'PARTIALLY_SOLD')
 					  AND available_boxes > 0
 					  AND business_date IS NOT NULL
 					  AND business_date < $2

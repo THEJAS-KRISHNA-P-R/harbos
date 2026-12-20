@@ -732,6 +732,9 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 	if strings.TrimSpace(in.BuyerID) == "" || in.BoxesAllocated <= 0 || in.PricePerKgPaise <= 0 || strings.TrimSpace(in.IdempotencyKey) == "" {
 		return AllocationResult{}, common.ErrBadRequest("INVALID_INPUT", "buyerId, positive boxesAllocated, positive pricePerKgPaise, and idempotencyKey are required")
 	}
+	if in.FencingToken <= 0 {
+		return AllocationResult{}, common.ErrBadRequest("FENCING_TOKEN_REQUIRED", "A positive fencingToken matching the active session lease is required")
+	}
 	reqHash := common.SHA256Hex(fmt.Sprintf("%s|%s|%d|%d|%s", lotID, in.BuyerID, in.BoxesAllocated, in.PricePerKgPaise, in.SessionID))
 	now := s.now().UTC()
 	nowISO := common.NowUTCISO(now)
@@ -748,37 +751,39 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 			return err
 		}
 
-		// 1. Idempotency check
-		var existing AllocationResult
-		var storedHash *string
-		err = tx.QueryRow(ctx, `
-			SELECT a.allocation_id, a.lot_id, a.journal_id, a.buyer_id, a.boxes_allocated, a.grams_allocated,
-			       a.price_per_kg_paise, a.hammer_paise, a.buyer_payable_paise, a.fisherman_net_paise,
-			       a.bonus_escrow_paise, a.auctioneer_paise, a.hms_net_paise, a.coop_net_paise,
-			       a.harbouros_revenue_paise, a.gst_paise, COALESCE(a.matched_bid_id,''), COALESCE(a.hammer_override_reason,''),
-			       a.floor_warning_triggered, COALESCE(l.available_boxes, 0), a.server_latency_ms, a.request_hash
-			FROM auction.sale_allocations a
-			LEFT JOIN auction.lots l ON l.lot_id = a.lot_id AND l.tenant_id = a.tenant_id
-			WHERE a.tenant_id = $1 AND a.idempotency_key = $2
-		`, claims.TenantID, in.IdempotencyKey).Scan(
-			&existing.AllocationID, &existing.LotID, &existing.JournalID, &existing.BuyerID,
-			&existing.BoxesAllocated, &existing.GramsAllocated, &existing.PricePerKgPaise,
-			&existing.HammerPaise, &existing.BuyerPayablePaise, &existing.FishermanNetPaise,
-			&existing.BonusEscrowPaise, &existing.AuctioneerPaise, &existing.HMSNetPaise,
-			&existing.CoopNetPaise, &existing.HarbourOSRevenue, &existing.GSTPaise,
-			&existing.MatchedBidID, &existing.HammerOverrideReason,
-			&existing.FloorWarningTriggered, &existing.RemainingBoxes, &existing.ServerLatencyMs, &storedHash,
-		)
-		if err == nil {
-			if storedHash != nil && *storedHash != "" && *storedHash != reqHash {
+		// 1. Idempotency check (strict non-null request_hash comparison)
+		loadExisting := func() (AllocationResult, string, error) {
+			var existing AllocationResult
+			var storedHash string
+			qErr := tx.QueryRow(ctx, `
+				SELECT a.allocation_id, a.lot_id, a.journal_id, a.buyer_id, a.boxes_allocated, a.grams_allocated,
+				       a.price_per_kg_paise, a.hammer_paise, a.buyer_payable_paise, a.fisherman_net_paise,
+				       a.bonus_escrow_paise, a.auctioneer_paise, a.hms_net_paise, a.coop_net_paise,
+				       a.harbouros_revenue_paise, a.gst_paise, COALESCE(a.matched_bid_id,''), COALESCE(a.hammer_override_reason,''),
+				       a.floor_warning_triggered, COALESCE(l.available_boxes, 0), a.server_latency_ms, a.request_hash
+				FROM auction.sale_allocations a
+				LEFT JOIN auction.lots l ON l.lot_id = a.lot_id AND l.tenant_id = a.tenant_id
+				WHERE a.tenant_id = $1 AND a.idempotency_key = $2
+			`, claims.TenantID, in.IdempotencyKey).Scan(
+				&existing.AllocationID, &existing.LotID, &existing.JournalID, &existing.BuyerID,
+				&existing.BoxesAllocated, &existing.GramsAllocated, &existing.PricePerKgPaise,
+				&existing.HammerPaise, &existing.BuyerPayablePaise, &existing.FishermanNetPaise,
+				&existing.BonusEscrowPaise, &existing.AuctioneerPaise, &existing.HMSNetPaise,
+				&existing.CoopNetPaise, &existing.HarbourOSRevenue, &existing.GSTPaise,
+				&existing.MatchedBidID, &existing.HammerOverrideReason,
+				&existing.FloorWarningTriggered, &existing.RemainingBoxes, &existing.ServerLatencyMs, &storedHash,
+			)
+			return existing, storedHash, qErr
+		}
+		if existing, storedHash, qErr := loadExisting(); qErr == nil {
+			if storedHash != reqHash {
 				return common.ErrConflict("IDEMPOTENCY_KEY_REUSE_MISMATCH", "Idempotency key already used with different payload")
 			}
 			existing.IdempotentReplay = true
 			out = existing
 			return nil
-		}
-		if !errors.Is(err, pgx.ErrNoRows) {
-			return err
+		} else if !errors.Is(qErr, pgx.ErrNoRows) {
+			return qErr
 		}
 
 		// 2. Load & lock lot
@@ -834,16 +839,13 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 		if sessStatus != "OPEN" {
 			return common.ErrConflict("SESSION_NOT_OPEN", "Auction session is not OPEN")
 		}
-		if in.FencingToken > 0 && in.FencingToken < sessFencing {
+		if in.FencingToken < sessFencing {
 			return common.ErrConflict("STALE_FENCING_TOKEN", "Stale leader fencing token")
 		}
 		if floorID == "" && sessFloor != nil {
 			floorID = *sessFloor
 		}
-		fencingToRecord := sessFencing
-		if in.FencingToken > fencingToRecord {
-			fencingToRecord = in.FencingToken
-		}
+		fencingToRecord := in.FencingToken
 
 		// 4. Verify Act 16 §5 auctioneer licence valid on tenant business date
 		bDate := tr.BusinessDate(now)
@@ -984,7 +986,13 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 		addCredit(tr.HarbourOSRevenueAccount, split.HarbourOSRevenuePaise)
 		addCredit(tr.GSTPayableAccountID, split.GSTOnBuyerFeePaise)
 
-		journalID, err := ledger.PostBalancedJournalInTx(ctx, tx, ledger.PostJournalInput{
+		// Run ledger posting + allocation INSERT inside a savepoint so a concurrent duplicate
+		// idempotency_key rolls back the journal cleanly and replays via ON CONFLICT DO NOTHING.
+		sp, err := tx.Begin(ctx)
+		if err != nil {
+			return err
+		}
+		journalID, err := ledger.PostBalancedJournalInTx(ctx, sp, ledger.PostJournalInput{
 			TenantID:      claims.TenantID,
 			ReferenceType: "SALE_ALLOCATION",
 			ReferenceID:   allocID,
@@ -993,6 +1001,7 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 			Now:           now,
 		})
 		if err != nil {
+			_ = sp.Rollback(ctx)
 			return err
 		}
 
@@ -1006,7 +1015,7 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 		}
 
 		latencyMs := int(time.Since(start).Milliseconds())
-		if _, err := tx.Exec(ctx, `
+		tag, err := sp.Exec(ctx, `
 			INSERT INTO auction.sale_allocations (
 				allocation_id, tenant_id, lot_id, allocation_seq, session_id, auction_mode,
 				policy_id, auctioneer_licence_id, buyer_id, boxes_allocated, grams_allocated,
@@ -1020,11 +1029,31 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 				(SELECT COALESCE(MAX(allocation_seq), 0) + 1 FROM auction.sale_allocations WHERE tenant_id = $2 AND lot_id = $3),
 				$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,$23,$24,$25,$26,$27,$28,$29
 			)
+			ON CONFLICT (tenant_id, idempotency_key) DO NOTHING
 		`, allocID, claims.TenantID, lotID, sessID, sessMode, polID, licID, in.BuyerID,
 			in.BoxesAllocated, gramsAlloc, in.PricePerKgPaise, split.HammerPaise, split.BuyerPayablePaise,
 			split.FishermanNetPaise, split.BonusEscrowPaise, split.AuctioneerNetPaise, split.HMSNetPaise,
 			split.CoopNetPaise, split.HarbourOSRevenuePaise, split.GSTOnBuyerFeePaise, floorWarn, in.IdempotencyKey,
-			fencingToRecord, journalID, latencyMs, nowISO, reqHash, matchedPtr, overridePtr); err != nil {
+			fencingToRecord, journalID, latencyMs, nowISO, reqHash, matchedPtr, overridePtr)
+		if err != nil {
+			_ = sp.Rollback(ctx)
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			// Concurrent writer won the idempotency slot; roll back our ledger journal and replay cleanly.
+			_ = sp.Rollback(ctx)
+			existing, storedHash, qErr := loadExisting()
+			if qErr != nil {
+				return qErr
+			}
+			if storedHash != reqHash {
+				return common.ErrConflict("IDEMPOTENCY_KEY_REUSE_MISMATCH", "Idempotency key already used with different payload")
+			}
+			existing.IdempotentReplay = true
+			out = existing
+			return nil
+		}
+		if err := sp.Commit(ctx); err != nil {
 			return err
 		}
 

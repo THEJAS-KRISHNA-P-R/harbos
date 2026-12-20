@@ -507,25 +507,140 @@ func (s *Service) ReactivateTenant(ctx context.Context, actorUserID, tenantID st
 }
 
 // ExportTenantData produces a full tenant JSON archive in a single SQL round trip (used by offboard & harbourctl export-data).
+// Uses explicit column lists on every table (no SELECT *), excludes secrets/PIN hashes/encrypted bank account numbers,
+// and includes beneficiary bank metadata, payments, payout batches/items, buyer receipts, GST documents, and anchors.
 func (s *Service) ExportTenantData(ctx context.Context, tenantID string) (map[string]any, error) {
 	var raw []byte
 	err := s.Pools.WithPlatform(ctx, true, func(tx pgx.Tx) error {
 		return tx.QueryRow(ctx, `
 			SELECT json_build_object(
-				'tenant', COALESCE((SELECT json_agg(row_to_json(t)) FROM (SELECT * FROM core.tenants WHERE tenant_id = $1) t), '[]'::json),
+				'tenant', COALESCE((SELECT json_agg(row_to_json(t)) FROM (
+					SELECT tenant_id, slug, short_code, name_en, name_ml, centre_type, floor_enforcement,
+					       timezone, unsold_lot_policy, bonus_release_month, status, state_code, gstin,
+					       legal_name, registered_address, active_policy_id, hms_account_id,
+					       coop_pool_account_id, harbouros_revenue_account_id, gst_payable_account_id,
+					       suspended_at, suspension_reason, offboarded_at, created_at
+					FROM core.tenants WHERE tenant_id = $1
+				) t), '[]'::json),
 				'users', COALESCE((SELECT json_agg(row_to_json(u)) FROM (
-					SELECT user_id, tenant_id, phone_e164, full_name, role, entity_ref_id, is_active, preferred_locale, sessions_revoked_at
+					SELECT user_id, tenant_id, phone_e164, full_name, role, entity_ref_id,
+					       is_active, preferred_locale, consent_version, consent_at, erased_at, sessions_revoked_at
 					FROM core.users WHERE tenant_id = $1 ORDER BY user_id
 				) u), '[]'::json),
-				'species', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM harbour.species WHERE tenant_id = $1 ORDER BY species_id) x), '[]'::json),
-				'fishermen', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM harbour.fishermen WHERE tenant_id = $1 ORDER BY fisherman_id) x), '[]'::json),
-				'vessels', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM harbour.vessels WHERE tenant_id = $1 ORDER BY vessel_id) x), '[]'::json),
-				'buyers', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM harbour.buyers WHERE tenant_id = $1 ORDER BY buyer_id) x), '[]'::json),
-				'lots', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM auction.lots WHERE tenant_id = $1 ORDER BY created_at) x), '[]'::json),
-				'allocations', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM auction.sale_allocations WHERE tenant_id = $1 ORDER BY created_at) x), '[]'::json),
-				'journals', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM ledger.journals WHERE tenant_id = $1 ORDER BY created_at) x), '[]'::json),
-				'entries', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM ledger.entries WHERE tenant_id = $1 ORDER BY entry_seq) x), '[]'::json),
-				'auditLogs', COALESCE((SELECT json_agg(row_to_json(x)) FROM (SELECT * FROM core.audit_logs WHERE tenant_id = $1 ORDER BY created_at) x), '[]'::json)
+				'species', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT species_id, tenant_id, code, name_en, name_ml, scientific_name,
+					       floor_price_paise_per_kg, export_eligible, is_active
+					FROM harbour.species WHERE tenant_id = $1 ORDER BY species_id
+				) x), '[]'::json),
+				'fishermen', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT fisherman_id, tenant_id, full_name, phone_e164, welfare_board_no,
+					       coop_society_id, payable_account_id, bonus_escrow_account_id
+					FROM harbour.fishermen WHERE tenant_id = $1 ORDER BY fisherman_id
+				) x), '[]'::json),
+				'vessels', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT vessel_id, tenant_id, registration_no, vessel_name_en, vessel_name_ml,
+					       owner_fisherman_id, has_active_society_loan, loan_coop_society_id
+					FROM harbour.vessels WHERE tenant_id = $1 ORDER BY vessel_id
+				) x), '[]'::json),
+				'buyers', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT buyer_id, tenant_id, buyer_name, paddle_no, gstin, export_reg_no,
+					       escrow_balance_paise, approved_credit_paise, unsettled_payables_paise,
+					       active_holds_paise, receivable_account_id, is_active, erased_at
+					FROM harbour.buyers WHERE tenant_id = $1 ORDER BY buyer_id
+				) x), '[]'::json),
+				'beneficiaryBankAccounts', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT bank_account_id, tenant_id, beneficiary_type, beneficiary_entity_id,
+					       holder_name, ifsc_code, account_number_masked, bank_name, branch_name,
+					       verification_status, verification_method, verified_at, provider_validation_ref,
+					       primary_verified_by_user_id, primary_verified_at, secondary_verified_by_user_id,
+					       secondary_verified_at, verification_notes, is_active, erased_at,
+					       created_by_user_id, created_at, updated_at
+					FROM harbour.beneficiary_bank_accounts WHERE tenant_id = $1 ORDER BY bank_account_id
+				) x), '[]'::json),
+				'lots', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT lot_id, tenant_id, lot_code, vessel_id, fisherman_id, species_id,
+					       sale_unit_type, total_boxes, available_boxes, net_grams, available_grams,
+					       core_temp_c, inspection_grade, inspection_notes, inspected_by_user_id,
+					       weight_source, status, business_date, unsold_resolution, created_at
+					FROM auction.lots WHERE tenant_id = $1 ORDER BY created_at, lot_id
+				) x), '[]'::json),
+				'allocations', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT allocation_id, tenant_id, lot_id, allocation_seq, session_id, auction_mode,
+					       policy_id, auctioneer_licence_id, buyer_id, boxes_allocated, grams_allocated,
+					       price_per_kg_paise, hammer_paise, buyer_payable_paise, fisherman_net_paise,
+					       bonus_escrow_paise, auctioneer_paise, hms_net_paise, coop_net_paise,
+					       harbouros_revenue_paise, gst_paise, floor_warning_triggered,
+					       government_permission_ref, idempotency_key, fencing_token, journal_id,
+					       server_latency_ms, created_at
+					FROM auction.sale_allocations WHERE tenant_id = $1 ORDER BY created_at, allocation_id
+				) x), '[]'::json),
+				'journals', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT journal_id, tenant_id, reference_type, reference_id, description,
+					       reverses_journal_id, authorized_by_user_1, authorized_by_user_2,
+					       reason_note, total_amount_paise, created_at
+					FROM ledger.journals WHERE tenant_id = $1 ORDER BY created_at, journal_id
+				) x), '[]'::json),
+				'entries', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT entry_seq, tenant_id, journal_id, account_id, direction, amount_paise,
+					       prev_row_hash, row_hash, created_at_utc_iso_ms
+					FROM ledger.entries WHERE tenant_id = $1 ORDER BY entry_seq
+				) x), '[]'::json),
+				'buyerReceipts', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT receipt_id, tenant_id, buyer_id, amount_paise, payment_reference,
+					       idempotency_key, journal_id, recorded_by_user_id, created_at
+					FROM ledger.buyer_receipts WHERE tenant_id = $1 ORDER BY created_at, receipt_id
+				) x), '[]'::json),
+				'payoutBatches', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT batch_id, tenant_id, batch_code, beneficiary_kind, total_amount_paise,
+					       item_count, status, lifecycle_state, bank_utr, submitted_at,
+					       submitted_by_user_id, exported_format, exported_at, retry_of_batch_id,
+					       reconciled_at, created_at
+					FROM ledger.payout_batches WHERE tenant_id = $1 ORDER BY created_at, batch_id
+				) x), '[]'::json),
+				'payoutBatchItems', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT item_id, batch_id, tenant_id, fisherman_id, beneficiary_type,
+					       beneficiary_entity_id, account_id, bank_account_id, amount_paise,
+					       item_status, item_utr, failure_reason, compensating_journal_id,
+					       retried_in_batch_id, reconciled_at, created_at
+					FROM ledger.payout_batch_items WHERE tenant_id = $1 ORDER BY created_at, item_id
+				) x), '[]'::json),
+				'gstDocuments', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT document_id, tenant_id, doc_type, financial_year, sequence_no, document_number,
+					       business_date, billing_month, reference_type, reference_id, policy_id,
+					       supplier_name, supplier_gstin, supplier_state_code, recipient_entity_id,
+					       recipient_name, recipient_gstin, place_of_supply_state_code, supply_scope,
+					       hsn_sac_code, gst_rate_bps, taxable_value_paise, cgst_paise, sgst_paise,
+					       igst_paise, total_tax_paise, total_invoice_paise, notes, created_by_user_id, created_at
+					FROM ledger.gst_documents WHERE tenant_id = $1 ORDER BY created_at, document_id
+				) x), '[]'::json),
+				'gstDocumentLines', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT line_id, document_id, tenant_id, line_no, description, hsn_sac_code,
+					       quantity_label, taxable_value_paise, gst_rate_bps, cgst_paise, sgst_paise,
+					       igst_paise, line_total_paise
+					FROM ledger.gst_document_lines WHERE tenant_id = $1 ORDER BY document_id, line_no
+				) x), '[]'::json),
+				'paymentIntents', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT intent_id, tenant_id, buyer_id, provider, provider_reference, channel,
+					       amount_paise, currency, status, provider_payment_id, provider_utr,
+					       receipt_id, journal_id, failure_reason, expires_at, captured_at,
+					       created_by_user_id, created_at, updated_at
+					FROM payments.payment_intents WHERE tenant_id = $1 ORDER BY created_at, intent_id
+				) x), '[]'::json),
+				'webhookEvents', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT webhook_event_id, tenant_id, provider, provider_event_id, event_type,
+					       intent_id, payload_hash, processing_status, processed_at
+					FROM payments.webhook_events WHERE tenant_id = $1 ORDER BY processed_at, webhook_event_id
+				) x), '[]'::json),
+				'anchorEvents', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT anchor_id, tenant_id, last_entry_seq, head_hash, anchored_at,
+					       key_id, signature_alg, signature_b64, sink_uri, sink_status
+					FROM ledger.anchor_events WHERE tenant_id = $1 ORDER BY anchored_at, anchor_id
+				) x), '[]'::json),
+				'auditLogs', COALESCE((SELECT json_agg(row_to_json(x)) FROM (
+					SELECT audit_id, tenant_id, actor_user_id, actor_role, action_code,
+					       target_type, target_id, details_json, created_at
+					FROM core.audit_logs WHERE tenant_id = $1 ORDER BY created_at, audit_id
+				) x), '[]'::json)
 			)::text
 		`, tenantID).Scan(&raw)
 	})

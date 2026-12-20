@@ -268,10 +268,14 @@ func TestZeroSeedFirstRunSetupAndWorkspaceContract(t *testing.T) {
 	}); st != http.StatusOK {
 		t.Fatalf("set active lot status=%d body=%v", st, body)
 	}
+	stFlView, flView := authReq(http.MethodGet, "/api/v1/auction/floor?floorId="+floor["floorId"].(string), nil)
+	if stFlView != http.StatusOK {
+		t.Fatalf("get floor view status=%d body=%v", stFlView, flView)
+	}
 	// Partially sell 4 of 10 boxes -> PARTIALLY_SOLD
 	if st, body := authReq(http.MethodPost, "/api/v1/lots/"+lot1ID+"/allocate", map[string]any{
 		"floorId": floor["floorId"], "auctioneerLicenceId": lic["licenceId"], "buyerId": buyerID,
-		"boxesAllocated": 4, "pricePerKgPaise": 55000, "idempotencyKey": "partial-open-lot-test",
+		"boxesAllocated": 4, "pricePerKgPaise": 55000, "fencingToken": flView["fencingToken"], "idempotencyKey": "partial-open-lot-test",
 	}); st != http.StatusCreated {
 		t.Fatalf("partial allocate lot1 status=%d body=%v", st, body)
 	}

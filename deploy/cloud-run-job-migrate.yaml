@@ -1,0 +1,40 @@
+# HarbourOS one-shot migration Job (ONLY workload allowed to hold harbour_owner credentials).
+# Execute as a release step before rolling harbouros-web / harbouros-worker:
+#   gcloud run jobs execute harbouros-migrate --region asia-south1 --wait
+apiVersion: run.googleapis.com/v1
+kind: Job
+metadata:
+  name: harbouros-migrate
+  labels:
+    cloud.google.com/location: asia-south1
+    app: harbouros
+    component: migrate
+spec:
+  template:
+    spec:
+      taskCount: 1
+      template:
+        spec:
+          maxRetries: 0
+          timeoutSeconds: 600
+          containers:
+            - image: IMAGE_PLACEHOLDER
+              command: ["/usr/local/bin/harbourctl"]
+              args: ["migrate", "--dir", "/app/db/migrations"]
+              resources:
+                limits:
+                  cpu: "1000m"
+                  memory: "512Mi"
+              env:
+                - name: APP_ENV
+                  value: "production"
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: harbouros-database-owner-url
+                      key: latest
+                - name: DATABASE_PLATFORM_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: harbouros-database-owner-url
+                      key: latest

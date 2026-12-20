@@ -428,30 +428,79 @@ func TestPhaseG2_FullHarbourDay_ZeroDemo_TwoParallelFloors_And_LedgerIntegrity(t
 		t.Fatalf("expected server-computed Dutch price 44000 (ignoring client 100), got %d", winPrice)
 	}
 
-	// 9. Hammer Allocation: mismatch blocked, winning match succeeds + idempotent replay + weight correction blocked post-sale!
+	// Fetch real fencing tokens for Floor A and Floor B (Task E3: required on every allocate call)
+	_, floorAView := doJSON(t, handler, http.MethodGet, "/api/v1/auction/floor?floorId="+floorAID, auctTok, nil)
+	floorAToken := floorAView["fencingToken"]
+	_, floorBView := doJSON(t, handler, http.MethodGet, "/api/v1/auction/floor?floorId="+floorBID, auctTok, nil)
+	floorBToken := floorBView["fencingToken"]
+
+	// 9. Hammer Allocation: missing/zero fencingToken rejected, mismatch blocked, winning match succeeds + strict idempotency + weight correction blocked post-sale!
+	if code, body := doJSON(t, handler, http.MethodPost, "/api/v1/lots/"+lot1ID+"/allocate", auctTok, map[string]any{
+		"floorId": floorAID, "auctioneerLicenceId": licenceID, "buyerId": buyer2ID,
+		"boxesAllocated": 10, "pricePerKgPaise": 47000, "idempotencyKey": "idem-no-token",
+	}); code != http.StatusBadRequest {
+		t.Fatalf("expected 400 FENCING_TOKEN_REQUIRED when omitted, got %d %v", code, body)
+	}
+	if code, body := doJSON(t, handler, http.MethodPost, "/api/v1/lots/"+lot1ID+"/allocate", auctTok, map[string]any{
+		"floorId": floorAID, "auctioneerLicenceId": licenceID, "buyerId": buyer2ID,
+		"boxesAllocated": 10, "pricePerKgPaise": 47000, "fencingToken": 0, "idempotencyKey": "idem-zero-token",
+	}); code != http.StatusBadRequest {
+		t.Fatalf("expected 400 FENCING_TOKEN_REQUIRED when 0, got %d %v", code, body)
+	}
+
 	if code, _ := doJSON(t, handler, http.MethodPost, "/api/v1/lots/"+lot1ID+"/allocate", auctTok, map[string]any{
 		"floorId": floorAID, "auctioneerLicenceId": licenceID, "buyerId": buyer1ID,
-		"boxesAllocated": 10, "pricePerKgPaise": 46000, "idempotencyKey": "idem-mismatch-1",
+		"boxesAllocated": 10, "pricePerKgPaise": 46000, "fencingToken": floorAToken, "idempotencyKey": "idem-mismatch-1",
 	}); code != http.StatusConflict {
 		t.Fatalf("expected 409 HAMMER_BID_MISMATCH without override reason, got %d", code)
 	}
 
-	code, alloc1 := doJSON(t, handler, http.MethodPost, "/api/v1/lots/"+lot1ID+"/allocate", auctTok, map[string]any{
-		"floorId": floorAID, "auctioneerLicenceId": licenceID, "buyerId": buyer2ID,
-		"boxesAllocated": 10, "pricePerKgPaise": 47000, "idempotencyKey": "idem-lot1-win",
-	})
-	if code != http.StatusCreated {
-		t.Fatalf("allocate lot1 failed: %d %v", code, alloc1)
+	// Concurrent identical allocations with same idempotencyKey: strictly one 201 and rest 200 replay, zero orphan journals!
+	var allocCreated, allocReplayed int32
+	var alloc1 map[string]any
+	var allocMu sync.Mutex
+	var allocWG sync.WaitGroup
+	for i := 0; i < 4; i++ {
+		allocWG.Add(1)
+		go func() {
+			defer allocWG.Done()
+			c, r := doJSON(t, handler, http.MethodPost, "/api/v1/lots/"+lot1ID+"/allocate", auctTok, map[string]any{
+				"floorId": floorAID, "auctioneerLicenceId": licenceID, "buyerId": buyer2ID,
+				"boxesAllocated": 10, "pricePerKgPaise": 47000, "fencingToken": floorAToken, "idempotencyKey": "idem-lot1-win",
+			})
+			if c == http.StatusCreated {
+				atomic.AddInt32(&allocCreated, 1)
+				allocMu.Lock()
+				alloc1 = r
+				allocMu.Unlock()
+			} else if c == http.StatusOK && r["idempotentReplay"] == true {
+				atomic.AddInt32(&allocReplayed, 1)
+			} else {
+				t.Errorf("unexpected concurrent allocate status=%d body=%v", c, r)
+			}
+		}()
+	}
+	allocWG.Wait()
+	if allocCreated != 1 || allocReplayed != 3 || alloc1 == nil {
+		t.Fatalf("expected 1 created and 3 replays, got created=%d replayed=%d", allocCreated, allocReplayed)
 	}
 	journal1ID := alloc1["journalId"].(string)
 
-	// Idempotent replay returns 200 with same allocationId
+	// Idempotent replay with identical payload returns 200 with same allocationId
 	code, alloc1Replay := doJSON(t, handler, http.MethodPost, "/api/v1/lots/"+lot1ID+"/allocate", auctTok, map[string]any{
 		"floorId": floorAID, "auctioneerLicenceId": licenceID, "buyerId": buyer2ID,
-		"boxesAllocated": 10, "pricePerKgPaise": 47000, "idempotencyKey": "idem-lot1-win",
+		"boxesAllocated": 10, "pricePerKgPaise": 47000, "fencingToken": floorAToken, "idempotencyKey": "idem-lot1-win",
 	})
 	if code != http.StatusOK || alloc1Replay["allocationId"] != alloc1["allocationId"] || alloc1Replay["idempotentReplay"] != true {
 		t.Fatalf("expected idempotent 200 replay, got %d %v", code, alloc1Replay)
+	}
+
+	// Same idempotencyKey with different payload MUST return 409 conflict (Task E2)
+	if code, body := doJSON(t, handler, http.MethodPost, "/api/v1/lots/"+lot1ID+"/allocate", auctTok, map[string]any{
+		"floorId": floorAID, "auctioneerLicenceId": licenceID, "buyerId": buyer2ID,
+		"boxesAllocated": 5, "pricePerKgPaise": 47000, "fencingToken": floorAToken, "idempotencyKey": "idem-lot1-win",
+	}); code != http.StatusConflict {
+		t.Fatalf("expected 409 on idempotency request_hash mismatch, got %d %v", code, body)
 	}
 
 	// Weight correction AFTER sale allocation MUST be blocked!
@@ -464,7 +513,7 @@ func TestPhaseG2_FullHarbourDay_ZeroDemo_TwoParallelFloors_And_LedgerIntegrity(t
 	// Floor B allocation with audited override reason
 	code, alloc2 := doJSON(t, handler, http.MethodPost, "/api/v1/lots/"+lot2ID+"/allocate", auctTok, map[string]any{
 		"floorId": floorBID, "auctioneerLicenceId": licenceID, "buyerId": winBuyer,
-		"boxesAllocated": 10, "pricePerKgPaise": 43000, "idempotencyKey": "idem-lot2-override",
+		"boxesAllocated": 10, "pricePerKgPaise": 43000, "fencingToken": floorBToken, "idempotencyKey": "idem-lot2-override",
 		"hammerOverrideReason": "Ice melt moisture discount agreed with harbour supervisor",
 	})
 	if code != http.StatusCreated || alloc2["hammerOverrideReason"] == "" {

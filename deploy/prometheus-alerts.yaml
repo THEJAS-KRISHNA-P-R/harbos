@@ -15,7 +15,29 @@ groups:
           statute: kerala-act-16-2021
         annotations:
           summary: "CRITICAL: SHA-256 ledger hash-chain verification failed"
-          description: "harbouros_ledger_verify_ok reported 0 ({{ $value }}). Halt payout file releases immediately and run `npx tsx scripts/verify-ledger.ts` per docs/RUNBOOK.md."
+          description: "harbouros_ledger_verify_ok reported 0 ({{ $value }}). Halt payout file releases immediately and run `harbourctl verify-ledger --all-tenants --require-anchor` per docs/DB.md."
+
+      - alert: HarbourOSLedgerAnchorMissing
+        expr: (time() - harbouros_ledger_last_anchor_timestamp_seconds) > 7200
+        for: 5m
+        labels:
+          severity: critical
+          service: harbouros-anchor
+          statute: kerala-act-16-2021
+        annotations:
+          summary: "CRITICAL: External Ed25519 ledger anchor is stale (>2h)"
+          description: "No signed ledger anchor has been pushed in over 2 hours ({{ $value | printf \"%.0f\" }}s). Check the hourly Cloud Run Job `harbouros-anchor` and retention-locked bucket sink."
+
+      - alert: HarbourOSLedgerAnchorVerifyFailed
+        expr: harbouros_ledger_anchor_verify_ok == 0
+        for: 0m
+        labels:
+          severity: critical
+          service: harbouros-verify
+          statute: kerala-act-16-2021
+        annotations:
+          summary: "CRITICAL: External ledger anchor signature or sink mismatch"
+          description: "Nightly `harbourctl verify-ledger --all-tenants --require-anchor` reported an Ed25519 signature, historical head hash, or bucket object mismatch. Treat DB as potentially tampered; halt payouts and investigate."
 
   - name: harbouros.notifications_outbox
     interval: 30s

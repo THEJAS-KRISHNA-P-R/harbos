@@ -1,0 +1,57 @@
+# HarbourOS hourly external ledger anchor Job (Task H).
+# Schedule via Cloud Scheduler (`0 * * * *` UTC) invoking this Cloud Run Job.
+# ONLY this job mounts the Ed25519 private signing key (never on DB host, API, or worker).
+apiVersion: run.googleapis.com/v1
+kind: Job
+metadata:
+  name: harbouros-anchor
+  labels:
+    cloud.google.com/location: asia-south1
+    app: harbouros
+    component: anchor
+spec:
+  template:
+    spec:
+      taskCount: 1
+      template:
+        spec:
+          maxRetries: 2
+          timeoutSeconds: 300
+          containers:
+            - image: IMAGE_PLACEHOLDER
+              command: ["/usr/local/bin/harbourctl"]
+              args: ["anchor-ledger"]
+              resources:
+                limits:
+                  cpu: "500m"
+                  memory: "256Mi"
+              env:
+                - name: APP_ENV
+                  value: "production"
+                - name: ANCHOR_KEY_ID
+                  value: "ed25519-primary"
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: harbouros-database-app-url
+                      key: latest
+                - name: DATABASE_PLATFORM_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: harbouros-database-platform-url
+                      key: latest
+                - name: ANCHOR_ED25519_PRIVATE_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: harbouros-anchor-ed25519-private-key
+                      key: latest
+                - name: ANCHOR_BUCKET_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: harbouros-anchor-bucket-url
+                      key: latest
+                - name: ANCHOR_SINK_AUTH_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: harbouros-anchor-sink-auth-token
+                      key: latest

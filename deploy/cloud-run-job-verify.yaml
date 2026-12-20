@@ -1,0 +1,55 @@
+# HarbourOS nightly ledger & external anchor verification Job (Task H).
+# Schedule via Cloud Scheduler (`30 20 * * *` UTC = 02:00 IST) invoking this Cloud Run Job.
+# Uses ONLY the Ed25519 PUBLIC key — no signing authority required.
+apiVersion: run.googleapis.com/v1
+kind: Job
+metadata:
+  name: harbouros-verify
+  labels:
+    cloud.google.com/location: asia-south1
+    app: harbouros
+    component: verify
+spec:
+  template:
+    spec:
+      taskCount: 1
+      template:
+        spec:
+          maxRetries: 1
+          timeoutSeconds: 600
+          containers:
+            - image: IMAGE_PLACEHOLDER
+              command: ["/usr/local/bin/harbourctl"]
+              args: ["verify-ledger", "--all-tenants", "--require-anchor"]
+              resources:
+                limits:
+                  cpu: "1000m"
+                  memory: "512Mi"
+              env:
+                - name: APP_ENV
+                  value: "production"
+                - name: DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: harbouros-database-app-url
+                      key: latest
+                - name: DATABASE_PLATFORM_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: harbouros-database-platform-url
+                      key: latest
+                - name: ANCHOR_ED25519_PUBLIC_KEY
+                  valueFrom:
+                    secretKeyRef:
+                      name: harbouros-anchor-ed25519-public-key
+                      key: latest
+                - name: ANCHOR_BUCKET_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: harbouros-anchor-bucket-url
+                      key: latest
+                - name: ANCHOR_SINK_AUTH_TOKEN
+                  valueFrom:
+                    secretKeyRef:
+                      name: harbouros-anchor-sink-auth-token
+                      key: latest

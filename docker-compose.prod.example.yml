@@ -117,6 +117,7 @@ services:
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL required}
       DATABASE_PLATFORM_URL: ${DATABASE_PLATFORM_URL:?DATABASE_PLATFORM_URL required}
       RLS_PLATFORM_MODE: ${RLS_PLATFORM_MODE:-bypassrls}
+      UNSOLD_SWEEP_DRY_RUN: ${UNSOLD_SWEEP_DRY_RUN:-true}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET required}
       QR_HMAC_SECRET: ${QR_HMAC_SECRET:?QR_HMAC_SECRET required}
       PAYMENTS_WEBHOOK_SECRET: ${PAYMENTS_WEBHOOK_SECRET:?PAYMENTS_WEBHOOK_SECRET required}
@@ -155,5 +156,50 @@ services:
           cpus: "1.0"
           memory: 512M
 
+  # One-shot / cron-triggered external anchoring job (ONLY process holding ANCHOR_ED25519_PRIVATE_KEY).
+  anchor-ledger:
+    build: .
+    profiles: ["ops"]
+    entrypoint: ["/usr/local/bin/harbourctl"]
+    command: ["anchor-ledger"]
+    environment:
+      APP_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL required}
+      DATABASE_PLATFORM_URL: ${DATABASE_PLATFORM_URL:?DATABASE_PLATFORM_URL required}
+      ANCHOR_KEY_ID: ${ANCHOR_KEY_ID:-ed25519-primary}
+      ANCHOR_ED25519_PRIVATE_KEY: ${ANCHOR_ED25519_PRIVATE_KEY:?ANCHOR_ED25519_PRIVATE_KEY required}
+      ANCHOR_BUCKET_URL: ${ANCHOR_BUCKET_URL:-file:///var/lib/harbouros/anchors}
+      ANCHOR_SINK_AUTH_TOKEN: ${ANCHOR_SINK_AUTH_TOKEN:-}
+      ANCHOR_WEBHOOK_URL: ${ANCHOR_WEBHOOK_URL:-}
+      ANCHOR_WEBHOOK_SECRET: ${ANCHOR_WEBHOOK_SECRET:-}
+    volumes:
+      - anchors:/var/lib/harbouros/anchors
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  # Nightly ledger & anchor verifier (uses ONLY ANCHOR_ED25519_PUBLIC_KEY).
+  verify-ledger:
+    build: .
+    profiles: ["ops"]
+    entrypoint: ["/usr/local/bin/harbourctl"]
+    command: ["verify-ledger", "--all-tenants", "--require-anchor"]
+    environment:
+      APP_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?DATABASE_URL required}
+      DATABASE_PLATFORM_URL: ${DATABASE_PLATFORM_URL:?DATABASE_PLATFORM_URL required}
+      ANCHOR_ED25519_PUBLIC_KEY: ${ANCHOR_ED25519_PUBLIC_KEY:?ANCHOR_ED25519_PUBLIC_KEY required}
+      ANCHOR_BUCKET_URL: ${ANCHOR_BUCKET_URL:-file:///var/lib/harbouros/anchors}
+      ANCHOR_SINK_AUTH_TOKEN: ${ANCHOR_SINK_AUTH_TOKEN:-}
+    volumes:
+      - anchors:/var/lib/harbouros/anchors:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
 volumes:
   pgdata:
+  anchors:
+

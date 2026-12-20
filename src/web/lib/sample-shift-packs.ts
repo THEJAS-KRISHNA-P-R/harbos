@@ -378,12 +378,14 @@ export async function runShiftUseCasePack(params: {
 
   // 'settlement': create floor, weigh 6 boxes, pass QC, and allocate 4 boxes
   let floorId = '';
+  let floorFencingToken = 0;
   try {
-    const floorState = await apiRequest<{ floors?: ReadonlyArray<{ floorId: string }> }>(
-      '/api/v1/auction/floor',
-      { method: 'GET', token }
-    );
+    const floorState = await apiRequest<{
+      fencingToken?: number;
+      floors?: ReadonlyArray<{ floorId: string }>;
+    }>('/api/v1/auction/floor', { method: 'GET', token });
     floorId = floorState.floors?.[0]?.floorId ?? '';
+    floorFencingToken = Number(floorState.fencingToken) || 0;
   } catch {
     floorId = '';
   }
@@ -423,6 +425,16 @@ export async function runShiftUseCasePack(params: {
   });
 
   if (activeLicenceId && buyerIds[0]) {
+    if (!(floorFencingToken > 0)) {
+      const refreshedFloor = await apiRequest<{ fencingToken?: number }>(
+        `/api/v1/auction/floor${floorId ? `?floorId=${encodeURIComponent(floorId)}` : ''}`,
+        { method: 'GET', token }
+      );
+      floorFencingToken = Number(refreshedFloor.fencingToken) || 0;
+    }
+    if (!Number.isInteger(floorFencingToken) || floorFencingToken <= 0) {
+      throw new Error('Unable to acquire an active auction session fencingToken before allocating.');
+    }
     const pricePaiseNum = Number(BigInt(pomfret.floorPaise || '72000') + 6000n);
     const idem = `uc-settle-${pomfretLot.lotId}-${Date.now()}`;
     await apiRequest(`/api/v1/lots/${pomfretLot.lotId}/allocate`, {
@@ -436,7 +448,7 @@ export async function runShiftUseCasePack(params: {
         buyerId: buyerIds[0],
         boxesAllocated: 4,
         pricePerKgPaise: pricePaiseNum,
-        fencingToken: 1,
+        fencingToken: floorFencingToken,
         idempotencyKey: idem,
       },
     });

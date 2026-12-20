@@ -201,6 +201,7 @@ func TestFrontendContractsAndNumericStringCoercion(t *testing.T) {
 		"buyerId":             buyerID,
 		"boxesRequested":      2,
 		"pricePerKgPaise":     "62000",
+		"fencingToken":        actFloor["fencingToken"],
 		"idempotencyKey":      "alloc-frontend-contract-1",
 	})
 	if stAlloc != http.StatusCreated {

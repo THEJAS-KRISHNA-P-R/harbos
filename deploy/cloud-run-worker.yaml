@@ -40,6 +40,8 @@ spec:
               value: "false"
             - name: RLS_PLATFORM_MODE
               value: "owner"
+            - name: UNSOLD_SWEEP_DRY_RUN
+              value: "true"
             - name: SMS_PROVIDER
               value: "msg91"
             - name: MSG91_SENDER_ID

@@ -62,6 +62,7 @@ func main() {
 		notifSvc = notifications.NewService(pools, cfg, nil)
 		paySvc = payments.NewService(pools, cfg)
 		scheduler = worker.NewScheduler(pools, billing.NewService(pools), logger)
+		scheduler.UnsoldSweepDryRun = cfg.UnsoldSweepDryRun
 	}
 
 	mux := http.NewServeMux()

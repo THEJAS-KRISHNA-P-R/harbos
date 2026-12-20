@@ -27,10 +27,11 @@ git status --short || true
 echo "Distroless base digest inspection:"
 docker buildx imagetools inspect gcr.io/distroless/static-debian12:nonroot | grep -E 'Name:|Digest:' || true
 
-echo "=== 2. Node audit, lockfile, typecheck, i18n, boundaries, contrast, unit tests ==="
+echo "=== 2. Node audit, lockfile, migrations, typecheck, i18n, boundaries, contrast, unit tests ==="
 npm audit --omit=dev --audit-level=high
 npm run check:lockfile
 npm run check:actions
+npm run check:migrations
 npm run lint
 npm run check:i18n
 npm run check:boundaries
@@ -56,7 +57,7 @@ if [ -z "${IMG_USER}" ] || [ "${IMG_USER}" = "0" ] || [ "${IMG_USER}" = "root" ]
   exit 1
 fi
 
-echo "=== 6. Start PostgreSQL 16 and run one-shot harbourctl migrate ==="
+echo "=== 6. Start PostgreSQL 16 and run one-shot harbourctl migrate (N-1 upgrade + fresh) ==="
 docker run -d --name "${PG_CONTAINER}" \
   -e POSTGRES_USER=postgres \
   -e POSTGRES_PASSWORD="${PG_PASS}" \
@@ -86,8 +87,21 @@ docker exec "${PG_CONTAINER}" psql -U postgres -d harbouros_verify -v ON_ERROR_S
   -c "ALTER ROLE harbour_app WITH PASSWORD '${APP_PASS}';" \
   -c "ALTER ROLE harbour_platform WITH PASSWORD '${PLAT_PASS}';"
 
-echo "=== 7. Verify ledger/payments/core privilege matrix in PostgreSQL 16 ==="
-docker exec "${PG_CONTAINER}" psql -U postgres -d harbouros_verify -c "\du harbour_*" -c "
+echo "=== 7. Verify 023 ownership/RLS/membership/GRANT OPTION matrix & 024 pre-flight SQL ==="
+docker exec "${PG_CONTAINER}" psql -U postgres -d harbouros_verify -v ON_ERROR_STOP=1 -c "\du harbour_*" -c "
+SELECT 'owned_by_platform_tables' AS check, COUNT(*) FROM pg_class c
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname IN ('core','harbour','auction','ledger','sync','payments') AND pg_get_userbyid(c.relowner) = 'harbour_platform'
+UNION ALL
+SELECT 'owned_by_platform_funcs', COUNT(*) FROM pg_proc p
+  JOIN pg_namespace n ON n.oid = p.pronamespace
+  WHERE n.nspname IN ('core','harbour','auction','ledger','sync','payments') AND pg_get_userbyid(p.proowner) = 'harbour_platform'
+UNION ALL
+SELECT 'platform_grant_option', COUNT(*) FROM information_schema.table_privileges
+  WHERE grantee = 'harbour_platform' AND is_grantable = 'YES'
+UNION ALL
+SELECT 'platform_member_of_owner', CASE WHEN pg_has_role('harbour_platform','harbour_owner','MEMBER') THEN 1 ELSE 0 END;
+" -c "
 SELECT table_schema, table_name,
   has_table_privilege('harbour_app', table_schema||'.'||table_name, 'SELECT') AS app_sel,
   has_table_privilege('harbour_app', table_schema||'.'||table_name, 'UPDATE') AS app_upd,
@@ -100,9 +114,25 @@ SELECT table_schema, table_name,
 FROM information_schema.tables
 WHERE table_schema IN ('ledger', 'payments', 'core') AND table_type = 'BASE TABLE'
 ORDER BY table_schema, table_name;
+" -c "
+SELECT j.journal_id, j.tenant_id FROM ledger.journals j
+LEFT JOIN ledger.entries e ON e.journal_id = j.journal_id
+GROUP BY j.journal_id, j.tenant_id, j.total_amount_paise
+HAVING COUNT(e.entry_id) < 2
+    OR COALESCE(SUM(CASE WHEN e.direction='D' THEN e.amount_paise ELSE 0 END),0)
+       <> COALESCE(SUM(CASE WHEN e.direction='C' THEN e.amount_paise ELSE 0 END),0)
+    OR COALESCE(SUM(CASE WHEN e.direction='D' THEN e.amount_paise ELSE 0 END),0) <> j.total_amount_paise;
 "
 
-echo "=== 8. Refuse-to-boot negative tests ==="
+echo "=== 8. Refuse-to-boot negative tests & apply-owner-rls removal ==="
+if docker run --rm --entrypoint /usr/local/bin/harbourctl \
+  -e APP_ENV=development -e DATABASE_URL="${OWNER_URL}" -e DATABASE_PLATFORM_URL="${OWNER_URL}" \
+  "${IMAGE_TAG}" apply-owner-rls >/dev/null 2>&1; then
+  echo "FAIL: apply-owner-rls must refuse to execute post-migration 023"
+  exit 1
+fi
+echo "PASS: apply-owner-rls refused"
+
 S1="$(openssl rand -hex 32)"
 S2="$(openssl rand -hex 32)"
 S3="$(openssl rand -hex 32)"
@@ -181,7 +211,37 @@ echo "${SPA_HDRS}" | grep -qi "strict-transport-security:"
 echo "${SPA_HDRS}" | grep -qi "permissions-policy:"
 echo "${SPA_HDRS}" | grep -qi "frame-ancestors 'none'"
 
-echo "=== 10. Playwright E2E against real PostgreSQL 16 ==="
+echo "=== 10. Real PG16 security hardening suite (A5/B1/B2/B4/C/D/E) ==="
+DATABASE_URL_TEST="${APP_URL}" DATABASE_PLATFORM_URL_TEST="${OWNER_URL}" \
+  go -C backend test -v -race -count=1 ./internal/testdb -run 'Test(A5|B1|B2|B4|C|D|E)_'
+
+echo "=== 11. Anchor-ledger + verify-ledger round-trip (file:// write-once dir) ==="
+ANCHOR_DIR="$(mktemp -d)"
+SEED_B64="$(openssl rand -base64 32)"
+PUB_B64="$(node -e "const c=require('crypto');const seed=Buffer.from(process.argv[1],'base64');const pk=c.createPrivateKey({key:Buffer.concat([Buffer.from('302e020100300506032b657004220420','hex'),seed]),format:'der',type:'pkcs8'});const spki=c.createPublicKey(pk).export({format:'der',type:'spki'});console.log(spki.subarray(-32).toString('base64'));" "${SEED_B64}")"
+docker run --rm --network host \
+  --entrypoint /usr/local/bin/harbourctl \
+  -v "${ANCHOR_DIR}:/var/lib/harbouros/anchors" \
+  -e APP_ENV=development \
+  -e DATABASE_URL="${APP_URL}" \
+  -e DATABASE_PLATFORM_URL="${PLAT_URL}" \
+  -e ANCHOR_KEY_ID="verify-key-1" \
+  -e ANCHOR_ED25519_PRIVATE_KEY="${SEED_B64}" \
+  -e ANCHOR_BUCKET_URL="file:///var/lib/harbouros/anchors" \
+  "${IMAGE_TAG}" anchor-ledger
+docker run --rm --network host \
+  --entrypoint /usr/local/bin/harbourctl \
+  -v "${ANCHOR_DIR}:/var/lib/harbouros/anchors:ro" \
+  -e APP_ENV=development \
+  -e DATABASE_URL="${APP_URL}" \
+  -e DATABASE_PLATFORM_URL="${PLAT_URL}" \
+  -e ANCHOR_ED25519_PUBLIC_KEY="${PUB_B64}" \
+  -e ANCHOR_BUCKET_URL="file:///var/lib/harbouros/anchors" \
+  "${IMAGE_TAG}" verify-ledger --all-tenants --require-anchor
+rm -rf "${ANCHOR_DIR}"
+
+echo "=== 12. Playwright E2E against real PostgreSQL 16 ==="
 DATABASE_URL="${APP_URL}" DATABASE_PLATFORM_URL="${PLAT_URL}" STATIC_DIR=dist PORT=3000 npm run test:e2e
 
 echo "=== ALL CHECKS PASSED ==="
+
