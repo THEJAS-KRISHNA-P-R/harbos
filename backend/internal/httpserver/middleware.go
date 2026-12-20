@@ -190,20 +190,43 @@ func (l *ipRateLimiter) Allow(key string) bool {
 	return true
 }
 
-func clientIP(r *http.Request) string {
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		if idx := strings.IndexByte(xff, ','); idx > 0 {
-			xff = strings.TrimSpace(xff[:idx])
-		}
-		if xff != "" {
-			return xff
-		}
-	}
-	host, _, err := net.SplitHostPort(strings.TrimSpace(r.RemoteAddr))
+func remoteHostIP(remoteAddr string) string {
+	host, _, err := net.SplitHostPort(strings.TrimSpace(remoteAddr))
 	if err == nil && host != "" {
 		return host
 	}
-	return strings.TrimSpace(r.RemoteAddr)
+	return strings.TrimSpace(remoteAddr)
+}
+
+// clientIP resolves the caller IP under a strict TRUST_PROXY hop-count model.
+//   - trustProxy <= 0: ignore X-Forwarded-For completely and return RemoteAddr.
+//   - trustProxy > 0: take the Nth valid IP from the right of X-Forwarded-For,
+//     preventing clients from spoofing leftmost entries. Falls back to RemoteAddr
+//     if fewer than N hops exist or if the selected entry is not a valid IP.
+func clientIP(r *http.Request, trustProxy int) string {
+	fallback := remoteHostIP(r.RemoteAddr)
+	if trustProxy <= 0 {
+		return fallback
+	}
+	xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
+	if xff == "" {
+		return fallback
+	}
+	parts := strings.Split(xff, ",")
+	cleaned := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			cleaned = append(cleaned, trimmed)
+		}
+	}
+	if len(cleaned) < trustProxy {
+		return fallback
+	}
+	candidate := cleaned[len(cleaned)-trustProxy]
+	if net.ParseIP(candidate) == nil {
+		return fallback
+	}
+	return candidate
 }
 
 func isStrictRateLimitPath(path string) bool {
@@ -219,7 +242,7 @@ func (s *Server) rateLimitMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		ip := clientIP(r)
+		ip := clientIP(r, s.Cfg.TrustProxy)
 		allowed := true
 		if isStrictRateLimitPath(r.URL.Path) && s.authLimiter != nil {
 			allowed = s.authLimiter.Allow(ip)
@@ -291,6 +314,7 @@ func (s *Server) hardeningAndObservabilityMiddleware(next http.Handler) http.Han
 				if rec.status >= 500 || dur > 500*time.Millisecond {
 					slog.Warn("http_request",
 						"request_id", reqID,
+						"client_ip", clientIP(r, s.Cfg.TrustProxy),
 						"method", r.Method,
 						"path", r.URL.Path,
 						"status", rec.status,

@@ -12,13 +12,13 @@ func TestLoadAllImmutableSQLMigrations(t *testing.T) {
 	if err != nil {
 		t.Fatalf("LoadMigrations(%s) failed: %v", migDir, err)
 	}
-	if len(migs) != 21 {
-		t.Fatalf("expected 21 SQL migrations, got %d", len(migs))
+	if len(migs) != 22 {
+		t.Fatalf("expected 22 SQL migrations, got %d", len(migs))
 	}
 	if migs[0].Version != "001_harbouros_schema.sql" {
 		t.Fatalf("unexpected first migration %q", migs[0].Version)
 	}
-	if migs[len(migs)-1].Version != "021_performance_indexes.sql" {
+	if migs[len(migs)-1].Version != "022_ledger_privilege_hardening.sql" {
 		t.Fatalf("unexpected latest migration %q", migs[len(migs)-1].Version)
 	}
 	// Verify all 6 domain schemas are present in AllDomainSchemas (including payments)

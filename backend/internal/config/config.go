@@ -46,6 +46,7 @@ type Config struct {
 	DefaultTimezone          string
 	StaticDir                string
 	BankVerificationProvider string
+	TrustProxy               int
 }
 
 func randomHex(n int) string {
@@ -80,6 +81,12 @@ func Parse(getenv func(string) string) (Config, error) {
 	rlsMode := strings.ToLower(get("RLS_PLATFORM_MODE", "bypassrls"))
 	if rlsMode != "bypassrls" && rlsMode != "owner" {
 		return Config{}, fmt.Errorf("invalid RLS_PLATFORM_MODE %q: must be bypassrls or owner", rlsMode)
+	}
+
+	trustProxyStr := get("TRUST_PROXY", "0")
+	trustProxy, err := strconv.Atoi(trustProxyStr)
+	if err != nil || trustProxy < 0 || trustProxy > 20 {
+		return Config{}, fmt.Errorf("invalid TRUST_PROXY %q: must be an integer between 0 and 20", trustProxyStr)
 	}
 
 	demoMode := false
@@ -165,6 +172,7 @@ func Parse(getenv func(string) string) (Config, error) {
 		DefaultTimezone:          get("DEFAULT_TIMEZONE", "Asia/Kolkata"),
 		StaticDir:                get("STATIC_DIR", "dist"),
 		BankVerificationProvider: bankVerifProvider,
+		TrustProxy:               trustProxy,
 	}
 
 	if err := validate(cfg); err != nil {
@@ -173,8 +181,68 @@ func Parse(getenv func(string) string) (Config, error) {
 	return cfg, nil
 }
 
+func secretWeakReason(val string) string {
+	lower := strings.ToLower(strings.TrimSpace(val))
+	placeholders := []string{
+		"changeme", "change-me", "replace_me", "replaceme", "replace-this",
+		"placeholder", "example", "your_secret", "your-secret", "dummy",
+		"test_secret", "test-secret", "default_secret", "default-secret",
+		"todo", "xxxxxx", "00000000", "12345678",
+	}
+	for _, p := range placeholders {
+		if strings.Contains(lower, p) {
+			return fmt.Sprintf("contains placeholder substring %q", p)
+		}
+	}
+	uniq := make(map[rune]struct{}, 16)
+	var prev rune
+	run := 0
+	maxRun := 0
+	for i, r := range val {
+		uniq[r] = struct{}{}
+		if i > 0 && r == prev {
+			run++
+		} else {
+			prev = r
+			run = 1
+		}
+		if run > maxRun {
+			maxRun = run
+		}
+	}
+	if len(uniq) < 8 {
+		return fmt.Sprintf("low entropy (only %d unique characters; need >= 8)", len(uniq))
+	}
+	if maxRun >= 8 {
+		return fmt.Sprintf("low entropy (repeated character run of length %d)", maxRun)
+	}
+	return ""
+}
+
 func validate(cfg Config) error {
 	isProd := cfg.AppEnv == "production"
+
+	// Provider allowlists (always validated, never silently bypass unknown values)
+	switch cfg.PaymentsProvider {
+	case "local_test", "razorpay":
+	default:
+		return fmt.Errorf("invalid PAYMENTS_PROVIDER %q: must be local_test or razorpay", cfg.PaymentsProvider)
+	}
+	switch cfg.SMSProvider {
+	case "console", "msg91":
+	default:
+		return fmt.Errorf("invalid SMS_PROVIDER %q: must be console or msg91", cfg.SMSProvider)
+	}
+	switch cfg.WhatsAppProvider {
+	case "noop", "console", "meta_cloud", "whatsapp_cloud":
+	default:
+		return fmt.Errorf("invalid WHATSAPP_PROVIDER %q: must be noop, console, meta_cloud, or whatsapp_cloud", cfg.WhatsAppProvider)
+	}
+	switch cfg.BankVerificationProvider {
+	case "manual_only", "razorpayx":
+	default:
+		return fmt.Errorf("invalid BANK_VERIFICATION_PROVIDER %q: must be manual_only or razorpayx", cfg.BankVerificationProvider)
+	}
 
 	// Distinct secret check (always enforced, even in test/prod)
 	namedSecrets := []struct {
@@ -190,8 +258,13 @@ func validate(cfg Config) error {
 
 	seen := make(map[string]string, len(namedSecrets))
 	for _, s := range namedSecrets {
-		if isProd && len(s.val) < 32 {
-			return fmt.Errorf("%s must be at least 32 characters in production", s.name)
+		if isProd {
+			if len([]byte(s.val)) < 32 {
+				return fmt.Errorf("%s must be at least 32 bytes in production", s.name)
+			}
+			if reason := secretWeakReason(s.val); reason != "" {
+				return fmt.Errorf("%s rejected in production: %s", s.name, reason)
+			}
 		}
 		if s.val != "" {
 			if prev, exists := seen[s.val]; exists {
@@ -222,8 +295,16 @@ func validate(cfg Config) error {
 		if cfg.PaymentsProvider == "local_test" {
 			return errors.New("PAYMENTS_PROVIDER=local_test is forbidden in production (configure razorpay)")
 		}
-		if cfg.PaymentsProvider == "razorpay" && (cfg.RazorpayKeyID == "" || cfg.RazorpayKeySecret == "") {
-			return errors.New("RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are required when PAYMENTS_PROVIDER=razorpay")
+		if cfg.PaymentsProvider == "razorpay" {
+			if cfg.RazorpayKeyID == "" || cfg.RazorpayKeySecret == "" {
+				return errors.New("RAZORPAY_KEY_ID and RAZORPAY_KEY_SECRET are required when PAYMENTS_PROVIDER=razorpay")
+			}
+			if strings.HasPrefix(strings.ToLower(cfg.RazorpayKeyID), "rzp_test_") {
+				return errors.New("RAZORPAY_KEY_ID with rzp_test_ prefix is forbidden in production")
+			}
+		}
+		if cfg.WhatsAppProvider == "console" {
+			return errors.New("WHATSAPP_PROVIDER=console is forbidden in production (configure noop or meta_cloud)")
 		}
 		if cfg.WhatsAppProvider == "meta_cloud" || cfg.WhatsAppProvider == "whatsapp_cloud" {
 			if !strings.HasPrefix(cfg.WhatsAppAPIBaseURL, "https://") {

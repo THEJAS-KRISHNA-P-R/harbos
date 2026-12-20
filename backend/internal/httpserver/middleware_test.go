@@ -226,3 +226,76 @@ func BenchmarkTTLCacheHit(b *testing.B) {
 	}
 }
 
+func TestClientIPTrustedProxy(t *testing.T) {
+	cases := []struct {
+		name       string
+		remoteAddr string
+		xff        string
+		trustProxy int
+		want       string
+	}{
+		{"trustProxy=0 ignores XFF", "10.0.0.5:12345", "1.2.3.4", 0, "10.0.0.5"},
+		{"trustProxy=0 ignores multi-hop spoofed XFF", "10.0.0.5:12345", "1.2.3.4, 203.0.113.9", 0, "10.0.0.5"},
+		{"trustProxy=1 selects rightmost entry", "10.0.0.5:12345", "1.2.3.4, 203.0.113.9", 1, "203.0.113.9"},
+		{"trustProxy=2 selects 2nd from right", "10.0.0.5:12345", "1.2.3.4, 198.51.100.7, 10.1.0.2", 2, "198.51.100.7"},
+		{"trustProxy=2 falls back when too few hops", "10.0.0.5:12345", "203.0.113.9", 2, "10.0.0.5"},
+		{"trustProxy=1 rejects non-IP spoofed header", "10.0.0.5:12345", "not-an-ip", 1, "10.0.0.5"},
+		{"trustProxy=1 empty XFF uses RemoteAddr", "192.0.2.1:9000", "", 1, "192.0.2.1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/healthz", nil)
+			req.RemoteAddr = tc.remoteAddr
+			if tc.xff != "" {
+				req.Header.Set("X-Forwarded-For", tc.xff)
+			}
+			got := clientIP(req, tc.trustProxy)
+			if got != tc.want {
+				t.Fatalf("clientIP(trustProxy=%d, xff=%q) = %q, want %q", tc.trustProxy, tc.xff, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSecurityHeadersProdVsNonProd(t *testing.T) {
+	checkHeaders := func(t *testing.T, env string, expectHSTS bool) {
+		t.Helper()
+		srv := New(config.Config{AppEnv: env, StaticDir: t.TempDir()}, nil, nil)
+		for _, path := range []string{"/", "/api/v1/unmapped"} {
+			req := httptest.NewRequest(http.MethodGet, path, nil)
+			rec := httptest.NewRecorder()
+			srv.Handler().ServeHTTP(rec, req)
+
+			hsts := rec.Header().Get("Strict-Transport-Security")
+			if expectHSTS && hsts == "" {
+				t.Fatalf("%s %s: expected HSTS in production", env, path)
+			}
+			if !expectHSTS && hsts != "" {
+				t.Fatalf("%s %s: HSTS must not be emitted outside production, got %q", env, path, hsts)
+			}
+			if rec.Header().Get("Permissions-Policy") == "" {
+				t.Fatalf("%s %s: expected Permissions-Policy header", env, path)
+			}
+			csp := rec.Header().Get("Content-Security-Policy")
+			if !strings.Contains(csp, "frame-ancestors 'none'") {
+				t.Fatalf("%s %s: expected frame-ancestors 'none' in CSP, got %q", env, path, csp)
+			}
+			if strings.Contains(csp, "unsafe-inline") || strings.Contains(csp, "unsafe-eval") {
+				t.Fatalf("%s %s: CSP must not allow unsafe-inline or unsafe-eval, got %q", env, path, csp)
+			}
+			if rec.Header().Get("X-Content-Type-Options") != "nosniff" {
+				t.Fatalf("%s %s: expected X-Content-Type-Options: nosniff", env, path)
+			}
+			if rec.Header().Get("X-Frame-Options") != "DENY" {
+				t.Fatalf("%s %s: expected X-Frame-Options: DENY", env, path)
+			}
+			if rec.Header().Get("Referrer-Policy") == "" {
+				t.Fatalf("%s %s: expected Referrer-Policy header", env, path)
+			}
+		}
+	}
+
+	checkHeaders(t, "development", false)
+	checkHeaders(t, "test", false)
+	checkHeaders(t, "production", true)
+}

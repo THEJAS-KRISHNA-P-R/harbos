@@ -1,3 +1,5 @@
+# Local development compose stack using the distroless Go image (zero Node.js at runtime).
+# For full-stack HMR development against embedded PGlite, use `npm run dev` instead.
 services:
   postgres:
     image: postgres:16-alpine
@@ -18,54 +20,42 @@ services:
           cpus: "1.0"
           memory: 512M
 
+  # One-shot migration job using the owner role (never run inside the API process).
   migrate:
     build: .
-    command: ["npm", "run", "migrate"]
+    entrypoint: ["/usr/local/bin/harbourctl"]
+    command: ["migrate", "--dir", "/app/db/migrations"]
     environment:
-      NODE_ENV: development
-      DATABASE_PLATFORM_URL: postgres://harbour_owner:harbour_dev_password@postgres:5432/harbouros
-      HARBOUR_APP_PASSWORD: harbour_app_dev_password
-      HARBOUR_PLATFORM_PASSWORD: harbour_platform_dev_password
+      APP_ENV: development
+      DATABASE_URL: postgres://harbour_owner:harbour_dev_password@postgres:5432/harbouros?sslmode=disable
+      DATABASE_PLATFORM_URL: postgres://harbour_owner:harbour_dev_password@postgres:5432/harbouros?sslmode=disable
     depends_on:
       postgres:
         condition: service_healthy
     restart: "no"
 
-  seed:
+  harbouros-api:
     build: .
-    command: ["npm", "run", "seed"]
-    environment:
-      NODE_ENV: development
-      DEMO_MODE: "true"
-      DATABASE_PLATFORM_URL: postgres://harbour_platform:harbour_platform_dev_password@postgres:5432/harbouros
-      DATABASE_URL: postgres://harbour_platform:harbour_platform_dev_password@postgres:5432/harbouros
-    depends_on:
-      migrate:
-        condition: service_completed_successfully
-    restart: "no"
-
-  harbouros-app:
-    build: .
+    entrypoint: ["/usr/local/bin/harbouros-api"]
     ports:
-      - "3000:3000"
+      - "8080:8080"
     environment:
-      NODE_ENV: development
-      PORT: 3000
-      DATABASE_URL: postgres://harbour_app:harbour_app_dev_password@postgres:5432/harbouros
-      DATABASE_PLATFORM_URL: postgres://harbour_platform:harbour_platform_dev_password@postgres:5432/harbouros
-      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-}
-      QR_HMAC_SECRET: ${QR_HMAC_SECRET:-}
+      APP_ENV: development
+      PORT: "8080"
+      STATIC_DIR: /app/dist
+      TRUST_PROXY: "0"
+      DATABASE_URL: postgres://harbour_app:harbour_app_dev_password@postgres:5432/harbouros?sslmode=disable
+      DATABASE_PLATFORM_URL: postgres://harbour_platform:harbour_platform_dev_password@postgres:5432/harbouros?sslmode=disable
+      RLS_PLATFORM_MODE: bypassrls
       OTP_DEV_ECHO: "true"
       DEMO_MODE: "true"
       SMS_PROVIDER: "console"
+      PAYMENTS_PROVIDER: "local_test"
     depends_on:
       migrate:
         condition: service_completed_successfully
-      seed:
-        condition: service_completed_successfully
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      test: ["CMD", "/usr/local/bin/harbourctl", "healthcheck"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -74,3 +64,30 @@ services:
         limits:
           cpus: "1.0"
           memory: 512M
+
+  harbouros-worker:
+    build: .
+    entrypoint: ["/usr/local/bin/harbouros-worker"]
+    environment:
+      APP_ENV: development
+      PORT: "8080"
+      DATABASE_URL: postgres://harbour_app:harbour_app_dev_password@postgres:5432/harbouros?sslmode=disable
+      DATABASE_PLATFORM_URL: postgres://harbour_platform:harbour_platform_dev_password@postgres:5432/harbouros?sslmode=disable
+      RLS_PLATFORM_MODE: bypassrls
+      OTP_DEV_ECHO: "true"
+      DEMO_MODE: "true"
+      SMS_PROVIDER: "console"
+      PAYMENTS_PROVIDER: "local_test"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/harbourctl", "healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    deploy:
+      resources:
+        limits:
+          cpus: "0.5"
+          memory: 256M

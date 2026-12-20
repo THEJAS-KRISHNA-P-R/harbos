@@ -103,3 +103,54 @@ func TestRealPG16MigrationsAndStrictRLS(t *testing.T) {
 		t.Fatalf("expected RLS violation on cross-tenant insert, got: %v", err)
 	}
 }
+
+func TestLedgerAppendOnlyPrivileges(t *testing.T) {
+	h := New(t)
+	ctx := context.Background()
+
+	// Verify neither harbour_app nor harbour_platform has UPDATE, DELETE, or TRUNCATE
+	// on ledger.journals or ledger.entries (bypassrls role mode).
+	err := h.Pools.WithPlatform(ctx, true, func(tx pgx.Tx) error {
+		for _, role := range []string{"harbour_app", "harbour_platform"} {
+			for _, tbl := range []string{"ledger.journals", "ledger.entries"} {
+				for _, priv := range []string{"UPDATE", "DELETE", "TRUNCATE"} {
+					var allowed bool
+					if err := tx.QueryRow(ctx, `SELECT has_table_privilege($1, $2, $3)`, role, tbl, priv).Scan(&allowed); err != nil {
+						return err
+					}
+					if allowed {
+						t.Fatalf("role %s must NOT have %s privilege on %s", role, priv, tbl)
+					}
+				}
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("privilege check query failed: %v", err)
+	}
+
+	// Verify append-only triggers exist on both ledger tables.
+	err = h.Pools.WithPlatform(ctx, true, func(tx pgx.Tx) error {
+		want := []string{
+			"trg_journals_immutable",
+			"trg_entries_immutable",
+			"trg_journals_no_truncate",
+			"trg_entries_no_truncate",
+		}
+		for _, trig := range want {
+			var exists bool
+			if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = $1)`, trig).Scan(&exists); err != nil {
+				return err
+			}
+			if !exists {
+				t.Fatalf("expected append-only trigger %s to exist", trig)
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatalf("trigger check query failed: %v", err)
+	}
+}
+

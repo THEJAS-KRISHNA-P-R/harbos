@@ -150,7 +150,7 @@ All monetary calculations live in pure, dependency-free TypeScript modules under
 - **Role-Scoped Payloads:** `/api/v1/bootstrap` strips financial ledger/payout/audit fields for roles without accounting privileges.
 - **Session & Credential Hygiene:** Access JWTs stay in memory on the client; refresh tokens rotate via `HttpOnly; SameSite=Strict; Path=/api/v1/auth` cookies (`core.refresh_tokens`). Supervisor PINs use per-user CSPRNG salts (`scrypt`).
 - **Pre-DB Webhook Auth:** `POST /api/v1/webhooks/bank-nodal` verifies the `X-Bank-Signature` HMAC-SHA256 header before opening a tenant DB transaction and requires explicit `tenantId` in non-demo mode.
-- **HTTP Hardening (`src/server/app.ts`):** Strict production CSP (zero `'unsafe-inline'`, `object-src 'none'`, `form-action 'self'`, `frame-ancestors 'none'`), HSTS, `X-Content-Type-Options: nosniff`, `Cross-Origin-Resource-Policy`, `Cross-Origin-Opener-Policy`, and `Cross-Origin-Embedder-Policy`.
+- **HTTP Hardening (`backend/internal/httpserver/server.go`):** Strict CSP (zero `'unsafe-inline'`, zero `'unsafe-eval'`, `object-src 'none'`, `form-action 'self'`, `frame-ancestors 'none'`, `base-uri 'self'`), prod-only HSTS (`Strict-Transport-Security`), `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()`, and `Cross-Origin-Resource-Policy: same-origin`.
 - **Supply-Chain & Scanner Gates:**
   - Every GitHub Action `uses:` in `.github/workflows/*.yml` is pinned to a verified 40-char peeled commit SHA with `# vX.Y.Z` tag comments (`npm run check:actions`).
   - Secret scanning via Gitleaks (`.gitleaksignore` only contains 3 per-finding fingerprints for deliberate redaction/stub test fixtures).
@@ -179,8 +179,8 @@ All monetary calculations live in pure, dependency-free TypeScript modules under
 
 | Command | Purpose |
 | :--- | :--- |
-| `npm run dev` | Start local dev server (`Express + Vite`) on `http://localhost:3000` with embedded PGlite. |
-| `npm run seed` | Seed demo Munambam harbour data into local PGlite / PostgreSQL. |
+| `npm run dev` | Start local dev gateway (`server.ts` + Vite HMR + PGlite wire bridge + Go API) on `http://localhost:3000`. |
+| `npm run test:e2e` | Run Playwright browser E2E suite (uses real Postgres 16 when `DATABASE_URL` & `DATABASE_PLATFORM_URL` are set). |
 | `npm run check:fast` | Fast (~10–20s) gate: lockfile sync, `tsc --noEmit`, i18n parity, boundaries, WCAG contrast, Cloud Run manifest-config parity (`check:deploy`), and unit tests. |
 | `npm run check:deploy` | Validate `deploy/cloud-run-{web,worker}.yaml` against Cloud Run constraints and `src/server/config.ts` (including negative secret test). |
 | `npm run check:actions` | Verify every `.github/workflows/*.yml` `uses:` pin matches a real 40-char peeled tag SHA. |

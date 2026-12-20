@@ -103,7 +103,8 @@ DATABASE_URL_TEST="postgresql://harbour_app:<pass>@127.0.0.1:6432/harbouros_test
 ```bash
 npm run check:actions   # 40-char SHA-pinned GitHub Actions
 npm run check:deploy    # Distroless Go Dockerfile + Cloud Run manifests + real Go harbourctl check-config
-npm run check:fast      # Lockfile, tsc --noEmit, EN/ML i18n parity, boundaries, WCAG contrast, 133 unit tests
+npm run check:fast      # Lockfile, tsc --noEmit, EN/ML i18n parity, boundaries, WCAG contrast, unit tests
+npm run test:e2e        # Playwright browser E2E suite (uses real Postgres 16 when DATABASE_URL is set)
 npm run build           # Production Vite SPA bundle (dist/)
 ```
 
@@ -123,6 +124,8 @@ npm run dev
 
 ## Operations & Readiness Documentation
 
+- **[Production Architecture & Privilege Matrix (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md):** Distroless Go runtime diagram, credential ownership, `Pools.Platform` justification, and per-role SQL privilege matrix.
+- **[Clean-VM Deployment Guide (`docs/DEPLOY.md`)](docs/DEPLOY.md):** Step-by-step Docker Compose, TLS reverse proxy (`TRUST_PROXY`), one-shot migrations, and refuse-to-boot checklist.
 - **[Operations & Restore Runbook (`docs/RUNBOOK.md`)](docs/RUNBOOK.md):** Fresh deploy, migrations, `admin-bootstrap`, MSG91 DLT / Razorpay / Bank Nodal setup, failed payout reconciliation, end-of-day close, and Cloud SQL PITR restore drill.
 - **[Final Production Readiness Checklist (`docs/RELEASE_CHECKLIST.md`)](docs/RELEASE_CHECKLIST.md):** Three-column audit (`Done in code` / `Verified by test` / `Requires human`).
 - **[Malayalam i18n Native Review List (`docs/I18N_MALAYALAM_REVIEW.md`)](docs/I18N_MALAYALAM_REVIEW.md):** Strings queued for native Malayalam harbour-domain sign-off.

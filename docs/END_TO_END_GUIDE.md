@@ -147,7 +147,7 @@ All 7 workspaces are lazy-loaded, RBAC-gated at both route and API layers, bilin
 - **Default-Deny RBAC:** Every API route is explicitly declared in `ROUTE_RBAC_MATRIX` (`src/shared/contracts/rbac.ts`) across 8 roles; unmapped routes are denied by default.
 - **Token & Cookie Discipline:** Short-lived JWT access tokens live only in JS memory; refresh tokens rotate on every use inside `HttpOnly; SameSite=Strict; Path=/api/v1/auth` cookies (`core.refresh_tokens`).
 - **Pre-DB Webhook HMAC Authentication:** Both `POST /api/v1/webhooks/bank-nodal` (`X-Bank-Signature`) and `POST /api/v1/webhooks/upi-topup` (`X-UPI-Signature`) verify constant-time HMAC-SHA256 signatures before acquiring a tenant DB transaction.
-- **Strict Production CSP & Security Headers:** Zero `'unsafe-inline'`, `frame-ancestors 'none'`, `object-src 'none'`, HSTS, COOP/COEP/CORP.
+- **Strict Production CSP & Security Headers:** Zero `'unsafe-inline'` or `'unsafe-eval'`, `frame-ancestors 'none'`, `object-src 'none'`, `base-uri 'self'`, `form-action 'self'`, prod-only HSTS, `Permissions-Policy`, and `Cross-Origin-Resource-Policy: same-origin`.
 - **DPDP Act 2023 Compliance:** Consent audit trail, operator JSON data export, and reversible-free personal data erasure.
 - **Supply-Chain Hygiene:** All GitHub Actions are pinned to 40-char peeled commit SHAs (`npm run check:actions`), Gitleaks scans for leaked credentials, and OWASP ZAP runs nightly baseline scans.
 

@@ -67,87 +67,33 @@ jobs:
       - name: Production Dependency Vulnerability Audit
         run: npm audit --omit=dev --audit-level=high
 
-      - name: Go Backend Vet, Build & Race Tests
+      - name: Go Vet, Build, Race Tests, govulncheck & golangci-lint (Real Postgres 16)
+        env:
+          DATABASE_URL_TEST: postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_test?sslmode=disable
         run: |
           go -C backend vet ./...
           go -C backend build ./...
-          go -C backend test -race -count=1 ./...
+          go -C backend test -p 1 -race -count=1 ./...
+          go -C backend run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+          go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.1.6 run ./...
 
-      - name: Typecheck, i18n, Empty-Catch Gate, Boundaries, WCAG Contrast & Deploy Manifests
-        run: |
-          npm run lint
-          npm run check:i18n
-          ! grep -rnE "catch\s*(\([^)]*\))?\s*\{\s*(//[^\n]*)?\s*\}" tests scripts src
-          npm run check:boundaries
-          npm run check:contrast
-          npm run check:deploy
+      - name: Full HarbourOS Gate (npm run check)
+        env:
+          DATABASE_URL_TEST: postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_test?sslmode=disable
+        run: npm run check
 
       - name: Run Migrations Against PostgreSQL 16 Service Container (Owner Role)
         env:
-          DATABASE_PLATFORM_URL: postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_test
-          HARBOUR_APP_PASSWORD: test_app_password_harbour_secret_2026
-          HARBOUR_PLATFORM_PASSWORD: test_platform_password_harbour_secret_2026
-        run: npm run migrate
-
-      - name: Seed Demo Harbour Data (Platform Role, Zero DDL)
-        env:
-          NODE_ENV: development
-          DEMO_MODE: "true"
-          DATABASE_PLATFORM_URL: postgresql://harbour_platform:test_platform_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test
-        run: npm run seed
-
-      - name: Strict PgBouncer Transaction-Mode Gate (npm test + verify-rls via port 6432)
-        env:
-          PGHOST: 127.0.0.1
-          PGPORT: 5432
-          PGDATABASE: harbouros_test
+          APP_ENV: development
+          DATABASE_URL: postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_test?sslmode=disable
+          DATABASE_PLATFORM_URL: postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_test?sslmode=disable
           HARBOUR_APP_PASSWORD: test_app_password_harbour_secret_2026
           HARBOUR_PLATFORM_PASSWORD: test_platform_password_harbour_secret_2026
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y -qq pgbouncer postgresql-client iproute2
-          sudo systemctl stop pgbouncer.service pgbouncer.socket 2>/dev/null || true
-          sudo systemctl disable pgbouncer.service pgbouncer.socket 2>/dev/null || true
-          if ss -H -ltn "sport = :6432" | grep -q .; then
-            echo "[ci] Existing listener detected on port 6432:"
-            sudo ss -H -ltnp "sport = :6432" || true
-            sudo pkill -TERM -x pgbouncer 2>/dev/null || true
-            sleep 1
-          fi
-          bash scripts/ci-pgbouncer.sh
-
-      - name: Verify Managed-Postgres RLS Gate (RLS_PLATFORM_MODE=owner, NOBYPASSRLS)
-        env:
-          PGPASSWORD: postgrespassword
-          HARBOUR_APP_PASSWORD: test_app_password_harbour_secret_2026
-          HARBOUR_PLATFORM_PASSWORD: test_platform_password_harbour_secret_2026
-        run: |
-          restore_bypassrls() {
-            psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "ALTER ROLE harbour_platform WITH BYPASSRLS;" || true
-            psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS harbouros_owner_test;" || true
-          }
-          trap restore_bypassrls EXIT
-          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "DROP DATABASE IF EXISTS harbouros_owner_test;"
-          psql -h 127.0.0.1 -p 5432 -U postgres -d postgres -v ON_ERROR_STOP=1 -c "CREATE DATABASE harbouros_owner_test;"
-          RLS_PLATFORM_MODE=owner \
-            DATABASE_PLATFORM_URL="postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_owner_test" \
-            npm run migrate
-          RLS_PLATFORM_MODE=owner \
-            DATABASE_URL="postgresql://harbour_app:${HARBOUR_APP_PASSWORD}@127.0.0.1:5432/harbouros_owner_test" \
-            DATABASE_PLATFORM_URL="postgresql://harbour_platform:${HARBOUR_PLATFORM_PASSWORD}@127.0.0.1:5432/harbouros_owner_test" \
-            npx tsx scripts/verify-rls.ts
-
-      - name: Run Production 5-Var Boot & Fail-Closed Smoke Check (as harbour_app)
-        env:
-          DATABASE_URL: postgresql://harbour_app:test_app_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test
-          DATABASE_PLATFORM_URL: postgresql://harbour_platform:test_platform_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test
-          NODE_OPTIONS: --throw-deprecation
-        run: npx tsx scripts/smoke-prod.ts
-
-      - name: Production Frontend Build & Asset Budget Gate
-        run: |
-          npm run build
-          npm run check:budget
+          npm run migrate
+          psql "postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_test?sslmode=disable" -v ON_ERROR_STOP=1 \
+            -c "ALTER ROLE harbour_app WITH PASSWORD '${HARBOUR_APP_PASSWORD}';" \
+            -c "ALTER ROLE harbour_platform WITH PASSWORD '${HARBOUR_PLATFORM_PASSWORD}';"
 
       - name: Verify Zero Hardcoded Demo Phones in Production Bundle
         run: |
@@ -156,79 +102,74 @@ jobs:
             exit 1
           fi
 
-      - name: Seed 10-Tenant x 30-Day Scale Fixture (>100k Ledger Entries) & Run EXPLAIN Plan Gate
+      - name: Install Playwright Chromium & Run E2E Against Real PostgreSQL 16
         env:
-          DATABASE_URL: postgresql://harbour_app:test_app_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test
-          DATABASE_PLATFORM_URL: postgresql://harbour_platform:test_platform_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test
-          REQUIRE_SCALE_ROWS: "true"
-        run: |
-          npx tsx scripts/scale-fixture.ts
-          # Refresh planner statistics as table owner (postgres); harbour_platform lacks table ownership in bypassrls mode
-          PGPASSWORD=postgrespassword psql -h 127.0.0.1 -p 5432 -U postgres -d harbouros_test -v ON_ERROR_STOP=1 -c "ANALYZE;"
-          npx tsx scripts/check-plans.ts
-
-      - name: 60s Multi-Instance Load Smoke Gate (2 Web Processes Behind PgBouncer)
-        env:
-          PGHOST: 127.0.0.1
-          PGPORT: 5432
-          PGDATABASE: harbouros_test
-          HARBOUR_APP_PASSWORD: test_app_password_harbour_secret_2026
-          HARBOUR_PLATFORM_PASSWORD: test_platform_password_harbour_secret_2026
-          DATABASE_URL: postgresql://harbour_app:test_app_password_harbour_secret_2026@127.0.0.1:6432/harbouros_test
-          DATABASE_PLATFORM_URL: postgresql://harbour_platform:test_platform_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test
-          LOAD_TARGET_URLS: http://127.0.0.1:3001,http://127.0.0.1:3002
-          LOAD_DURATION_SEC: "60"
-        run: |
-          bash scripts/ci-pgbouncer.sh --start-only
-          JWT_SECRET="$(openssl rand -hex 32)"
-          QR_SECRET="$(openssl rand -hex 32)"
-          cleanup_load() {
-            kill "${WEB1_PID:-}" "${WEB2_PID:-}" 2>/dev/null || true
-            bash scripts/ci-pgbouncer.sh --stop || true
-          }
-          trap cleanup_load EXIT
-          NODE_ENV=production PORT=3001 JWT_ACCESS_SECRET="$JWT_SECRET" QR_HMAC_SECRET="$QR_SECRET" \
-            SMS_PROVIDER=msg91 MSG91_AUTH_KEY=ci-dummy-key MSG91_SENDER_ID=HARBOS MSG91_OTP_TEMPLATE_ID=ci-tpl MSG91_LOT_SOLD_TEMPLATE_ID=ci-lot-tpl MSG91_PAYOUT_READY_TEMPLATE_ID=ci-pay-tpl \
-            node dist/server/web.js >/tmp/web1.log 2>&1 &
-          WEB1_PID=$!
-          NODE_ENV=production PORT=3002 JWT_ACCESS_SECRET="$JWT_SECRET" QR_HMAC_SECRET="$QR_SECRET" \
-            SMS_PROVIDER=msg91 MSG91_AUTH_KEY=ci-dummy-key MSG91_SENDER_ID=HARBOS MSG91_OTP_TEMPLATE_ID=ci-tpl MSG91_LOT_SOLD_TEMPLATE_ID=ci-lot-tpl MSG91_PAYOUT_READY_TEMPLATE_ID=ci-pay-tpl \
-            node dist/server/web.js >/tmp/web2.log 2>&1 &
-          WEB2_PID=$!
-          for p in 3001 3002; do
-            READY=0
-            for _ in $(seq 1 40); do
-              if curl -sf "http://127.0.0.1:${p}/readyz" >/dev/null; then
-                READY=1
-                break
-              fi
-              sleep 1
-            done
-            if [ "$READY" -ne 1 ]; then
-              echo "ERROR: Web instance on port ${p} failed to become ready"
-              cat /tmp/web1.log /tmp/web2.log || true
-              exit 1
-            fi
-          done
-          JWT_ACCESS_SECRET="$JWT_SECRET" QR_HMAC_SECRET="$QR_SECRET" npx tsx scripts/load.ts
-
-      - name: Install Playwright Chromium & Run Visual Smoke Suite
-        env:
-          PORT: 3000
+          PORT: "3000"
+          DATABASE_URL: postgresql://harbour_app:test_app_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test?sslmode=disable
+          DATABASE_PLATFORM_URL: postgresql://harbour_platform:test_platform_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test?sslmode=disable
+          STATIC_DIR: dist
         run: |
           npx playwright install --with-deps chromium
-          npx playwright test
+          npm run test:e2e
 
-      - name: Verify Multi-Stage Production Docker Build & Container Health
+      - name: Verify Multi-Stage Production Docker Build, Refuse-to-Boot & Distroless Health
         run: |
           docker build -t harbouros:ci .
-          docker run -d --name harbouros-test --network host \
-            -e NODE_ENV=production \
-            -e PORT=8080 \
-            -e DATABASE_URL=postgresql://harbour_app:test_app_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test \
-            -e DATABASE_PLATFORM_URL=postgresql://harbour_platform:test_platform_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test \
+
+          # Confirm non-root user configured in image metadata (distroless has no shell or `id`)
+          IMG_USER="$(docker image inspect -f '{{.Config.User}}' harbouros:ci)"
+          echo "Image user: ${IMG_USER}"
+          if [ -z "${IMG_USER}" ] || [ "${IMG_USER}" = "0" ] || [ "${IMG_USER}" = "root" ] || [ "${IMG_USER}" = "0:0" ]; then
+            echo "ERROR: Image must not run as root (got: '${IMG_USER}')"
+            exit 1
+          fi
+
+          # Negative control: missing required secrets must refuse to boot (exit != 0)
+          if docker run --rm -e APP_ENV=production harbouros:ci; then
+            echo "ERROR: Production container booted without required secrets!"
+            exit 1
+          fi
+
+          # Negative control: rzp_test_ key in production must refuse to boot
+          if docker run --rm \
+            -e APP_ENV=production \
+            -e DATABASE_URL=postgresql://harbour_app:test_app_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test?sslmode=disable \
+            -e DATABASE_PLATFORM_URL=postgresql://harbour_platform:test_platform_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test?sslmode=disable \
             -e JWT_ACCESS_SECRET="$(openssl rand -hex 32)" \
             -e QR_HMAC_SECRET="$(openssl rand -hex 32)" \
+            -e PAYMENTS_WEBHOOK_SECRET="$(openssl rand -hex 32)" \
+            -e BANK_NODAL_WEBHOOK_SECRET="$(openssl rand -hex 32)" \
+            -e APP_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+            -e PAYMENTS_PROVIDER=razorpay \
+            -e RAZORPAY_KEY_ID="rzp_test_shouldfail" \
+            -e RAZORPAY_KEY_SECRET="$(openssl rand -hex 16)" \
+            -e SMS_PROVIDER=msg91 \
+            -e MSG91_AUTH_KEY="$(openssl rand -hex 16)" \
+            -e MSG91_SENDER_ID="HARBOS" \
+            -e MSG91_OTP_TEMPLATE_ID="$(openssl rand -hex 8)" \
+            -e MSG91_LOT_SOLD_TEMPLATE_ID="$(openssl rand -hex 8)" \
+            -e MSG91_PAYOUT_READY_TEMPLATE_ID="$(openssl rand -hex 8)" \
+            harbouros:ci; then
+            echo "ERROR: Production container booted with rzp_test_ key!"
+            exit 1
+          fi
+
+          # Happy path against real PostgreSQL 16
+          docker run -d --name harbouros-test --network host \
+            -e APP_ENV=production \
+            -e PORT=8080 \
+            -e STATIC_DIR=/app/dist \
+            -e TRUST_PROXY=0 \
+            -e DATABASE_URL=postgresql://harbour_app:test_app_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test?sslmode=disable \
+            -e DATABASE_PLATFORM_URL=postgresql://harbour_platform:test_platform_password_harbour_secret_2026@127.0.0.1:5432/harbouros_test?sslmode=disable \
+            -e JWT_ACCESS_SECRET="$(openssl rand -hex 32)" \
+            -e QR_HMAC_SECRET="$(openssl rand -hex 32)" \
+            -e PAYMENTS_WEBHOOK_SECRET="$(openssl rand -hex 32)" \
+            -e BANK_NODAL_WEBHOOK_SECRET="$(openssl rand -hex 32)" \
+            -e APP_ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+            -e PAYMENTS_PROVIDER=razorpay \
+            -e RAZORPAY_KEY_ID="rzp_live_ci_placeholder" \
+            -e RAZORPAY_KEY_SECRET="$(openssl rand -hex 16)" \
             -e SMS_PROVIDER=msg91 \
             -e MSG91_AUTH_KEY="$(openssl rand -hex 16)" \
             -e MSG91_SENDER_ID="HARBOS" \
@@ -236,9 +177,10 @@ jobs:
             -e MSG91_LOT_SOLD_TEMPLATE_ID="$(openssl rand -hex 8)" \
             -e MSG91_PAYOUT_READY_TEMPLATE_ID="$(openssl rand -hex 8)" \
             harbouros:ci
+
           READY=0
           for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:8080/readyz >/dev/null; then
+            if docker exec harbouros-test /usr/local/bin/harbourctl healthcheck >/dev/null 2>&1; then
               READY=1
               break
             fi
@@ -250,24 +192,12 @@ jobs:
             exit 1
           fi
           curl -sf http://127.0.0.1:8080/healthz
-          curl -sI http://127.0.0.1:8080/ | grep -i "frame-ancestors 'none'"
-          CONTAINER_UID="$(docker exec harbouros-test id -u | tr -d '[:space:]')"
-          if [ "$CONTAINER_UID" = "0" ]; then
-            echo "ERROR: Container is running as root (UID 0)"
-            exit 1
-          fi
-          docker exec harbouros-test sh -c '
-            for forbidden in .aistudio docs/internal tests .env node_modules/tsx; do
-              if [ -e "/app/${forbidden}" ]; then
-                echo "ERROR: Forbidden path /app/${forbidden} found in runtime image"
-                exit 1
-              fi
-            done
-            if [ -n "$(find /app/dist -name "*.map" 2>/dev/null)" ]; then
-              echo "ERROR: Source maps found in /app/dist inside runtime image"
-              exit 1
-            fi
-          '
+          SPA_HDRS="$(curl -sI http://127.0.0.1:8080/)"
+          echo "${SPA_HDRS}" | grep -qi "frame-ancestors 'none'"
+          echo "${SPA_HDRS}" | grep -qi "permissions-policy:"
+          echo "${SPA_HDRS}" | grep -qi "strict-transport-security:"
+          API_HDRS="$(curl -sI http://127.0.0.1:8080/api/v1/healthz)"
+          echo "${API_HDRS}" | grep -qi "content-security-policy:"
 
       - name: Cleanup Docker Test Container
         if: always()

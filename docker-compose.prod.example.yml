@@ -1,3 +1,7 @@
+# Example production Docker Compose deployment for HarbourOS (single distroless Go image).
+# Run migrations as a separate one-shot release step (`docker compose --profile ops run --rm migrate`).
+# Never expose Postgres directly on the public internet; terminate TLS in your reverse proxy
+# (Caddy/Nginx/Traefik) and set TRUST_PROXY to the exact number of trusted proxy hops.
 services:
   postgres:
     image: postgres:16-alpine
@@ -19,22 +23,59 @@ services:
           cpus: "2.0"
           memory: 2G
 
-  harbouros-app:
+  # One-shot migration job using the database owner role (NOT held by API or worker).
+  migrate:
     build: .
+    profiles: ["ops"]
+    entrypoint: ["/usr/local/bin/harbourctl"]
+    command: ["migrate", "--dir", "/app/db/migrations"]
+    environment:
+      APP_ENV: production
+      DATABASE_URL: ${DATABASE_MIGRATE_URL:?DATABASE_MIGRATE_URL required}
+      DATABASE_PLATFORM_URL: ${DATABASE_MIGRATE_URL:?DATABASE_MIGRATE_URL required}
+      RLS_PLATFORM_MODE: ${RLS_PLATFORM_MODE:-bypassrls}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET required}
+      QR_HMAC_SECRET: ${QR_HMAC_SECRET:?QR_HMAC_SECRET required}
+      PAYMENTS_WEBHOOK_SECRET: ${PAYMENTS_WEBHOOK_SECRET:?PAYMENTS_WEBHOOK_SECRET required}
+      BANK_NODAL_WEBHOOK_SECRET: ${BANK_NODAL_WEBHOOK_SECRET:?BANK_NODAL_WEBHOOK_SECRET required}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?APP_ENCRYPTION_KEY required}
+      PAYMENTS_PROVIDER: ${PAYMENTS_PROVIDER:-razorpay}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:?RAZORPAY_KEY_ID required}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:?RAZORPAY_KEY_SECRET required}
+      SMS_PROVIDER: ${SMS_PROVIDER:-msg91}
+      MSG91_AUTH_KEY: ${MSG91_AUTH_KEY:?MSG91_AUTH_KEY required}
+      MSG91_SENDER_ID: ${MSG91_SENDER_ID:-HARBOS}
+      MSG91_OTP_TEMPLATE_ID: ${MSG91_OTP_TEMPLATE_ID:?MSG91_OTP_TEMPLATE_ID required}
+      MSG91_LOT_SOLD_TEMPLATE_ID: ${MSG91_LOT_SOLD_TEMPLATE_ID:?MSG91_LOT_SOLD_TEMPLATE_ID required}
+      MSG91_PAYOUT_READY_TEMPLATE_ID: ${MSG91_PAYOUT_READY_TEMPLATE_ID:?MSG91_PAYOUT_READY_TEMPLATE_ID required}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  harbouros-api:
+    build: .
+    entrypoint: ["/usr/local/bin/harbouros-api"]
     restart: always
     ports:
-      - "3000:3000"
+      - "127.0.0.1:8080:8080"
     environment:
-      NODE_ENV: production
-      PORT: 3000
-      TRUST_PROXY: "1"
+      APP_ENV: production
+      PORT: "8080"
+      STATIC_DIR: /app/dist
+      TRUST_PROXY: ${TRUST_PROXY:-1}
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL required}
       DATABASE_PLATFORM_URL: ${DATABASE_PLATFORM_URL:?DATABASE_PLATFORM_URL required}
+      DATABASE_READ_URL: ${DATABASE_READ_URL:-}
       RLS_PLATFORM_MODE: ${RLS_PLATFORM_MODE:-bypassrls}
-      RUN_MIGRATIONS_ON_BOOT: "false"
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET required}
-      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?JWT_REFRESH_SECRET required}
       QR_HMAC_SECRET: ${QR_HMAC_SECRET:?QR_HMAC_SECRET required}
+      PAYMENTS_WEBHOOK_SECRET: ${PAYMENTS_WEBHOOK_SECRET:?PAYMENTS_WEBHOOK_SECRET required}
+      BANK_NODAL_WEBHOOK_SECRET: ${BANK_NODAL_WEBHOOK_SECRET:?BANK_NODAL_WEBHOOK_SECRET required}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?APP_ENCRYPTION_KEY required}
+      PAYMENTS_PROVIDER: ${PAYMENTS_PROVIDER:-razorpay}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:?RAZORPAY_KEY_ID required}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:?RAZORPAY_KEY_SECRET required}
       OTP_DEV_ECHO: "false"
       DEMO_MODE: "false"
       SMS_PROVIDER: ${SMS_PROVIDER:-msg91}
@@ -44,11 +85,18 @@ services:
       MSG91_LOT_SOLD_TEMPLATE_ID: ${MSG91_LOT_SOLD_TEMPLATE_ID:?MSG91_LOT_SOLD_TEMPLATE_ID required}
       MSG91_PAYOUT_READY_TEMPLATE_ID: ${MSG91_PAYOUT_READY_TEMPLATE_ID:?MSG91_PAYOUT_READY_TEMPLATE_ID required}
       WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-noop}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v21.0}
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Asia/Kolkata}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-harbouros-go@1.0.0}
     depends_on:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3000/readyz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      test: ["CMD", "/usr/local/bin/harbourctl", "healthcheck"]
       interval: 15s
       timeout: 5s
       retries: 3
@@ -60,16 +108,23 @@ services:
 
   harbouros-worker:
     build: .
-    command: ["node", "--import", "tsx", "src/server/entry/worker.ts"]
+    entrypoint: ["/usr/local/bin/harbouros-worker"]
     restart: always
     environment:
-      NODE_ENV: production
-      PORT: 3001
+      APP_ENV: production
+      PORT: "8080"
+      TRUST_PROXY: "0"
       DATABASE_URL: ${DATABASE_URL:?DATABASE_URL required}
       DATABASE_PLATFORM_URL: ${DATABASE_PLATFORM_URL:?DATABASE_PLATFORM_URL required}
       RLS_PLATFORM_MODE: ${RLS_PLATFORM_MODE:-bypassrls}
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?JWT_ACCESS_SECRET required}
       QR_HMAC_SECRET: ${QR_HMAC_SECRET:?QR_HMAC_SECRET required}
+      PAYMENTS_WEBHOOK_SECRET: ${PAYMENTS_WEBHOOK_SECRET:?PAYMENTS_WEBHOOK_SECRET required}
+      BANK_NODAL_WEBHOOK_SECRET: ${BANK_NODAL_WEBHOOK_SECRET:?BANK_NODAL_WEBHOOK_SECRET required}
+      APP_ENCRYPTION_KEY: ${APP_ENCRYPTION_KEY:?APP_ENCRYPTION_KEY required}
+      PAYMENTS_PROVIDER: ${PAYMENTS_PROVIDER:-razorpay}
+      RAZORPAY_KEY_ID: ${RAZORPAY_KEY_ID:?RAZORPAY_KEY_ID required}
+      RAZORPAY_KEY_SECRET: ${RAZORPAY_KEY_SECRET:?RAZORPAY_KEY_SECRET required}
       OTP_DEV_ECHO: "false"
       DEMO_MODE: "false"
       SMS_PROVIDER: ${SMS_PROVIDER:-msg91}
@@ -79,11 +134,18 @@ services:
       MSG91_LOT_SOLD_TEMPLATE_ID: ${MSG91_LOT_SOLD_TEMPLATE_ID:?MSG91_LOT_SOLD_TEMPLATE_ID required}
       MSG91_PAYOUT_READY_TEMPLATE_ID: ${MSG91_PAYOUT_READY_TEMPLATE_ID:?MSG91_PAYOUT_READY_TEMPLATE_ID required}
       WHATSAPP_PROVIDER: ${WHATSAPP_PROVIDER:-noop}
+      WHATSAPP_ACCESS_TOKEN: ${WHATSAPP_ACCESS_TOKEN:-}
+      WHATSAPP_PHONE_NUMBER_ID: ${WHATSAPP_PHONE_NUMBER_ID:-}
+      WHATSAPP_API_VERSION: ${WHATSAPP_API_VERSION:-v21.0}
+      DEFAULT_TIMEZONE: ${DEFAULT_TIMEZONE:-Asia/Kolkata}
+      SENTRY_DSN: ${SENTRY_DSN:-}
+      SENTRY_ENVIRONMENT: ${SENTRY_ENVIRONMENT:-production}
+      SENTRY_RELEASE: ${SENTRY_RELEASE:-harbouros-go@1.0.0}
     depends_on:
       postgres:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "node -e \"fetch('http://127.0.0.1:3001/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      test: ["CMD", "/usr/local/bin/harbourctl", "healthcheck"]
       interval: 15s
       timeout: 5s
       retries: 3

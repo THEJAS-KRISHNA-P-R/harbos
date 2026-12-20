@@ -53,7 +53,7 @@ All run locally in CI order on a **fresh** Postgres 16.15 + PgBouncer 1.22 + Nod
 | Scale fixture (>100k ledger rows) + 13 EXPLAIN plans (index scans, p95 < 10ms) | PASS |
 | 60s two-instance load: overall p95 175ms (< 500), 0×5xx, zero oversell 10/10, ledger chain clean | PASS |
 | Web + worker boot from Docker-equivalent layout with manifest env: web `/healthz` + `/readyz` 200, worker `/healthz` 200, clean exit on SIGTERM | PASS |
-| Response headers on prod server (SPA, hashed asset, 404, API JSON, CORS preflight): strict CSP (no `unsafe-inline`), `frame-ancestors 'none'`, XFO DENY, nosniff, COOP/CORP/COEP, Permissions-Policy, no `Server`/`X-Powered-By`, no cookies, no CORS allow | PASS (manual passive review) |
+| Response headers on prod server (SPA, hashed asset, 404, API JSON): strict CSP (no `'unsafe-inline'`/`'unsafe-eval'`), `frame-ancestors 'none'`, XFO DENY, nosniff, CORP `same-origin`, `Permissions-Policy`, HSTS (prod only), no cookies, no CORS allow | UNVERIFIED (requires Go rebuild + live curl check via `scripts/verify-all.sh`) |
 
 ### UNVERIFIED: not run, with the exact human command
 

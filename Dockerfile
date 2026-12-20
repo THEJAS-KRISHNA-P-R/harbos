@@ -15,24 +15,32 @@ COPY src ./src
 RUN npx vite build && find dist -name '*.map' -delete
 
 # Stage 2: Build static Go 1.24 binaries (harbouros-api, harbouros-worker, harbourctl)
-FROM golang:1.24.4-bookworm AS go-builder
+# Pinned to official Docker Hub multi-platform manifest index digest for golang:1.24.4-bookworm
+FROM golang:1.24.4-bookworm@sha256:10f549dc8489597aa7ed2b62008199bb96717f52a8e8434ea035d5b44368f8a6 AS go-builder
+ARG TARGETOS=linux
+ARG TARGETARCH=amd64
+ARG GOARCH=${TARGETARCH}
 WORKDIR /src/backend
 
 COPY backend/go.mod backend/go.sum ./
 RUN go mod download
 
 COPY backend/ ./
-RUN CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/harbouros-api ./cmd/harbouros-api \
- && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/harbouros-worker ./cmd/harbouros-worker \
- && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o /out/harbourctl ./cmd/harbourctl
+RUN CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${GOARCH}" go build -trimpath -ldflags="-s -w" -o /out/harbouros-api ./cmd/harbouros-api \
+ && CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${GOARCH}" go build -trimpath -ldflags="-s -w" -o /out/harbouros-worker ./cmd/harbouros-worker \
+ && CGO_ENABLED=0 GOOS="${TARGETOS}" GOARCH="${GOARCH}" go build -trimpath -ldflags="-s -w" -o /out/harbourctl ./cmd/harbourctl \
+ && test -x /out/harbouros-api -a -x /out/harbouros-worker -a -x /out/harbourctl
 
 # Stage 3: Minimal non-root distroless runtime (zero shell, zero Node.js, zero package manager)
+# UNVERIFIED digest pin: resolve and pin on a Docker-enabled host via:
+#   docker buildx imagetools inspect gcr.io/distroless/static-debian12:nonroot
 FROM gcr.io/distroless/static-debian12:nonroot AS runtime
 WORKDIR /app
 
 ENV APP_ENV=production
 ENV PORT=8080
 ENV STATIC_DIR=/app/dist
+ENV TRUST_PROXY=0
 
 COPY --from=go-builder /out/harbouros-api /usr/local/bin/harbouros-api
 COPY --from=go-builder /out/harbouros-worker /usr/local/bin/harbouros-worker

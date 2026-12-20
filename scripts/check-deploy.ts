@@ -148,8 +148,8 @@ if (!existsSync('Dockerfile')) {
     fail('Dockerfile', 'must be a 3-stage build (frontend-builder, go-builder, distroless runtime)');
   } else pass('Dockerfile', `multi-stage Go + Vite build (${fromLines.length} stages)`);
 
-  if (!/FROM\s+gcr\.io\/distroless\/static-debian12:nonroot\s+AS\s+runtime/i.test(dockerfile)) {
-    fail('Dockerfile', 'runtime stage must use gcr.io/distroless/static-debian12:nonroot');
+  if (!/FROM\s+gcr\.io\/distroless\/static-debian12:nonroot(@sha256:[0-9a-f]{64})?\s+AS\s+runtime/i.test(dockerfile)) {
+    fail('Dockerfile', 'runtime stage must use gcr.io/distroless/static-debian12:nonroot (optionally digest-pinned)');
   } else pass('Dockerfile', 'runtime stage uses gcr.io/distroless/static-debian12:nonroot');
 
   if (!/CGO_ENABLED=0/.test(dockerfile)) {

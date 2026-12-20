@@ -1,101 +1,137 @@
-# HarbourOS Architecture & Architectural Decision Records (ADRs)
+# HarbourOS Production Architecture
 
-HarbourOS is an institutional, multi-tenant digital operating system for government fish landing centres and harbours, designed to enforce the **Kerala Fish Auctioning, Marketing and Maintenance of Quality Act 2021 (Act 16 of 2021)**.
+HarbourOS is a multi-tenant statutory fisheries auction clearing house enforcing the **Kerala Fish Auctioning, Marketing and Maintenance of Quality Act, 2021 (Act 16 of 2021)** using integer-paise double-entry accounting and a SHA-256 hash chain.
 
----
-
-## ADR-014: Modular Monolith (`src/server/modules/*`)
-
-### Context
-HarbourOS previously consolidated route definitions and business logic into monolithic controllers. As the system expanded to support multiple horizontal runtimes (`web`, `worker`, `jobs`), tight coupling between HTTP routing, business calculations, and direct database execution threatened maintainability, statutory verification, and transaction boundaries.
-
-### Decision
-Adopt a strict **Modular Monolith** architecture with clean domain isolation under `src/server/modules/`:
-- `auction`: Real-time Dutch and English clock auctions, bid increments, and gavel execution (§11).
-- `identity`: PBKDF2/Argon2-hardened operator authentication, session issuance, RBAC enforcement, and DPDP Act 2023 privacy rights.
-- `ledger`: Append-only double-entry financial ledger with SHA-256 running hash chaining (§8).
-- `lots`: Dockside weighment, species grading, crate RFID pairing, and Gemini multimodal vision assist.
-- `masterdata`: Baseline statutory species, harbour buyer rosters, GSTIN validation, and floor price controls.
-- `notifications`: Async transactional outbox SMS worker with MSG91 integration and backoff.
-- `payouts`: Settlement batch vouchers, direct bank nodal clearing, and UTR reconciliation.
-- `platform`: Multi-tenant governance, schema migrations, and Prometheus observability.
-- `reports`: Daily harbour secretary balance sheets and statutory compliance audits.
-- `sync`: Client offline catch buffers and server outbox event synchronization.
-- `tenancy`: Cross-tenant RLS policy boundaries and administrative provisioning.
-
-### Enforcement Rules
-1. **Zero Direct SQL Outside Repos**: Routes, services, and UI components never execute raw SQL statements directly. All `.query()` calls are restricted to `src/server/modules/**/repo.ts`, `src/server/adapters/**`, `src/server/ports/db.ts`, and `src/server/platform/seed.ts` (enforced by `npm run check:boundaries`).
-2. **Centralized Config & Manifest Parity**: `process.env` is read exclusively in `src/server/config.ts`. Cloud Run manifests (`deploy/cloud-run-web.yaml`, `deploy/cloud-run-worker.yaml`) are tested against `parseEnvConfig()` in CI via `npm run check:deploy`.
-3. **Worker Health Listener**: `src/server/entry/worker.ts` binds an HTTP `/healthz` and `/readyz` probe listener on `config.PORT` (`unref()`'d so `SIGTERM` drains cleanly) to satisfy Cloud Run container startup/liveness probes alongside the transactional outbox poll loop.
-4. **App Shell & Module Size Limits**: `src/server/app.ts` must remain lean (`<= 150 lines`), and no file inside `src/server/**/*.ts` may exceed `600 lines`.
+Production runs **zero Node.js, zero Express, and zero shell**: a single non-root distroless container image (`gcr.io/distroless/static-debian12:nonroot`) ships three statically compiled Go 1.24 binaries (`harbouros-api`, `harbouros-worker`, `harbourctl`), the pre-built React 19 + Vite PWA (`STATIC_DIR=/app/dist`), and SQL migrations (`/app/db/migrations`).
 
 ---
 
-## ADR-015: Single Transaction per Request & DB-Backed Idempotency
+## Production Runtime Diagram (One Box per Process)
 
-### Context
-In high-throughput dockside operations, intermittent cellular connectivity causes mobile handhelds and weighing scales to retry requests repeatedly. Furthermore, running multi-instance clusters behind PgBouncer in transaction mode requires that no application state or idempotency keys depend on local process memory.
+```text
+                        HTTPS (TLS termination)
+                                  │
+                                  ▼
+              ┌───────────────────────────────────────┐
+              │       Reverse Proxy / Load Balancer   │
+              │  (Cloud Run LB / Caddy / Nginx)       │
+              │  Credential: TLS cert only            │
+              └───────────────────┬───────────────────┘
+                                  │ HTTP :8080 (X-Forwarded-For appended)
+                                  ▼
+              ┌───────────────────────────────────────┐
+              │          harbouros-api (Go)           │
+              │  /usr/local/bin/harbouros-api         │
+              │  Serves /api/v1/*, SSE, /healthz,     │
+              │  /readyz, /metrics & SPA (/app/dist)  │
+              │  Credentials held:                    │
+              │   • DATABASE_URL (harbour_app)        │
+              │   • DATABASE_PLATFORM_URL             │
+              │     (harbour_platform)                │
+              │   • DATABASE_READ_URL (optional RO)   │
+              │   • 5 distinct secrets + API keys     │
+              └──────────┬──────────────────┬─────────┘
+                         │                  │
+      tenant RLS txns    │                  │ pre-auth, session, webhook,
+      (app.tenant_id)    │                  │ governance, billing, LISTEN/NOTIFY
+                         ▼                  ▼
+  ┌────────────────────────────────────────────────────────┐
+  │                    PostgreSQL 16                       │
+  │  Schemas: core, harbour, auction, ledger, sync,        │
+  │           payments  (22 immutable migrations)          │
+  │  Roles:   harbour_owner / postgres (migrations only)   │
+  │           harbour_app (NOBYPASSRLS, FORCE RLS)         │
+  │           harbour_platform (cross-tenant paths)        │
+  └──────────────────────▲───────────────────▲─────────────┘
+                         │                   │
+       outbox/cron/      │                   │ one-shot release step
+       expiry/locks      │                   │ (never on API boot)
+                         │                   │
+  ┌──────────────────────┴──────┐    ┌───────┴──────────────────────┐
+  │   harbouros-worker (Go)     │    │  harbourctl migrate (job)    │
+  │  /usr/local/bin/            │    │  /usr/local/bin/harbourctl   │
+  │  harbouros-worker           │    │  Commands: migrate,          │
+  │  Probe listener :8080       │    │  apply-owner-rls,            │
+  │  Credentials held:          │    │  admin-bootstrap,            │
+  │   • DATABASE_URL            │    │  verify-ledger, export-data  │
+  │     (harbour_app)           │    │  Credentials held:           │
+  │   • DATABASE_PLATFORM_URL   │    │   • Owner / postgres role    │
+  │     (harbour_platform)      │    │     (release step only)      │
+  └─────────────────────────────┘    └──────────────────────────────┘
+```
 
-### Decision
-1. **One Transaction Per Request**:
-   - Write endpoints execute within a single atomic database transaction (`db.transaction`).
-   - Every request is guaranteed `<= 5` round-trips to the database (`X-DB-RoundTrips` header enforced).
-2. **DB-Backed Idempotency (`core.idempotency_keys`)**:
-   - Requests carrying `Idempotency-Key` write their status (`PENDING` -> `COMMITTED`) and serialized response body to `core.idempotency_keys`.
-   - Concurrent retries across distinct container instances await or immediately replay the committed response, preventing duplicate auction settlements or double-charges.
-3. **Cross-Instance Auth Rate Limiting (`core.auth_rate_limits`)**:
-   - Authentication brute-force protection is enforced via `core.auth_rate_limits` using transactional atomic upserts with rolling 15-minute sliding windows.
-4. **Hot-Row Concurrency Tuning (`fillfactor=50`)**:
-   - High-update tables (`ledger.heads`, `ledger.accounts`, `auction.sessions`, `harbour.buyers`) use PostgreSQL `fillfactor=50` to guarantee HOT (Heap-Only Tuple) in-page updates without index fragmentation.
+The Node/Vite gateway (`server.ts`) is **development-only** (mounts Vite HMR, spawns local PGlite wire bridge when `DATABASE_URL` is unset, proxies `/api/*` to a local Go process, and refuses to start when `APP_ENV=production` or `NODE_ENV=production`).
 
 ---
 
-## ADR-016: Dual-Role Database Permissions & RLS Isolation
+## Dual-Pool Database Model & Exact `Pools.Platform` Call Sites
 
-### Context
-To defend against SQL injection and unauthorized tenant data leakage, the database connection must not operate as a database superuser.
-
-### Decision
-- **`harbour_app` Role**: Restricted operational role (`LOGIN, NOBYPASSRLS, NOCREATEDB, NOCREATEROLE`) with zero table-owner privileges, denied access to `core.schema_migrations`, `core.otp_challenges`, and `core.refresh_tokens`, and strictly bound by PostgreSQL Row-Level Security across all **38 tenant-scoped tables** (including Migration `015` `harbour.trip_settlements` / `harbour.trawl_ban_windows` and Migration `016` `auction.live_floor_state` / `auction.live_floor_bids` / `core.realtime_events`).
-- **`harbour_platform` Role**: Multi-tenant administrative role used for pre-auth phone/OTP lookups, rotating refresh tokens, migrations, daily ledger anchoring, and cross-tenant governance. Supports two deployment modes via `RLS_PLATFORM_MODE`:
-  - `bypassrls` (self-hosted Postgres, default): `harbour_platform` holds `BYPASSRLS`; all 38 tenant tables retain `FORCE ROW LEVEL SECURITY`.
-  - `owner` (managed Postgres such as Cloud SQL / RDS / Supabase): `harbour_platform` is `NOBYPASSRLS` and owns the schema tables with `NO FORCE ROW LEVEL SECURITY`, while `harbour_app` remains strictly constrained by RLS on all 38 tenant tables.
-- **Fail-Closed Isolation**: When no session context (`set_config('app.tenant_id', ..., true)`) is set, `core.tenant_access_allowed(tenant_id)` evaluates to `false`, returning 0 rows across every tenant table.
-
----
-
-## ADR-017: Live SSE Auction Floor & Dual-Channel Outbox Dispatch
-
-### Context
-5:00 AM harbour auctions involve auctioneer tablets, overhead TV boards, and remote wholesale buyers competing on the same active lot, while fishermen expect immediate SMS/WhatsApp settlement receipts without adding latency to hammer commit transactions.
-
-### Decision
-1. **Tenant-Scoped SSE Stream (`/api/v1/events/stream`)**: Broadcasts active lot transitions, competing bids (`POST /api/v1/auction/floor/bid`), and settled hammer allocations to connected tablets and TV displays without polling storms.
-2. **Transactional Outbox (`sync.outbox_events`)**: Hammer commits insert notification jobs atomically inside the same DB transaction; `src/server/entry/worker.ts` dispatches them asynchronously via **MSG91 SMS** and **Meta WhatsApp Cloud API** with exponential backoff.
+`harbouros-api` and `harbouros-worker` connect two primary pools (`backend/internal/db/db.go`):
+1. **`Pools.App` (`harbour_app`)** — `LOGIN`, `NOBYPASSRLS`, `NOCREATEDB`, `NOCREATEROLE`. Every tenant query runs inside `WithTenant(...)` with transaction-local `set_config('app.tenant_id', $1, true)` (100% PgBouncer transaction-mode safe). Without `app.tenant_id`, `core.tenant_access_allowed(tenant_id)` evaluates to `false` (fail-closed, 0 rows).
+2. **`Pools.Platform` (`harbour_platform`)** — Required exclusively for operations that execute outside a single tenant JWT context:
+   - **Live session revocation & active-user check** on authenticated requests: `backend/internal/httpserver/server.go:987-990`, `backend/internal/modules/identity/service.go:415`
+   - **Pre-auth OTP, login, refresh rotation, logout**: `backend/internal/modules/identity/service.go:57,153,249,325,380,392`
+   - **First-run setup & cross-tenant platform governance/onboarding/export**: `backend/internal/modules/tenancy/setup.go:46,98`, `backend/internal/modules/tenancy/service.go:76,361,414,467,490,512,553,661,790,816`, `backend/internal/httpserver/frontend_routes.go:330,399,470,518-632,1913-2087`, `backend/internal/httpserver/frontend_helpers.go:81`
+   - **Unauthenticated Razorpay & Bank Nodal webhooks**: `backend/internal/modules/payments/service.go:151,254,350`
+   - **Worker outbox dispatch & cron scheduler advisory locks**: `backend/internal/modules/notifications/service.go:463,620,667`, `backend/internal/worker/scheduler.go:108-110,158-159`, `backend/cmd/harbouros-worker/main.go:44-48,76`
+   - **Cross-tenant Mode A SaaS billing**: `backend/internal/modules/billing/service.go:459,514,615,639`
+   - **Cross-instance PostgreSQL `LISTEN/NOTIFY` SSE fan-out**: `backend/cmd/harbouros-api/main.go:47-51`
 
 ---
 
-## ADR-018: Live PostgreSQL Invariant Proofs (`POST /api/v1/engineering/proofs/:proofKind`)
+## Privilege Matrix (`ledger`, `payments`, and `core` Schemas)
 
-### Context
-Auditors, harbour secretaries, and technical reviewers need runtime verification—not static documentation claims—that concurrency locking, append-only ledger triggers, forced RLS, and leader fencing are actively enforced by the live database instance.
+Legend: `S`=SELECT, `I`=INSERT, `U`=UPDATE, `D`=DELETE, `T`=TRUNCATE, `—`=none.
 
-### Decision
-Expose four authenticated, real-SQL verification probes (`concurrency-race`, `tamper-attempt`, `rls-isolation`, `fencing-guard`) under `src/server/modules/platform/proofs.ts` that run genuine PostgreSQL transactions (using rolled-back savepoints for tamper probes and micro-lots for 10-way oversell races) and return raw PostgreSQL outputs and measured latencies directly to the Harbour Operations UI.
+### Role Attributes
+| Role | Superuser | `BYPASSRLS` | Table Owner (`bypassrls` mode) | Table Owner (`owner` mode) |
+| :--- | :---: | :---: | :---: | :---: |
+| Migration owner (`postgres` / `harbour_owner`) | Yes (self-hosted) | Yes (`010_rls_strict.sql:112`) | Yes | Before `apply-owner-rls` |
+| `harbour_app` | No | **No** | No | No |
+| `harbour_platform` | No | **Yes** (`bypassrls` mode) / **No** (`owner` mode) | No | **Yes** (caveat below) |
+
+> **Important `RLS_PLATFORM_MODE=owner` Caveat (Managed Postgres — Cloud SQL / RDS / Supabase):**
+> Because managed Postgres does not allow granting `BYPASSRLS` to customer roles, `harbourctl apply-owner-rls` (`backend/internal/db/db.go:302-340`) runs `ALTER TABLE ... OWNER TO harbour_platform` and `ALTER TABLE ... NO FORCE ROW LEVEL SECURITY` across all 6 schemas. In `owner` mode, `harbour_platform` **is** the table owner (including `ledger.journals` and `ledger.entries`). Append-only triggers block normal `UPDATE`/`DELETE`/`TRUNCATE`, but a PostgreSQL table owner technically has permission to disable/drop triggers or re-grant itself privileges. In self-hosted `bypassrls` mode, `harbour_platform` is **not** the table owner and cannot `UPDATE`/`DELETE`/`TRUNCATE` `ledger.journals` or `ledger.entries`.
+
+### Table Privileges (`bypassrls` Mode After Migration `022`)
+| Table | `owner` | `harbour_app` | `harbour_platform` | RLS Forced | Append-Only Triggers |
+| :--- | :---: | :---: | :---: | :---: | :---: |
+| `ledger.journals` | ALL | `S, I` (U/D/T revoked) | `S, I` (U/D/T revoked) | Yes | `trg_journals_immutable`, `trg_journals_no_truncate` |
+| `ledger.entries` | ALL | `S, I` (U/D/T revoked) | `S, I` (U/D/T revoked) | Yes | `trg_entries_immutable`, `trg_entries_no_truncate` |
+| `ledger.accounts` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `ledger.heads` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `ledger.payout_batches` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `ledger.payout_batch_items` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `ledger.reversal_requests` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `ledger.daily_anchors` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `ledger.verifications` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `ledger.buyer_receipts` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `ledger.invoice_sequences` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `ledger.gst_documents` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `ledger.gst_document_lines` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `ledger.saas_invoices` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `payments.payment_intents` | ALL | `S, I, U` | `S, I, U, D` | Yes | — |
+| `payments.webhook_events` | ALL | `S, I` | `S, I, D` | Yes | — |
+| `core.schema_migrations` | ALL | `—` (revoked) | `S, I, U, D` | No (platform) | — |
+| `core.otp_challenges` | ALL | `—` (revoked) | `S, I, U, D` | No (platform) | — |
+| `core.refresh_tokens` | ALL | `—` (revoked) | `S, I, U, D` | No (platform) | — |
+| `core.auth_rate_limits` | ALL | `—` (revoked) | `S, I, U, D` | No (platform) | — |
+| `core.tenants` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `core.commission_policies` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `core.users` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `core.sessions` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `core.audit_logs` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `core.sdk_api_keys` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `core.idempotency_keys` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `core.erasure_requests` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `core.realtime_events` | ALL | `S, I` | `S, I, D` | Yes | — |
+| `core.notification_templates` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
+| `core.saas_subscriptions` | ALL | `S, I, U, D` | `S, I, U, D` | Yes | — |
 
 ---
 
-## ADR-019: Distributed Multi-Replica Floor, Buyer Escrow Holds, PG `LISTEN/NOTIFY` Replay & Savepoint Sync (Migration `016`)
-
-### Context
-Running multiple stateless API replicas behind Cloud Run or Kubernetes requires zero volatile in-memory floor/bid state, real buyer credit holds during concurrent bidding, cross-replica SSE fanout with reconnect catch-up, real leader lease rotation, server-side cryptographic gate verification, and conflict-isolated offline tablet sync.
-
-### Decision
-1. **PostgreSQL-Persisted Live Floor & Atomic Escrow Holds (`auction.live_floor_state`, `auction.live_floor_bids`)**: Active block state and bids persist under RLS. Placing a bid locks `lot -> buyer` (`FOR UPDATE`, matching `allocateLotSale` lock order), reserves `hold_paise` into `harbour.buyers.active_holds_paise`, replaces prior same-lot bids atomically, and releases all lot holds inside `allocateLotSale` or `DELETE /api/v1/auction/floor/bids/:bidId`.
-2. **Distributed Leader Lease & Session Lifecycle (`POST /api/v1/auction/sessions/:sessionId/lease` & `/close`)**: Supports same-device TTL renewal, contention rejection (`409 LEASE_HELD_BY_ANOTHER_DEVICE`), failover takeover bumping `fencing_token` monotonically, and atomic session closure with clearing totals.
-3. **Cross-Replica PG `LISTEN/NOTIFY` & SSE `Last-Event-ID` Replay (`core.realtime_events`)**: `PgPoolAdapter.subscribeChannel` listens on `harbouros_events`, deduplicates local echoes via a bounded ring, and `GET /api/v1/events/stream` replays missed tenant events via `Last-Event-ID`.
-4. **Server-Side Cryptographic QR Gate Pass (`POST /api/v1/lots/verify-qr`)**: Recomputes HMAC-SHA256 signatures using `crypto.timingSafeEqual` and checks §21 inspection and settlement status before clearing harbour exit.
-5. **Savepoint-Isolated Offline Sync (`POST /api/v1/sync/commands`) & Outbox DLQ Ops (`POST /api/v1/notifications/outbox/:eventId/requeue`, `/process`)**: Offline batches support `CREATE_LOT`, `INSPECT_LOT`, and `ALLOCATE_SALE` with per-command `SAVEPOINT` quarantine so one conflicted command never rolls back valid sibling commands; admins can requeue dead-lettered notifications and drain pending tenant queues safely via `FOR UPDATE SKIP LOCKED`.
-
-
-
+## Security & Operational Controls
+- **Fail-Closed Startup (`backend/internal/config/config.go`):** Production requires `APP_ENV=production`, distinct `DATABASE_URL` and `DATABASE_PLATFORM_URL`, five distinct high-entropy secrets (`>= 32` bytes, no placeholders, `>= 8` unique chars, max char run `< 8`), allowlisted providers, live Razorpay key (rejects `rzp_test_*`), MSG91 DLT template IDs, `DEMO_MODE=false`, and `OTP_DEV_ECHO=false`.
+- **Trusted Proxy Model (`TRUST_PROXY`):** Default `0` ignores `X-Forwarded-For` and uses `RemoteAddr`. Setting `TRUST_PROXY=N` selects the `N`th valid IP from the right of `X-Forwarded-For` (falling back to `RemoteAddr` on missing/malformed entries), preventing leftmost-header spoofing.
+- **HTTP Security Headers (`backend/internal/httpserver/server.go:170-183`):** Every response (SPA shell and API) emits `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: strict-origin-when-cross-origin`, `Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()`, `Cross-Origin-Resource-Policy: same-origin`, and strict `Content-Security-Policy` (`default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'self';` — zero `'unsafe-inline'`, zero `'unsafe-eval'`). `Strict-Transport-Security` is emitted in `production` only.
+- **Graceful Shutdown:** `harbouros-api` traps `SIGINT`/`SIGTERM`, closes open SSE streams, and drains HTTP with a 10s timeout. `harbouros-worker` waits for in-flight jobs and shuts down its probe listener with a 5s timeout.
