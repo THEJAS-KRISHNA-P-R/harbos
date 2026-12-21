@@ -813,25 +813,25 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 			floorID = *lotFloorID
 		}
 
-		// 3. Load session & verify fencing token
-		var sessID, sessMode, sessStatus string
+		// 3. Load session & verify fencing token AND lease expiry
+		var sessID, sessMode, sessStatus, sessExpiryStr string
 		var sessFencing int
 		var sessFloor *string
 		if strings.TrimSpace(in.SessionID) != "" {
 			err = tx.QueryRow(ctx, `
-				SELECT session_id, auction_mode, status, fencing_token, floor_id
+				SELECT session_id, auction_mode, status, fencing_token, COALESCE(lease_expires_at, ''), floor_id
 				FROM auction.sessions WHERE session_id = $1 AND tenant_id = $2 FOR UPDATE
-			`, in.SessionID, claims.TenantID).Scan(&sessID, &sessMode, &sessStatus, &sessFencing, &sessFloor)
+			`, in.SessionID, claims.TenantID).Scan(&sessID, &sessMode, &sessStatus, &sessFencing, &sessExpiryStr, &sessFloor)
 		} else if floorID != "" {
 			err = tx.QueryRow(ctx, `
-				SELECT session_id, auction_mode, status, fencing_token, floor_id
+				SELECT session_id, auction_mode, status, fencing_token, COALESCE(lease_expires_at, ''), floor_id
 				FROM auction.sessions WHERE floor_id = $1 AND tenant_id = $2 AND status = 'OPEN' ORDER BY fencing_token DESC LIMIT 1 FOR UPDATE
-			`, floorID, claims.TenantID).Scan(&sessID, &sessMode, &sessStatus, &sessFencing, &sessFloor)
+			`, floorID, claims.TenantID).Scan(&sessID, &sessMode, &sessStatus, &sessFencing, &sessExpiryStr, &sessFloor)
 		} else {
 			err = tx.QueryRow(ctx, `
-				SELECT session_id, auction_mode, status, fencing_token, floor_id
+				SELECT session_id, auction_mode, status, fencing_token, COALESCE(lease_expires_at, ''), floor_id
 				FROM auction.sessions WHERE tenant_id = $1 AND status = 'OPEN' ORDER BY fencing_token DESC LIMIT 1 FOR UPDATE
-			`, claims.TenantID).Scan(&sessID, &sessMode, &sessStatus, &sessFencing, &sessFloor)
+			`, claims.TenantID).Scan(&sessID, &sessMode, &sessStatus, &sessFencing, &sessExpiryStr, &sessFloor)
 		}
 		if err != nil {
 			return common.ErrConflict("SESSION_NOT_OPEN", "No open auction session found")
@@ -841,6 +841,13 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 		}
 		if in.FencingToken < sessFencing {
 			return common.ErrConflict("STALE_FENCING_TOKEN", "Stale leader fencing token")
+		}
+		if strings.TrimSpace(sessExpiryStr) == "" {
+			return common.ErrConflict("LEASE_EXPIRED", "Auction session lease has no valid expiry")
+		}
+		expTS, pErr := time.Parse(time.RFC3339Nano, sessExpiryStr)
+		if pErr != nil || now.After(expTS) {
+			return common.ErrConflict("LEASE_EXPIRED", "Auction session lease has expired; re-acquire lease before allocating")
 		}
 		if floorID == "" && sessFloor != nil {
 			floorID = *sessFloor
@@ -891,9 +898,13 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 					overrideReason = strings.TrimSpace(in.HammerOverrideReason)
 					matchedBidID = topBidID
 				}
-				// Mark bid settled & release hold
-				_, _ = tx.Exec(ctx, `UPDATE auction.live_floor_bids SET status = 'WON', resolved_at = $1 WHERE bid_id = $2`, nowISO, topBidID)
-				_, _ = tx.Exec(ctx, `UPDATE harbour.buyers SET active_holds_paise = GREATEST(0, active_holds_paise - $1) WHERE buyer_id = $2 AND tenant_id = $3`, topHold, topBuyerID, claims.TenantID)
+				// Mark bid settled & release hold (fail closed on DB error)
+				if _, err := tx.Exec(ctx, `UPDATE auction.live_floor_bids SET status = 'WON', resolved_at = $1 WHERE bid_id = $2`, nowISO, topBidID); err != nil {
+					return fmt.Errorf("mark winning bid settled: %w", err)
+				}
+				if _, err := tx.Exec(ctx, `UPDATE harbour.buyers SET active_holds_paise = GREATEST(0, active_holds_paise - $1) WHERE buyer_id = $2 AND tenant_id = $3`, topHold, topBuyerID, claims.TenantID); err != nil {
+					return fmt.Errorf("release buyer active hold: %w", err)
+				}
 			}
 		}
 
@@ -1149,7 +1160,9 @@ func (s *Service) CloseSession(ctx context.Context, claims auth.SessionClaims, s
 			return err
 		}
 		if flrID != nil && *flrID != "" {
-			_, _ = tx.Exec(ctx, `UPDATE auction.floors SET active_lot_id = NULL, dutch_started_at = NULL, updated_at = $1 WHERE floor_id = $2 AND tenant_id = $3`, nowISO, *flrID, claims.TenantID)
+			if _, err := tx.Exec(ctx, `UPDATE auction.floors SET active_lot_id = NULL, dutch_started_at = NULL, updated_at = $1 WHERE floor_id = $2 AND tenant_id = $3`, nowISO, *flrID, claims.TenantID); err != nil {
+				return fmt.Errorf("clear floor active lot: %w", err)
+			}
 		}
 
 		// Mark remaining open/partially-sold lots on this floor as UNSOLD

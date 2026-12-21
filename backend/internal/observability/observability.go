@@ -134,6 +134,12 @@ type MetricsRegistry struct {
 	dbPoolIdle           int32
 	dbPoolAcquired       int32
 	dbPoolMax            int32
+
+	webhookMismatchTotal atomic.Int64
+	reconDiscrepancies   atomic.Int64
+	smsDailySent         atomic.Int64
+	smsDailyCap          atomic.Int64
+	smsAlert70Triggered  atomic.Int64
 }
 
 func NewMetricsRegistry() *MetricsRegistry {
@@ -194,6 +200,24 @@ func (m *MetricsRegistry) SetDBPool(total, idle, acquired, maxConns int32) {
 	m.dbPoolMax = maxConns
 }
 
+func (m *MetricsRegistry) IncWebhookAmountMismatch() {
+	m.webhookMismatchTotal.Add(1)
+}
+
+func (m *MetricsRegistry) SetReconciliationDiscrepancies(count int64) {
+	m.reconDiscrepancies.Store(count)
+}
+
+func (m *MetricsRegistry) SetSMSQuota(sent, capVal int64) {
+	m.smsDailySent.Store(sent)
+	m.smsDailyCap.Store(capVal)
+	if capVal > 0 && sent*100 >= capVal*70 {
+		m.smsAlert70Triggered.Store(1)
+	} else {
+		m.smsAlert70Triggered.Store(0)
+	}
+}
+
 type MetricsSnapshot struct {
 	TotalRequests        int64
 	HTTP5xxTotal         int64
@@ -208,6 +232,11 @@ type MetricsSnapshot struct {
 	DBPoolAcquired       int32
 	DBPoolMax            int32
 	TotalSSEClients      int64
+	WebhookMismatchTotal int64
+	ReconDiscrepancies   int64
+	SMSDailySent         int64
+	SMSDailyCap          int64
+	SMSAlert70Triggered  int64
 }
 
 func (m *MetricsRegistry) Snapshot() MetricsSnapshot {
@@ -231,46 +260,11 @@ func (m *MetricsRegistry) Snapshot() MetricsSnapshot {
 		DBPoolAcquired:       m.dbPoolAcquired,
 		DBPoolMax:            m.dbPoolMax,
 		TotalSSEClients:      sseTotal,
-	}
-}
-
-type MetricsSnapshot struct {
-	TotalRequests        int64
-	HTTP5xxTotal         int64
-	DurationMsSum        int64
-	OutboxPendingCount   int64
-	OutboxPendingMaxAgeS float64
-	OutboxDeadLetter     int64
-	LedgerVerifyOK       int64
-	LedgerCheckedTenants int64
-	DBPoolTotal          int32
-	DBPoolIdle           int32
-	DBPoolAcquired       int32
-	DBPoolMax            int32
-	TotalSSEClients      int64
-}
-
-func (m *MetricsRegistry) Snapshot() MetricsSnapshot {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	var sseTotal int64
-	for _, c := range m.sseClientsByTenant {
-		sseTotal += c
-	}
-	return MetricsSnapshot{
-		TotalRequests:        m.httpRequestsTotal.Load(),
-		HTTP5xxTotal:         m.http5xxTotal.Load(),
-		DurationMsSum:        m.httpDurationMsSum.Load(),
-		OutboxPendingCount:   m.outboxPendingCount,
-		OutboxPendingMaxAgeS: m.outboxPendingMaxAgeS,
-		OutboxDeadLetter:     m.outboxDeadLetter,
-		LedgerVerifyOK:       m.ledgerVerifyOK,
-		LedgerCheckedTenants: m.ledgerCheckedTenants,
-		DBPoolTotal:          m.dbPoolTotal,
-		DBPoolIdle:           m.dbPoolIdle,
-		DBPoolAcquired:       m.dbPoolAcquired,
-		DBPoolMax:            m.dbPoolMax,
-		TotalSSEClients:      sseTotal,
+		WebhookMismatchTotal: m.webhookMismatchTotal.Load(),
+		ReconDiscrepancies:   m.reconDiscrepancies.Load(),
+		SMSDailySent:         m.smsDailySent.Load(),
+		SMSDailyCap:          m.smsDailyCap.Load(),
+		SMSAlert70Triggered:  m.smsAlert70Triggered.Load(),
 	}
 }
 
@@ -332,5 +326,20 @@ func (m *MetricsRegistry) RenderPrometheus() string {
 	fmt.Fprintf(&b, "harbouros_db_pool_idle_connections %d\n", m.dbPoolIdle)
 	fmt.Fprintf(&b, "harbouros_db_pool_max_connections %d\n", m.dbPoolMax)
 	fmt.Fprintf(&b, "harbouros_db_pool_saturation_ratio %.4f\n", satRatio)
+	fmt.Fprintf(&b, "# HELP harbouros_webhook_amount_mismatch_total Quarantined payment webhooks with amount mismatch\n")
+	fmt.Fprintf(&b, "# TYPE harbouros_webhook_amount_mismatch_total counter\n")
+	fmt.Fprintf(&b, "harbouros_webhook_amount_mismatch_total %d\n", m.webhookMismatchTotal.Load())
+	fmt.Fprintf(&b, "# HELP harbouros_payment_reconciliation_discrepancies Active payment-to-ledger reconciliation discrepancies\n")
+	fmt.Fprintf(&b, "# TYPE harbouros_payment_reconciliation_discrepancies gauge\n")
+	fmt.Fprintf(&b, "harbouros_payment_reconciliation_discrepancies %d\n", m.reconDiscrepancies.Load())
+	fmt.Fprintf(&b, "# HELP harbouros_sms_daily_sent OTP SMS sends recorded today (UTC)\n")
+	fmt.Fprintf(&b, "# TYPE harbouros_sms_daily_sent gauge\n")
+	fmt.Fprintf(&b, "harbouros_sms_daily_sent %d\n", m.smsDailySent.Load())
+	fmt.Fprintf(&b, "# HELP harbouros_sms_daily_cap Configured global daily SMS hard cap\n")
+	fmt.Fprintf(&b, "# TYPE harbouros_sms_daily_cap gauge\n")
+	fmt.Fprintf(&b, "harbouros_sms_daily_cap %d\n", m.smsDailyCap.Load())
+	fmt.Fprintf(&b, "# HELP harbouros_sms_quota_alert_70 1 when daily SMS utilization >= 70%%\n")
+	fmt.Fprintf(&b, "# TYPE harbouros_sms_quota_alert_70 gauge\n")
+	fmt.Fprintf(&b, "harbouros_sms_quota_alert_70 %d\n", m.smsAlert70Triggered.Load())
 	return b.String()
 }

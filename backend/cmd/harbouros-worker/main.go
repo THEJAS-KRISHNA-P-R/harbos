@@ -62,6 +62,8 @@ func main() {
 		notifSvc = notifications.NewService(pools, cfg, nil)
 		paySvc = payments.NewService(pools, cfg)
 		scheduler = worker.NewScheduler(pools, billing.NewService(pools), logger)
+		scheduler.Payments = paySvc
+		scheduler.Metrics = metrics
 		scheduler.UnsoldSweepDryRun = cfg.UnsoldSweepDryRun
 	}
 
@@ -92,6 +94,9 @@ func main() {
 		Addr:              fmt.Sprintf(":%d", cfg.Port),
 		Handler:           mux,
 		ReadHeaderTimeout: 5 * time.Second,
+		ReadTimeout:       5 * time.Second,
+		WriteTimeout:      5 * time.Second,
+		IdleTimeout:       30 * time.Second,
 	}
 	go func() {
 		logger.Info("health and metrics listener started", "addr", probeSrv.Addr)

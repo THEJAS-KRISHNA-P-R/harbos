@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Calendar, CheckCircle2, FileDown, RefreshCw, ShieldCheck } from 'lucide-react';
 import {
   Badge,
@@ -82,6 +82,10 @@ export const BonusEscrowReleasePanel: React.FC<{
     title: string;
     msg: string;
   } | null>(null);
+  const proposeIdempKeyRef = useRef<string>('');
+  const scheduleIdempKeyRef = useRef<string>('');
+  const makeIdempKey = (prefix: string): string =>
+    `${prefix}-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`}`;
 
   const loadOverview = useCallback(async () => {
     setLoading(true);
@@ -111,11 +115,16 @@ export const BonusEscrowReleasePanel: React.FC<{
     setMutating(true);
     setFeedback(null);
     try {
+      if (!scheduleIdempKeyRef.current) {
+        scheduleIdempKeyRef.current = makeIdempKey('bon-sched');
+      }
       await apiRequest('/api/v1/bonus-escrow-releases/schedule', {
         method: 'PATCH',
         token,
+        idempotencyKey: scheduleIdempKeyRef.current,
         body: { releaseMonth: Number(releaseMonth) },
       });
+      scheduleIdempKeyRef.current = '';
       setFeedback({
         tone: 'ok',
         title: 'Annual release schedule updated',
@@ -140,6 +149,9 @@ export const BonusEscrowReleasePanel: React.FC<{
     setMutating(true);
     setFeedback(null);
     try {
+      if (!proposeIdempKeyRef.current) {
+        proposeIdempKeyRef.current = makeIdempKey('bon-rel');
+      }
       const res = await apiRequest<{
         releaseCode: string;
         fishermanCount: number;
@@ -148,11 +160,13 @@ export const BonusEscrowReleasePanel: React.FC<{
       }>('/api/v1/bonus-escrow-releases', {
         method: 'POST',
         token,
+        idempotencyKey: proposeIdempKeyRef.current,
         body: {
           releaseLabel: releaseLabel.trim() || undefined,
           releaseMonth: Number(releaseMonth),
         },
       });
+      proposeIdempKeyRef.current = '';
       setReleaseLabel('');
       const excluded = res.excludedUnverified?.length ?? 0;
       setFeedback({

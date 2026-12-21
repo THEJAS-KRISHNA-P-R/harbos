@@ -19,11 +19,12 @@ export interface LiveFloorBidView {
 export interface SessionLeaseResponse {
   readonly sessionId: string;
   readonly floorId?: string | null;
-  readonly action: 'RENEWED' | 'ELECTED' | 'TAKEOVER';
+  readonly action: 'ACQUIRED' | 'RENEWED' | 'ELECTED' | 'TAKEOVER';
   readonly leaderDeviceId: string;
-  readonly previousLeaderDeviceId: string | null;
+  readonly previousLeaderDeviceId?: string | null;
   readonly fencingToken: number;
   readonly leaseExpiresAt: string;
+  readonly heartbeatSec?: number;
 }
 
 export interface SessionCloseResponse {
@@ -259,7 +260,12 @@ export function useAuctionFloor(params: {
   const electSessionLease = useCallback(
     async (
       sessionId: string,
-      input: { deviceId: string; leaseTtlSec?: number; forceTakeover?: boolean }
+      input: {
+        deviceId: string;
+        leaseTtlSec?: number;
+        expectedToken?: number;
+        forceTakeover?: boolean;
+      }
     ): Promise<SessionLeaseResponse> => {
       return apiRequest<SessionLeaseResponse>(
         `/api/v1/auction/sessions/${encodeURIComponent(sessionId)}/lease`,
@@ -268,7 +274,10 @@ export function useAuctionFloor(params: {
           token,
           body: {
             deviceId: input.deviceId,
-            leaseTtlSec: input.leaseTtlSec ?? 120,
+            leaseTtlSec: input.leaseTtlSec ?? 90,
+            ...(input.expectedToken && input.expectedToken > 0
+              ? { expectedToken: input.expectedToken }
+              : {}),
             forceTakeover: input.forceTakeover ?? false,
           },
         }

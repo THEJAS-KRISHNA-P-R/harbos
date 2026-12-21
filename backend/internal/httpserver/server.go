@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -12,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"github.com/harbouros/backend/internal/auth"
 	"github.com/harbouros/backend/internal/config"
@@ -93,6 +96,8 @@ func New(cfg config.Config, pools *db.Pools, reporter observability.ErrorReporte
 		authLimiter:   newIPRateLimiter(120, 60, time.Now),
 		startedAt:     time.Now().UTC(),
 	}
+	s.Payments.OnAmountMismatch = s.Metrics.IncWebhookAmountMismatch
+	s.Identity.OnSMSQuota = s.Metrics.SetSMSQuota
 	hub.SetRemoteCacheInvalidator(s.cache.InvalidatePrefix)
 	s.registerRoutes()
 	return s
@@ -207,7 +212,7 @@ func (s *Server) registerRoutes() {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		res, err := s.Identity.RequestOTP(r.Context(), body.PhoneE164)
+		res, err := s.Identity.RequestOTP(r.Context(), body.PhoneE164, clientIP(r, s.Cfg.TrustProxy))
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/auth/otp/verify", s.guarded("POST", "/api/v1/auth/otp/verify", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
@@ -224,7 +229,7 @@ func (s *Server) registerRoutes() {
 		if otpVal == "" {
 			otpVal = strings.TrimSpace(body.OTPCode)
 		}
-		res, err := s.Identity.VerifyOTP(r.Context(), body.PhoneE164, body.ChallengeID, otpVal)
+		res, err := s.Identity.VerifyOTP(r.Context(), body.PhoneE164, body.ChallengeID, otpVal, clientIP(r, s.Cfg.TrustProxy))
 		if err == nil {
 			s.setRefreshCookie(w, res.RefreshToken)
 		}
@@ -655,7 +660,7 @@ func (s *Server) registerRoutes() {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		jid, err := s.Ledger.ExecuteDualKeyReversal(r.Context(), *claims, body.OriginalJournalID, body.SecondAuthorizerID, body.SecondAuthorizerPIN, body.ReasonNote)
+		jid, err := s.Ledger.ExecuteDualKeyReversal(r.Context(), *claims, body.OriginalJournalID, body.SecondAuthorizerID, body.SecondAuthorizerPIN, body.ReasonNote, r.Header.Get("Idempotency-Key"))
 		s.respond(w, r, http.StatusCreated, map[string]any{"compensatingJournalId": jid}, err)
 	}))
 
@@ -692,7 +697,7 @@ func (s *Server) registerRoutes() {
 		if kind == "" && len(body.BeneficiaryTypes) > 0 {
 			kind = strings.TrimSpace(body.BeneficiaryTypes[0])
 		}
-		res, err := s.Payouts.GeneratePayoutBatch(r.Context(), *claims, kind)
+		res, err := s.Payouts.GeneratePayoutBatch(r.Context(), *claims, kind, r.Header.Get("Idempotency-Key"))
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/payout-batches/{batchId}/file", s.guarded("GET", "/api/v1/payout-batches/{batchId}/file", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -756,7 +761,7 @@ func (s *Server) registerRoutes() {
 			s.cache.InvalidatePrefix("tenant:")
 		}
 		status := http.StatusCreated
-		if err == nil && res.Idempotent {
+		if err == nil && (res.Idempotent || res.Status == "FAILED_AMOUNT_MISMATCH") {
 			status = http.StatusOK
 		}
 		s.respond(w, r, status, res, err)
@@ -767,7 +772,11 @@ func (s *Server) registerRoutes() {
 			writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]string{"code": "READ_ERROR", "message": "Unable to read webhook body"}})
 			return
 		}
-		res, err := s.Payments.HandleBankNodalWebhook(r.Context(), raw, r.Header.Get("X-HarbourOS-Signature"))
+		tsHdr := r.Header.Get("X-Bank-Timestamp")
+		if tsHdr == "" {
+			tsHdr = r.Header.Get("X-HarbourOS-Timestamp")
+		}
+		res, err := s.Payments.HandleBankNodalWebhook(r.Context(), raw, r.Header.Get("X-HarbourOS-Signature"), tsHdr)
 		if err == nil && s.cache != nil {
 			s.cache.InvalidatePrefix("tenant:")
 		}
@@ -776,6 +785,37 @@ func (s *Server) registerRoutes() {
 			status = http.StatusOK
 		}
 		s.respond(w, r, status, res, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/webhooks/reprocess/{webhookEventId}", s.guarded("POST", "/api/v1/webhooks/reprocess/{webhookEventId}", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			Note string `json:"note"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		res, err := s.Payments.ReprocessQuarantinedWebhook(r.Context(), *claims, r.PathValue("webhookEventId"), body.Note)
+		s.respond(w, r, http.StatusOK, res, err)
+	}))
+	s.mux.HandleFunc("GET /api/v1/payments/reconciliation", s.guarded("GET", "/api/v1/payments/reconciliation", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		lim, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+		isSuper := claims.Role == string(rbac.RoleSuperAdmin)
+		tid := claims.TenantID
+		if isSuper && r.URL.Query().Get("all") == "true" {
+			tid = ""
+		}
+		runs, err := s.Payments.ListReconciliationRuns(r.Context(), tid, isSuper, lim)
+		s.respond(w, r, http.StatusOK, map[string]any{"runs": runs}, err)
+	}))
+	s.mux.HandleFunc("POST /api/v1/admin/sms-quota/override", s.guarded("POST", "/api/v1/admin/sms-quota/override", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		var body struct {
+			ExtraQuota int    `json:"extraQuota"`
+			Reason     string `json:"reason"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		err := s.Identity.OverrideSMSDailyCap(r.Context(), claims.Sub, body.ExtraQuota, body.Reason)
+		s.respond(w, r, http.StatusOK, map[string]any{"updated": err == nil, "extraQuota": body.ExtraQuota}, err)
 	}))
 
 	// --- Fisher Bonus Escrow Annual Release ---
@@ -788,7 +828,7 @@ func (s *Server) registerRoutes() {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		res, err := s.Bonuses.InitiateRelease(r.Context(), *claims, body.ReleaseLabel, body.ReleaseYear, body.ReleaseMonth)
+		res, err := s.Bonuses.InitiateRelease(r.Context(), *claims, body.ReleaseLabel, body.ReleaseYear, body.ReleaseMonth, r.Header.Get("Idempotency-Key"))
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/bonus-releases/{releaseId}/approve", s.guarded("POST", "/api/v1/bonus-releases/{releaseId}/approve", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -828,7 +868,7 @@ func (s *Server) registerRoutes() {
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/gst-documents/{documentId}/pdf", s.guarded("GET", "/api/v1/gst-documents/{documentId}/pdf", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		filename, pdfBytes, err := s.Billing.RenderDocumentPDF(r.Context(), claims.TenantID, r.PathValue("documentId"))
+		filename, pdfBytes, err := s.Billing.RenderDocumentPDF(r.Context(), *claims, r.PathValue("documentId"))
 		if err != nil {
 			s.respond(w, r, http.StatusOK, nil, err)
 			return
@@ -905,7 +945,18 @@ func (s *Server) registerRoutes() {
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="sales_`+q.Get("from")+`_`+q.Get("to")+`.csv"`)
 		w.WriteHeader(http.StatusOK)
-		_ = s.Reports.StreamSalesReportCSV(r.Context(), *claims, q.Get("from"), q.Get("to"), w)
+		if err := s.Reports.StreamSalesReportCSV(r.Context(), *claims, q.Get("from"), q.Get("to"), w); err != nil {
+			slog.Warn("stream_sales_csv_failed", "tenantId", claims.TenantID, "userId", claims.Sub, "error", err)
+		}
+		if s.Pools != nil && s.Pools.App != nil {
+			if aErr := s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
+				return common.WriteAudit(r.Context(), tx, claims.TenantID, claims.Sub, claims.Role, "DATA_EXPORTED", "REPORT", "sales.csv", map[string]any{
+					"from": q.Get("from"), "to": q.Get("to"),
+				}, s.Now().UTC())
+			}); aErr != nil {
+				slog.Warn("audit_sales_csv_export_failed", "tenantId", claims.TenantID, "error", aErr)
+			}
+		}
 	}))
 
 	// Frontend SPA compatibility routes (strictly RBAC-enforced)
@@ -976,11 +1027,27 @@ func (s *Server) serveStaticSPA(w http.ResponseWriter, r *http.Request) {
 	http.ServeFile(w, r, indexPath)
 }
 
+func isSuspendedWriteAllowed(pattern string) bool {
+	switch pattern {
+	case "/api/v1/auth/logout", "/api/v1/auth/profile", "/api/v1/auth/locale", "/api/v1/privacy/export":
+		return true
+	default:
+		return false
+	}
+}
+
+func isEntityParameterizedPattern(pattern string) bool {
+	return strings.Contains(pattern, "{buyerId}") ||
+		strings.Contains(pattern, "{fishermanId}") ||
+		strings.Contains(pattern, "{documentId}")
+}
+
 func (s *Server) guarded(method, pattern string, next func(http.ResponseWriter, *http.Request, *auth.SessionClaims)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var claims *auth.SessionClaims
 		var role rbac.Role
 		authenticated := false
+		tenantStatus := "ACTIVE"
 
 		if hdr := strings.TrimSpace(r.Header.Get("Authorization")); strings.HasPrefix(hdr, "Bearer ") {
 			token := strings.TrimSpace(strings.TrimPrefix(hdr, "Bearer "))
@@ -996,6 +1063,7 @@ func (s *Server) guarded(method, pattern string, next func(http.ResponseWriter, 
 						if live.Active && (live.RevokedBefore == nil || parsed.IatMs >= live.RevokedBefore.UnixMilli()) {
 							parsed.Role = live.LiveRole
 							parsed.EntityRefID = live.LiveEntityRefID
+							tenantStatus = strings.ToUpper(strings.TrimSpace(live.TenantStatus))
 							claims = &parsed
 							role = rbac.Role(parsed.Role)
 							authenticated = true
@@ -1021,6 +1089,23 @@ func (s *Server) guarded(method, pattern string, next func(http.ResponseWriter, 
 			writeJSON(w, http.StatusForbidden, map[string]any{"error": map[string]string{"code": "FORBIDDEN", "message": "Role not permitted"}})
 			return
 		}
+
+		// Central lifecycle enforcement for authenticated non-SUPER_ADMIN callers.
+		if authenticated && claims != nil && role != rbac.RoleSuperAdmin {
+			if tenantStatus == "OFFBOARDED" {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": map[string]string{"code": "TENANT_OFFBOARDED", "message": "Tenant is offboarded"}})
+				return
+			}
+			if tenantStatus == "SUSPENDED" && method != http.MethodGet && method != http.MethodHead && !isSuspendedWriteAllowed(pattern) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": map[string]string{"code": "TENANT_SUSPENDED", "message": "Tenant is suspended (read-only and export only)"}})
+				return
+			}
+			if rbac.IsEntityBoundRole(role) && claims.EntityRefID == "" && isEntityParameterizedPattern(pattern) {
+				writeJSON(w, http.StatusForbidden, map[string]any{"error": map[string]string{"code": "ENTITY_BINDING_MISSING", "message": "Entity-bound account is missing entity reference binding"}})
+				return
+			}
+		}
+
 		next(w, r, claims)
 		// Airtight cache coherency: any mutating API call automatically invalidates tenant/platform read caches.
 		if method != http.MethodGet && method != http.MethodHead {
@@ -1102,18 +1187,24 @@ func writeJSON(w http.ResponseWriter, status int, body any) {
 	}()
 	enc := json.NewEncoder(buf)
 	enc.SetEscapeHTML(false)
-	_ = enc.Encode(body)
+	if err := enc.Encode(body); err != nil {
+		slog.Warn("json_encode_failed", "error", err)
+	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Content-Length", strconv.Itoa(buf.Len()))
 	w.WriteHeader(status)
-	_, _ = w.Write(buf.Bytes())
+	if _, err := w.Write(buf.Bytes()); err != nil {
+		slog.Debug("json_write_failed", "error", err)
+	}
 }
 
 func writeRawJSON(w http.ResponseWriter, status int, raw []byte) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.Header().Set("Content-Length", strconv.Itoa(len(raw)))
 	w.WriteHeader(status)
-	_, _ = w.Write(raw)
+	if _, err := w.Write(raw); err != nil {
+		slog.Debug("raw_json_write_failed", "error", err)
+	}
 }
 
 func ifNoneMatchMatches(headerVal, etag string) bool {

@@ -1,0 +1,28 @@
+version: "2"
+
+linters:
+  enable:
+    - errcheck
+    - govet
+    - staticcheck
+    - gosec
+    - ineffassign
+  settings:
+    errcheck:
+      check-type-assertions: true
+      check-blank: true
+      # Intentionally NO exclusions for money, ledger, payments, billing, payouts,
+      # bonuses, auction, identity, or lifecycle packages.
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+    gosec:
+      excludes:
+        - G104 # Covered more strictly by errcheck (check-blank: true)
+  exclusions:
+    rules:
+      - path: _test\.go
+        linters:
+          - errcheck
+          - gosec

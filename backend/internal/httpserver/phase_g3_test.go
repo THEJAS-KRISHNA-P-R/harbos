@@ -55,6 +55,24 @@ func doRaw(t *testing.T, handler http.Handler, method, path, token string, body 
 	return rr.Code, rr.Body.Bytes(), rr.Header()
 }
 
+func doJSONWithHeaders(t *testing.T, handler http.Handler, method, path, token string, body any, extraHeaders map[string]string) (int, map[string]any) {
+	t.Helper()
+	var raw []byte
+	if body != nil {
+		var err error
+		raw, err = json.Marshal(body)
+		if err != nil {
+			t.Fatalf("marshal %s %s: %v", method, path, err)
+		}
+	}
+	code, respBytes, _ := doRaw(t, handler, method, path, token, raw, extraHeaders)
+	var out map[string]any
+	if len(respBytes) > 0 {
+		_ = json.Unmarshal(respBytes, &out)
+	}
+	return code, out
+}
+
 func TestPhaseG3_Payouts_Webhooks_BonusEscrow_DLT_GST_SaaS_And_Reports(t *testing.T) {
 	h := testdb.New(t)
 	srv, clockPtr, clockMu := newTestServer(t, h)
@@ -153,7 +171,7 @@ func TestPhaseG3_Payouts_Webhooks_BonusEscrow_DLT_GST_SaaS_And_Reports(t *testin
 
 	// 2. Beneficiary Bank Account (AES-256-GCM) + Two-Person KYC + Server-Side Payout File + Failed-Item Compensating Journal!
 	// Before any verified bank account, payout batch MUST fail with 409 NO_VERIFIED_PAYABLES
-	if code, _ := doJSON(t, handler, http.MethodPost, "/api/v1/payout-batches", acct1Tok, map[string]any{"beneficiaryKind": "FISHERMAN"}); code != http.StatusConflict {
+	if code, _ := doJSONWithHeaders(t, handler, http.MethodPost, "/api/v1/payout-batches", acct1Tok, map[string]any{"beneficiaryKind": "FISHERMAN"}, map[string]string{"Idempotency-Key": "g3-payout-before-kyc"}); code != http.StatusConflict {
 		t.Fatalf("expected 409 NO_VERIFIED_PAYABLES before KYC, got %d", code)
 	}
 
@@ -185,7 +203,7 @@ func TestPhaseG3_Payouts_Webhooks_BonusEscrow_DLT_GST_SaaS_And_Reports(t *testin
 	regAndVerifyBank(f2["fishermanId"].(string), "Antony", "987654321098")
 
 	// Generate FISHERMAN payout batch
-	code, batch := doJSON(t, handler, http.MethodPost, "/api/v1/payout-batches", acct1Tok, map[string]any{"beneficiaryKind": "FISHERMAN"})
+	code, batch := doJSONWithHeaders(t, handler, http.MethodPost, "/api/v1/payout-batches", acct1Tok, map[string]any{"beneficiaryKind": "FISHERMAN"}, map[string]string{"Idempotency-Key": "g3-payout-fisherman-01"})
 	if code != http.StatusCreated || int(batch["itemCount"].(float64)) != 2 {
 		t.Fatalf("generate payout batch failed: %d %v", code, batch)
 	}
@@ -258,9 +276,9 @@ func TestPhaseG3_Payouts_Webhooks_BonusEscrow_DLT_GST_SaaS_And_Reports(t *testin
 	}
 
 	// 4. Fisher Bonus Escrow Annual Release (Two-Person Approval + Ledger Transfer + Statutory Report)!
-	code, bonRun := doJSON(t, handler, http.MethodPost, "/api/v1/bonus-releases", acct1Tok, map[string]any{
+	code, bonRun := doJSONWithHeaders(t, handler, http.MethodPost, "/api/v1/bonus-releases", acct1Tok, map[string]any{
 		"releaseLabel": "Onam 2026 Fisher Bonus Release", "releaseYear": 2026, "releaseMonth": 8,
-	})
+	}, map[string]string{"Idempotency-Key": "g3-bonus-onam-2026"})
 	if code != http.StatusCreated || int(bonRun["fishermanCount"].(float64)) != 2 || bonRun["status"] != "PENDING_SECOND_APPROVAL" {
 		t.Fatalf("bonus release initiate failed: %d %v", code, bonRun)
 	}

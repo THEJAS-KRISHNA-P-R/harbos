@@ -5,18 +5,20 @@ Items explicitly deferred from the database-layer hardening pass (with rationale
 ---
 
 ## 1. Payment-to-Ledger Reconciliation Job (Mitigates Compromised `harbour_platform`)
-- **Context:** Per `docs/DB.md`, even after migration `023` isolates `harbour_owner` and revokes `UPDATE`/`DELETE`/`TRUNCATE`/`TRIGGER` on the ledger, a compromised `harbour_platform` role still has `INSERT` on `ledger.journals`, `ledger.entries`, and `ledger.buyer_receipts`, so it could theoretically **forge receipt journals** without a real payment capture.
-- **Scope:** Add a scheduled reconciliation job (`harbourctl reconcile-payments` or worker task) comparing:
-  - `payments.payment_intents` (status `CAPTURED`/`SETTLED`) and `payments.webhook_events` (verified provider events)
-  - vs posted `ledger.buyer_receipts` and corresponding `ledger.journals` (`reference_type = 'BUYER_RECEIPT'`)
-  - plus periodic fetch against the upstream Razorpay Settlements API for an out-of-band check.
-- **Alerting:** Emit a critical Prometheus alert on **any** count or integer-paise amount mismatch (unbacked receipt journal, duplicate receipt for one intent, or captured payment missing a receipt beyond SLA).
-- **Acceptance criteria:** Runs read-only on `harbour_app` / `harbour_platform`, fails loudly on any discrepancy, and ships with a PG16 test injecting a forged receipt journal with no matching `payment_intents` row.
+- **Status:** **IMPLEMENTED in Phase 2** (`payments.reconciliation_runs`, `backend/internal/modules/payments/reconcile.go`, worker sweep advisory lock `0x4841524200010003`, `GET /api/v1/payments/reconciliation`, Prometheus discrepancy metrics).
+- **Remaining follow-up:** Periodic out-of-band fetch against the upstream Razorpay Settlements API remains future work.
+- **PG16 Verification:** `UNVERIFIED` locally (run `TestPhase2_ReconciliationDetectsForgedReceipt` via `scripts/verify-all.sh`).
 
 ## 2. Adopt Generic `core.idempotency_keys` on Payout, Receipt & Reversal Endpoints (Task E1)
-- **Context:** Migration `025` hardened `auction.sale_allocations` idempotency (`request_hash NOT NULL`, strict 409 mismatch, savepoint rollback preventing orphan journals). Generic `core.idempotency_keys` already exists in the schema but is not yet enforced uniformly on payout batch creation/release, buyer receipt posting, and dual-key ledger reversals.
-- **Scope:** Reuse the same `request_hash` + `ON CONFLICT DO NOTHING` + savepoint rollback pattern across:
+- **Status:** **IMPLEMENTED in Phase 2** (`backend/internal/modules/common/idempotency.go`, `harbour_app` grants in migration `027_phase2_hardening.sql`). Enforced on:
   - `POST /api/v1/payout-batches`
-  - buyer receipt / payment capture posting endpoints
+  - `POST /api/v1/buyers/{buyerId}/receipts`
   - `POST /api/v1/ledger/reversals`
-- **Acceptance criteria:** Concurrent duplicate calls return strictly one `201` and replay `200` with zero orphan journals; reusing a key with a modified payload returns `409 Conflict`.
+  - `POST /api/v1/bonus-releases` / `POST /api/v1/bonus-escrow-releases`
+  - `POST /api/v1/trip-settlements`
+- **PG16 Verification:** `UNVERIFIED` locally (run `scripts/verify-all.sh`).
+
+## 3. Harbour-Scoped Benchmarks Endpoint for `HARBOUR_ADMIN`
+- **Context:** `GET /api/v1/benchmarks/harbours` exposes cross-tenant aggregates and was restricted to `SUPER_ADMIN` only in Phase 2.
+- **Scope:** If `HARBOUR_ADMIN` requires operational benchmarking, add a separate tenant-scoped or k-anonymized aggregate endpoint that never discloses other harbours' revenue or volumes.
+- **Acceptance criteria:** `HARBOUR_ADMIN` receives only their own harbour metrics plus anonymized percentile bands with a minimum cohort size (`k >= 5`).

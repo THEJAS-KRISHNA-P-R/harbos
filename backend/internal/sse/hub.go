@@ -352,6 +352,10 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, tenantID, floo
 		return
 	}
 
+	// Exempt long-lived SSE connections from the server's 60s WriteTimeout.
+	rc := http.NewResponseController(w)
+	_ = rc.SetWriteDeadline(time.Time{})
+
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache, no-store")
 	w.Header().Set("Connection", "keep-alive")

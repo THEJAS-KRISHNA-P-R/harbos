@@ -55,6 +55,9 @@ type Config struct {
 	AnchorSinkAuthToken      string
 	AnchorWebhookURL         string
 	AnchorWebhookSecret      string
+	SMSDailyCap              int
+	AuctionLeaseTTLSec       int
+	AuctionLeaseHeartbeatSec int
 }
 
 func randomHex(n int) string {
@@ -75,10 +78,10 @@ func Parse(getenv func(string) string) (Config, error) {
 	}
 
 	env := strings.ToLower(get("APP_ENV", get("NODE_ENV", "development")))
-	if env != "development" && env != "test" && env != "production" {
-		return Config{}, fmt.Errorf("invalid APP_ENV/NODE_ENV %q: must be development, test, or production", env)
+	if env != "development" && env != "test" && env != "staging" && env != "production" {
+		return Config{}, fmt.Errorf("invalid APP_ENV/NODE_ENV %q: must be development, test, staging, or production", env)
 	}
-	isProd := env == "production"
+	isProd := env == "production" || env == "staging"
 
 	portStr := get("PORT", "8080")
 	port, err := strconv.Atoi(portStr)
@@ -97,20 +100,42 @@ func Parse(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("invalid TRUST_PROXY %q: must be an integer between 0 and 20", trustProxyStr)
 	}
 
+	smsDailyCap := 0
+	if raw := get("SMS_DAILY_CAP", ""); raw != "" {
+		parsedCap, cErr := strconv.Atoi(raw)
+		if cErr != nil || parsedCap <= 0 {
+			return Config{}, fmt.Errorf("invalid SMS_DAILY_CAP %q: must be a positive integer", raw)
+		}
+		smsDailyCap = parsedCap
+	} else if !isProd {
+		smsDailyCap = 500
+	}
+
+	leaseTTLStr := get("AUCTION_LEASE_TTL_SEC", "90")
+	leaseTTLSec, err := strconv.Atoi(leaseTTLStr)
+	if err != nil || leaseTTLSec < 15 || leaseTTLSec > 3600 {
+		return Config{}, fmt.Errorf("invalid AUCTION_LEASE_TTL_SEC %q: must be between 15 and 3600", leaseTTLStr)
+	}
+	heartbeatStr := get("AUCTION_LEASE_HEARTBEAT_SEC", "30")
+	leaseHeartbeatSec, err := strconv.Atoi(heartbeatStr)
+	if err != nil || leaseHeartbeatSec < 5 || leaseHeartbeatSec >= leaseTTLSec {
+		return Config{}, fmt.Errorf("invalid AUCTION_LEASE_HEARTBEAT_SEC %q: must be >= 5 and < AUCTION_LEASE_TTL_SEC (%d)", heartbeatStr, leaseTTLSec)
+	}
+
 	demoMode := false
 	if raw := strings.ToLower(strings.TrimSpace(getenv("DEMO_MODE"))); raw != "" {
 		demoMode = raw == "true" || raw == "1"
 	}
 	if isProd && demoMode {
-		return Config{}, errors.New("DEMO_MODE=true is forbidden when APP_ENV/NODE_ENV=production")
+		return Config{}, errors.New("DEMO_MODE=true is forbidden when APP_ENV/NODE_ENV=production or staging")
 	}
 
 	otpDevEcho := false
 	if raw := strings.ToLower(strings.TrimSpace(getenv("OTP_DEV_ECHO"))); raw != "" {
 		otpDevEcho = raw == "true" || raw == "1"
 	}
-	if isProd && otpDevEcho {
-		return Config{}, errors.New("OTP_DEV_ECHO=true is forbidden in production")
+	if otpDevEcho && env != "development" && env != "test" {
+		return Config{}, fmt.Errorf("OTP_DEV_ECHO=true is forbidden when APP_ENV=%s (allowed only in development or test)", env)
 	}
 
 	// Default dry-run=true so activating the fixed unsold-lot sweep never mutates live rows until explicitly opted in.
@@ -195,6 +220,9 @@ func Parse(getenv func(string) string) (Config, error) {
 		AnchorSinkAuthToken:      get("ANCHOR_SINK_AUTH_TOKEN", ""),
 		AnchorWebhookURL:         get("ANCHOR_WEBHOOK_URL", ""),
 		AnchorWebhookSecret:      get("ANCHOR_WEBHOOK_SECRET", ""),
+		SMSDailyCap:              smsDailyCap,
+		AuctionLeaseTTLSec:       leaseTTLSec,
+		AuctionLeaseHeartbeatSec: leaseHeartbeatSec,
 	}
 
 	if err := validate(cfg); err != nil {
@@ -242,7 +270,7 @@ func secretWeakReason(val string) string {
 }
 
 func validate(cfg Config) error {
-	isProd := cfg.AppEnv == "production"
+	isProd := cfg.AppEnv == "production" || cfg.AppEnv == "staging"
 
 	// Provider allowlists (always validated, never silently bypass unknown values)
 	switch cfg.PaymentsProvider {
@@ -305,6 +333,9 @@ func validate(cfg Config) error {
 		}
 		if cfg.DatabaseURL == cfg.PlatformDatabaseURL {
 			return errors.New("DATABASE_URL (harbour_app) and DATABASE_PLATFORM_URL (harbour_platform) must be distinct in production")
+		}
+		if cfg.SMSDailyCap <= 0 {
+			return errors.New("SMS_DAILY_CAP must be set to a positive integer in production and staging")
 		}
 		if cfg.SMSProvider == "console" {
 			return errors.New("SMS_PROVIDER=console is forbidden in production (configure msg91)")

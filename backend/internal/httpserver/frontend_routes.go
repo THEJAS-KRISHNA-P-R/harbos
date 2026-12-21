@@ -14,6 +14,7 @@ import (
 
 	"github.com/harbouros/backend/internal/auth"
 	"github.com/harbouros/backend/internal/domain/gst"
+	"github.com/harbouros/backend/internal/domain/tripsettlement"
 	"github.com/harbouros/backend/internal/modules/auction"
 	"github.com/harbouros/backend/internal/modules/billing"
 	"github.com/harbouros/backend/internal/modules/common"
@@ -451,7 +452,7 @@ func (s *Server) registerFrontendRoutes() {
 		s.respond(w, r, http.StatusCreated, sess, nil)
 	}))
 
-	// SUPER_ADMIN tenant switcher
+	// SUPER_ADMIN tenant switcher (verifies target tenant exists & is ACTIVE, audited)
 	s.mux.HandleFunc("POST /api/v1/auth/tenant-switch", s.guarded("POST", "/api/v1/auth/tenant-switch", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var body struct {
 			TenantID string `json:"tenantId"`
@@ -459,15 +460,41 @@ func (s *Server) registerFrontendRoutes() {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		res, err := s.issueSessionForUser(r.Context(), w, claims.Sub, body.TenantID, claims.PhoneE164, claims.FullName, claims.Role, claims.EntityRefID)
+		targetTenant := strings.TrimSpace(body.TenantID)
+		if targetTenant == "" {
+			s.respond(w, r, http.StatusBadRequest, nil, common.ErrBadRequest("TENANT_REQUIRED", "tenantId is required"))
+			return
+		}
+		if claims.Role != string(rbac.RoleSuperAdmin) {
+			s.respond(w, r, http.StatusForbidden, nil, common.ErrForbidden("FORBIDDEN", "Only SUPER_ADMIN may switch tenants"))
+			return
+		}
+		now := s.Now().UTC()
+		if err := s.Pools.WithPlatform(r.Context(), false, func(tx pgx.Tx) error {
+			var status string
+			if err := tx.QueryRow(r.Context(), `SELECT status FROM core.tenants WHERE tenant_id = $1`, targetTenant).Scan(&status); err != nil {
+				return common.ErrNotFound("TENANT_NOT_FOUND", "Target tenant not found")
+			}
+			if strings.ToUpper(status) != "ACTIVE" {
+				return common.ErrForbidden("TENANT_NOT_ACTIVE", "Target tenant must be ACTIVE to switch context")
+			}
+			return common.WriteAudit(r.Context(), tx, targetTenant, claims.Sub, claims.Role, "TENANT_SWITCHED", "TENANT", targetTenant, map[string]any{
+				"fromTenantId": claims.TenantID,
+				"toTenantId":   targetTenant,
+			}, now)
+		}); err != nil {
+			s.respond(w, r, http.StatusOK, nil, err)
+			return
+		}
+		res, err := s.issueSessionForUser(r.Context(), w, claims.Sub, targetTenant, claims.PhoneE164, claims.FullName, claims.Role, claims.EntityRefID)
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 
-	// Operator Profile, Locale, Session History & Consent
+	// Operator Profile, Locale, Session History & Consent (Rank 2: WithTenant / harbour_app)
 	s.mux.HandleFunc("GET /api/v1/auth/profile", s.guarded("GET", "/api/v1/auth/profile", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var profileRaw, recentAuditRaw []byte
 		var tenantName string
-		err := s.Pools.WithPlatform(r.Context(), true, func(tx pgx.Tx) error {
+		err := s.Pools.WithTenant(r.Context(), claims.TenantID, true, func(tx pgx.Tx) error {
 			return tx.QueryRow(r.Context(), `
 				SELECT
 					COALESCE(t.name_en, ''),
@@ -487,7 +514,7 @@ func (s *Server) registerFrontendRoutes() {
 					       (u.supervisor_pin_hash IS NOT NULL) AS has_supervisor_pin
 					FROM core.users u
 					LEFT JOIN core.tenants t2 ON t2.tenant_id = u.tenant_id
-					WHERE u.user_id = $2
+					WHERE u.tenant_id = $1 AND u.user_id = $2
 				) prof
 				LEFT JOIN core.tenants t ON t.tenant_id = prof.tenant_id
 			`, claims.TenantID, claims.Sub).Scan(&tenantName, &profileRaw, &recentAuditRaw)
@@ -515,8 +542,8 @@ func (s *Server) registerFrontendRoutes() {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		err := s.Pools.WithPlatform(r.Context(), false, func(tx pgx.Tx) error {
-			_, err := tx.Exec(r.Context(), `UPDATE core.users SET full_name = COALESCE(NULLIF($1,''), full_name) WHERE user_id = $2`, strings.TrimSpace(body.FullName), claims.Sub)
+		err := s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
+			_, err := tx.Exec(r.Context(), `UPDATE core.users SET full_name = COALESCE(NULLIF($1,''), full_name) WHERE tenant_id = $2 AND user_id = $3`, strings.TrimSpace(body.FullName), claims.TenantID, claims.Sub)
 			return err
 		})
 		s.respond(w, r, http.StatusOK, map[string]any{"updated": true}, err)
@@ -528,8 +555,8 @@ func (s *Server) registerFrontendRoutes() {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		err := s.Pools.WithPlatform(r.Context(), false, func(tx pgx.Tx) error {
-			_, err := tx.Exec(r.Context(), `UPDATE core.users SET full_name = COALESCE(NULLIF($1,''), full_name) WHERE user_id = $2`, strings.TrimSpace(body.FullName), claims.Sub)
+		err := s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
+			_, err := tx.Exec(r.Context(), `UPDATE core.users SET full_name = COALESCE(NULLIF($1,''), full_name) WHERE tenant_id = $2 AND user_id = $3`, strings.TrimSpace(body.FullName), claims.TenantID, claims.Sub)
 			return err
 		})
 		s.respond(w, r, http.StatusOK, map[string]any{"updated": true}, err)
@@ -545,8 +572,8 @@ func (s *Server) registerFrontendRoutes() {
 		if body.Locale == "ml" {
 			loc = "ml"
 		}
-		err := s.Pools.WithPlatform(r.Context(), false, func(tx pgx.Tx) error {
-			_, err := tx.Exec(r.Context(), `UPDATE core.users SET preferred_locale = $1 WHERE user_id = $2`, loc, claims.Sub)
+		err := s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
+			_, err := tx.Exec(r.Context(), `UPDATE core.users SET preferred_locale = $1 WHERE tenant_id = $2 AND user_id = $3`, loc, claims.TenantID, claims.Sub)
 			return err
 		})
 		s.respond(w, r, http.StatusOK, map[string]any{"locale": loc}, err)
@@ -562,8 +589,8 @@ func (s *Server) registerFrontendRoutes() {
 		if body.Locale == "ml" {
 			loc = "ml"
 		}
-		err := s.Pools.WithPlatform(r.Context(), false, func(tx pgx.Tx) error {
-			_, err := tx.Exec(r.Context(), `UPDATE core.users SET preferred_locale = $1 WHERE user_id = $2`, loc, claims.Sub)
+		err := s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
+			_, err := tx.Exec(r.Context(), `UPDATE core.users SET preferred_locale = $1 WHERE tenant_id = $2 AND user_id = $3`, loc, claims.TenantID, claims.Sub)
 			return err
 		})
 		s.respond(w, r, http.StatusOK, map[string]any{"locale": loc}, err)
@@ -572,16 +599,17 @@ func (s *Server) registerFrontendRoutes() {
 		s.respond(w, r, http.StatusOK, map[string]any{"sessions": []any{}, "totalCount": 0}, nil)
 	}))
 	s.mux.HandleFunc("POST /api/v1/auth/consent", s.guarded("POST", "/api/v1/auth/consent", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		_ = s.Pools.WithPlatform(r.Context(), false, func(tx pgx.Tx) error {
-			_, err := tx.Exec(r.Context(), `UPDATE core.users SET consent_version = 'dpdp-2023-v1', consent_at = $1 WHERE user_id = $2`, s.Now().UTC(), claims.Sub)
+		err := s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
+			_, err := tx.Exec(r.Context(), `UPDATE core.users SET consent_version = 'dpdp-2023-v1', consent_at = $1 WHERE tenant_id = $2 AND user_id = $3`, s.Now().UTC(), claims.TenantID, claims.Sub)
 			return err
 		})
-		s.respond(w, r, http.StatusOK, map[string]any{"consented": true}, nil)
+		s.respond(w, r, http.StatusOK, map[string]any{"consented": err == nil}, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/privacy/export", s.guarded("GET", "/api/v1/privacy/export", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		now := s.Now().UTC()
 		var profRaw, auditRaw []byte
-		err := s.Pools.WithPlatform(r.Context(), true, func(tx pgx.Tx) error {
-			return tx.QueryRow(r.Context(), `
+		err := s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
+			if err := tx.QueryRow(r.Context(), `
 				SELECT
 					row_to_json(u)::text,
 					COALESCE((
@@ -595,13 +623,18 @@ func (s *Server) registerFrontendRoutes() {
 					SELECT user_id, tenant_id, phone_e164, full_name, role, entity_ref_id,
 					       is_active, COALESCE(preferred_locale, 'en') AS preferred_locale,
 					       consent_version, consent_at::text AS consent_at
-					FROM core.users WHERE user_id = $2
+					FROM core.users WHERE tenant_id = $1 AND user_id = $2
 				) u
-			`, claims.TenantID, claims.Sub).Scan(&profRaw, &auditRaw)
+			`, claims.TenantID, claims.Sub).Scan(&profRaw, &auditRaw); err != nil {
+				return err
+			}
+			return common.WriteAudit(r.Context(), tx, claims.TenantID, claims.Sub, claims.Role, "DATA_EXPORTED", "PRIVACY_EXPORT", claims.Sub, map[string]any{
+				"schemaVersion": "harbouros-dpdp-export-v1",
+			}, now)
 		})
 		s.respond(w, r, http.StatusOK, map[string]any{
 			"schemaVersion": "harbouros-dpdp-export-v1",
-			"exportedAt":    common.NowUTCISO(s.Now().UTC()),
+			"exportedAt":    common.NowUTCISO(now),
 			"profile":       json.RawMessage(profRaw),
 			"recentAudit":   json.RawMessage(auditRaw),
 		}, err)
@@ -609,8 +642,8 @@ func (s *Server) registerFrontendRoutes() {
 	s.mux.HandleFunc("POST /api/v1/privacy/erase", s.guarded("POST", "/api/v1/privacy/erase", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		now := s.Now().UTC()
 		pseudo := "ERASED-OPERATOR-" + strings.ToUpper(common.SHA256Hex(claims.Sub)[:8])
-		err := s.Pools.WithPlatform(r.Context(), false, func(tx pgx.Tx) error {
-			if _, err := tx.Exec(r.Context(), `UPDATE core.users SET full_name = $1, erased_at = $2 WHERE user_id = $3`, pseudo, now, claims.Sub); err != nil {
+		err := s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
+			if _, err := tx.Exec(r.Context(), `UPDATE core.users SET full_name = $1, erased_at = $2 WHERE tenant_id = $3 AND user_id = $4`, pseudo, now, claims.TenantID, claims.Sub); err != nil {
 				return err
 			}
 			return common.WriteAudit(r.Context(), tx, claims.TenantID, claims.Sub, claims.Role, "DPDP_ERASURE_PSEUDONYMIZED", "USER", claims.Sub, map[string]any{"statutoryRetention": "Kerala Act 16 ledger preserved"}, now)
@@ -622,14 +655,14 @@ func (s *Server) registerFrontendRoutes() {
 		}, err)
 	}))
 
-	// --- Admin Users aliases (frontend calls /api/v1/admin/users/*) ---
+	// --- Admin Users aliases (Rank 1: WithTenant / harbour_app) ---
 	s.mux.HandleFunc("GET /api/v1/admin/users", s.guarded("GET", "/api/v1/admin/users", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		qStr := strings.TrimSpace(r.URL.Query().Get("q"))
 		if qStr == "" {
 			qStr = strings.TrimSpace(r.URL.Query().Get("search"))
 		}
 		var rows []json.RawMessage
-		err := s.Pools.WithPlatform(r.Context(), true, func(tx pgx.Tx) error {
+		err := s.Pools.WithTenant(r.Context(), claims.TenantID, true, func(tx pgx.Tx) error {
 			var qErr error
 			rows, qErr = s.queryJSONArray(r.Context(), tx, `
 				SELECT row_to_json(u) FROM (
@@ -637,7 +670,7 @@ func (s *Server) registerFrontendRoutes() {
 					       cu.is_active, COALESCE(cu.preferred_locale, 'en') AS preferred_locale,
 					       cu.sessions_revoked_at::text AS sessions_revoked_at,
 					       (cu.supervisor_pin_hash IS NOT NULL) AS has_supervisor_pin,
-					       (SELECT MAX(oc.locked_until)::text FROM core.otp_challenges oc WHERE oc.phone_e164 = cu.phone_e164 AND oc.locked_until > NOW()) AS otp_locked_until
+					       NULL::text AS otp_locked_until
 					FROM core.users cu
 					WHERE cu.tenant_id = $1
 					  AND ($2 = '' OR cu.full_name ILIKE '%' || $2 || '%' OR cu.phone_e164 ILIKE '%' || $2 || '%' OR cu.role ILIKE '%' || $2 || '%')
@@ -1039,17 +1072,47 @@ func (s *Server) registerFrontendRoutes() {
 	}))
 
 	s.mux.HandleFunc("POST /api/v1/auction/sessions/{sessionId}/lease", s.guarded("POST", "/api/v1/auction/sessions/{sessionId}/lease", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		s.respond(w, r, http.StatusOK, map[string]any{
-			"sessionId":      r.PathValue("sessionId"),
-			"fencingToken":   10,
-			"leaseExpiresAt": common.NowUTCISO(s.Now().UTC().Add(15 * time.Minute)),
-		}, nil)
+		var body struct {
+			DeviceID       string `json:"deviceId"`
+			LeaderDeviceID string `json:"leaderDeviceId"`
+			ExpectedToken  int    `json:"expectedToken"`
+			FencingToken   int    `json:"fencingToken"`
+			LeaseTTLSec    int    `json:"leaseTtlSec"`
+			ForceTakeover  bool   `json:"forceTakeover"`
+		}
+		if !decodeJSON(w, r, &body) {
+			return
+		}
+		deviceID := strings.TrimSpace(body.DeviceID)
+		if deviceID == "" {
+			deviceID = strings.TrimSpace(body.LeaderDeviceID)
+		}
+		if deviceID == "" {
+			deviceID = "dev:" + claims.Sub
+		}
+		expected := body.ExpectedToken
+		if expected == 0 {
+			expected = body.FencingToken
+		}
+		ttlSec := s.Cfg.AuctionLeaseTTLSec
+		if body.LeaseTTLSec > 0 && body.LeaseTTLSec <= 3600 {
+			ttlSec = body.LeaseTTLSec
+		}
+		res, err := s.Auction.AcquireOrRenewLease(r.Context(), *claims, auction.LeaseRequest{
+			SessionID:     r.PathValue("sessionId"),
+			DeviceID:      deviceID,
+			LeaseTTLSec:   ttlSec,
+			ExpectedToken: expected,
+			ForceTakeover: body.ForceTakeover,
+			HeartbeatSec:  s.Cfg.AuctionLeaseHeartbeatSec,
+		})
+		s.respond(w, r, http.StatusOK, res, err)
 	}))
 
 	// --- Buyer Summary, Payment Intents & Fisher Passbook ---
 	s.mux.HandleFunc("GET /api/v1/buyers/{buyerId}/summary", s.guarded("GET", "/api/v1/buyers/{buyerId}/summary", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		buyerID := r.PathValue("buyerId")
-		if claims.Role == string(rbac.RoleWholesaleBuyer) && claims.EntityRefID != "" && claims.EntityRefID != buyerID {
+		if !rbac.RequireEntityRef(rbac.Role(claims.Role), claims.EntityRefID, buyerID) {
 			s.respond(w, r, http.StatusForbidden, nil, common.ErrForbidden("FORBIDDEN", "Cannot view another buyer's summary"))
 			return
 		}
@@ -1115,6 +1178,10 @@ func (s *Server) registerFrontendRoutes() {
 
 	s.mux.HandleFunc("GET /api/v1/buyers/{buyerId}/payment-intents", s.guarded("GET", "/api/v1/buyers/{buyerId}/payment-intents", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		buyerID := r.PathValue("buyerId")
+		if !rbac.RequireEntityRef(rbac.Role(claims.Role), claims.EntityRefID, buyerID) {
+			s.respond(w, r, http.StatusForbidden, nil, common.ErrForbidden("FORBIDDEN", "Cannot view another buyer's payment intents"))
+			return
+		}
 		var items []json.RawMessage
 		err := s.Pools.WithTenant(r.Context(), claims.TenantID, true, func(tx pgx.Tx) error {
 			var qErr error
@@ -1152,26 +1219,31 @@ func (s *Server) registerFrontendRoutes() {
 	s.mux.HandleFunc("POST /api/v1/buyers/{buyerId}/receipts", s.guarded("POST", "/api/v1/buyers/{buyerId}/receipts", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var body struct {
 			AmountPaise  int64  `json:"amountPaise"`
+			BankUTR      string `json:"bankUtr"`
 			UTRReference string `json:"utrReference"`
+			ReferenceNo  string `json:"referenceNo"`
 		}
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		raw, _ := json.Marshal(map[string]any{
-			"eventId":      common.NewID("rcpt"),
-			"tenantId":     claims.TenantID,
-			"buyerId":      r.PathValue("buyerId"),
-			"amountPaise":  body.AmountPaise,
-			"utrReference": body.UTRReference,
-		})
-		sig := auth.SignHMACSHA256Hex(string(raw), s.Cfg.BankNodalWebhookSecret)
-		res, err := s.Payments.HandleBankNodalWebhook(r.Context(), raw, sig)
-		s.respond(w, r, http.StatusCreated, res, err)
+		utr := strings.TrimSpace(body.BankUTR)
+		if utr == "" {
+			utr = strings.TrimSpace(body.UTRReference)
+		}
+		if utr == "" {
+			utr = strings.TrimSpace(body.ReferenceNo)
+		}
+		res, err := s.Payments.RecordManualBuyerReceipt(r.Context(), *claims, r.PathValue("buyerId"), body.AmountPaise, utr, r.Header.Get("Idempotency-Key"))
+		status := http.StatusCreated
+		if err == nil && res.Replay {
+			status = http.StatusOK
+		}
+		s.respond(w, r, status, res, err)
 	}))
 
 	s.mux.HandleFunc("GET /api/v1/fishers/{fishermanId}/passbook", s.guarded("GET", "/api/v1/fishers/{fishermanId}/passbook", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		fisherID := r.PathValue("fishermanId")
-		if claims.Role == string(rbac.RoleFishermanBoatOwner) && claims.EntityRefID != "" && claims.EntityRefID != fisherID {
+		if !rbac.RequireEntityRef(rbac.Role(claims.Role), claims.EntityRefID, fisherID) {
 			s.respond(w, r, http.StatusForbidden, nil, common.ErrForbidden("FORBIDDEN", "Cannot view another fisherman's passbook"))
 			return
 		}
@@ -1261,7 +1333,7 @@ func (s *Server) registerFrontendRoutes() {
 
 	s.mux.HandleFunc("GET /api/v1/fishers/{fishermanId}/passbook.pdf", s.guarded("GET", "/api/v1/fishers/{fishermanId}/passbook.pdf", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		fisherID := r.PathValue("fishermanId")
-		if claims.Role == string(rbac.RoleFishermanBoatOwner) && claims.EntityRefID != "" && claims.EntityRefID != fisherID {
+		if !rbac.RequireEntityRef(rbac.Role(claims.Role), claims.EntityRefID, fisherID) {
 			s.respond(w, r, http.StatusForbidden, nil, common.ErrForbidden("FORBIDDEN", "Cannot download another fisherman's passbook"))
 			return
 		}
@@ -1726,7 +1798,7 @@ func (s *Server) registerFrontendRoutes() {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		res, err := s.Bonuses.InitiateRelease(r.Context(), *claims, body.ReleaseLabel, body.ReleaseYear, body.ReleaseMonth)
+		res, err := s.Bonuses.InitiateRelease(r.Context(), *claims, body.ReleaseLabel, body.ReleaseYear, body.ReleaseMonth, r.Header.Get("Idempotency-Key"))
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("PATCH /api/v1/bonus-escrow-releases/schedule", s.guarded("PATCH", "/api/v1/bonus-escrow-releases/schedule", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -1757,7 +1829,7 @@ func (s *Server) registerFrontendRoutes() {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		res, err := s.Bonuses.InitiateRelease(r.Context(), *claims, body.ReleaseLabel, body.ReleaseYear, body.ReleaseMonth)
+		res, err := s.Bonuses.InitiateRelease(r.Context(), *claims, body.ReleaseLabel, body.ReleaseYear, body.ReleaseMonth, r.Header.Get("Idempotency-Key"))
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/bonus-escrow-releases/{releaseId}/approve", s.guarded("POST", "/api/v1/bonus-escrow-releases/{releaseId}/approve", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -1908,27 +1980,52 @@ func (s *Server) registerFrontendRoutes() {
 		s.respond(w, r, http.StatusOK, map[string]any{"documents": docs}, err)
 	}))
 
+	// Rank 3: non-SUPER_ADMIN queries strictly scoped to claims.TenantID via WithTenant (harbour_app).
 	s.mux.HandleFunc("GET /api/v1/saas/invoices", s.guarded("GET", "/api/v1/saas/invoices", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var invs []json.RawMessage
-		err := s.Pools.WithPlatform(r.Context(), true, func(tx pgx.Tx) error {
-			var qErr error
-			invs, qErr = s.queryJSONArray(r.Context(), tx, `
-				SELECT row_to_json(i) FROM (
-					SELECT si.saas_invoice_id, si.tenant_id, t.name_en AS tenant_name_en,
-					       si.gst_document_id, g.document_number, si.billing_month,
-					       si.base_fee_paise::text AS base_amount_paise, si.gst_paise::text AS gst_paise,
-					       si.total_paise::text AS total_paise, si.total_paise::text AS total_amount_paise,
-					       si.payment_status, si.payment_status AS status, si.payment_ref,
-					       si.due_date::text AS due_date, si.grace_until_date::text AS grace_until_date,
-					       si.created_at::text AS created_at
-					FROM ledger.saas_invoices si
-					LEFT JOIN core.tenants t ON t.tenant_id = si.tenant_id
-					LEFT JOIN ledger.gst_documents g ON g.document_id = si.gst_document_id
-					ORDER BY si.created_at DESC LIMIT 100
-				) i
-			`)
-			return qErr
-		})
+		var err error
+		if claims.Role == string(rbac.RoleSuperAdmin) {
+			err = s.Pools.WithPlatform(r.Context(), true, func(tx pgx.Tx) error {
+				var qErr error
+				invs, qErr = s.queryJSONArray(r.Context(), tx, `
+					SELECT row_to_json(i) FROM (
+						SELECT si.saas_invoice_id, si.tenant_id, t.name_en AS tenant_name_en,
+						       si.gst_document_id, g.document_number, si.billing_month,
+						       si.base_fee_paise::text AS base_amount_paise, si.gst_paise::text AS gst_paise,
+						       si.total_paise::text AS total_paise, si.total_paise::text AS total_amount_paise,
+						       si.payment_status, si.payment_status AS status, si.payment_ref,
+						       si.due_date::text AS due_date, si.grace_until_date::text AS grace_until_date,
+						       si.created_at::text AS created_at
+						FROM ledger.saas_invoices si
+						LEFT JOIN core.tenants t ON t.tenant_id = si.tenant_id
+						LEFT JOIN ledger.gst_documents g ON g.document_id = si.gst_document_id
+						ORDER BY si.created_at DESC LIMIT 100
+					) i
+				`)
+				return qErr
+			})
+		} else {
+			err = s.Pools.WithTenant(r.Context(), claims.TenantID, true, func(tx pgx.Tx) error {
+				var qErr error
+				invs, qErr = s.queryJSONArray(r.Context(), tx, `
+					SELECT row_to_json(i) FROM (
+						SELECT si.saas_invoice_id, si.tenant_id, t.name_en AS tenant_name_en,
+						       si.gst_document_id, g.document_number, si.billing_month,
+						       si.base_fee_paise::text AS base_amount_paise, si.gst_paise::text AS gst_paise,
+						       si.total_paise::text AS total_paise, si.total_paise::text AS total_amount_paise,
+						       si.payment_status, si.payment_status AS status, si.payment_ref,
+						       si.due_date::text AS due_date, si.grace_until_date::text AS grace_until_date,
+						       si.created_at::text AS created_at
+						FROM ledger.saas_invoices si
+						LEFT JOIN core.tenants t ON t.tenant_id = si.tenant_id
+						LEFT JOIN ledger.gst_documents g ON g.document_id = si.gst_document_id
+						WHERE si.tenant_id = $1
+						ORDER BY si.created_at DESC LIMIT 100
+					) i
+				`, claims.TenantID)
+				return qErr
+			})
+		}
 		if invs == nil {
 			invs = make([]json.RawMessage, 0)
 		}
@@ -1975,12 +2072,17 @@ func (s *Server) registerFrontendRoutes() {
 		var body struct {
 			TenantID string `json:"tenantId"`
 		}
-		_ = json.NewDecoder(r.Body).Decode(&body)
+		if r.Body != nil && r.ContentLength > 0 {
+			if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+				s.respond(w, r, http.StatusBadRequest, nil, common.ErrBadRequest("INVALID_JSON", "Malformed JSON body"))
+				return
+			}
+		}
 		tenantIDs := []string{}
 		if strings.TrimSpace(body.TenantID) != "" {
 			tenantIDs = append(tenantIDs, strings.TrimSpace(body.TenantID))
 		} else {
-			_ = s.Pools.WithPlatform(r.Context(), true, func(tx pgx.Tx) error {
+			if err := s.Pools.WithPlatform(r.Context(), true, func(tx pgx.Tx) error {
 				rows, err := tx.Query(r.Context(), `SELECT tenant_id FROM core.tenants ORDER BY created_at ASC`)
 				if err != nil {
 					return err
@@ -1988,22 +2090,28 @@ func (s *Server) registerFrontendRoutes() {
 				defer rows.Close()
 				for rows.Next() {
 					var tid string
-					if err := rows.Scan(&tid); err == nil {
-						tenantIDs = append(tenantIDs, tid)
+					if err := rows.Scan(&tid); err != nil {
+						return err
 					}
+					tenantIDs = append(tenantIDs, tid)
 				}
 				return rows.Err()
-			})
+			}); err != nil {
+				s.respond(w, r, http.StatusOK, nil, err)
+				return
+			}
 		}
 		transitions := make([]map[string]any, 0)
 		lastStatus := "ACTIVE"
 		for _, tid := range tenantIDs {
 			st, err := s.Billing.EnforceGracePeriod(r.Context(), tid)
-			if err == nil {
-				lastStatus = st
-				if st == "SUSPENDED" || st == "PAST_DUE" {
-					transitions = append(transitions, map[string]any{"tenantId": tid, "nextStatus": st})
-				}
+			if err != nil {
+				s.respond(w, r, http.StatusOK, nil, fmt.Errorf("evaluate grace for tenant %s: %w", tid, err))
+				return
+			}
+			lastStatus = st
+			if st == "SUSPENDED" || st == "PAST_DUE" {
+				transitions = append(transitions, map[string]any{"tenantId": tid, "nextStatus": st})
 			}
 		}
 		s.respond(w, r, http.StatusOK, map[string]any{
@@ -2037,7 +2145,11 @@ func (s *Server) registerFrontendRoutes() {
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 
-	s.mux.HandleFunc("GET /api/v1/benchmarks/harbours", s.guarded("GET", "/api/v1/benchmarks/harbours", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
+	s.mux.HandleFunc("GET /api/v1/benchmarks/harbours", s.guarded("GET", "/api/v1/benchmarks/harbours", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		if claims.Role != string(rbac.RoleSuperAdmin) {
+			s.respond(w, r, http.StatusForbidden, nil, common.ErrForbidden("FORBIDDEN", "Cross-harbour benchmarks are restricted to SUPER_ADMIN"))
+			return
+		}
 		benchmarks := make([]map[string]any, 0)
 		err := s.Pools.WithPlatform(r.Context(), true, func(tx pgx.Tx) error {
 			rows, err := tx.Query(r.Context(), `
@@ -2285,24 +2397,50 @@ func (s *Server) registerFrontendRoutes() {
 		s.respond(w, r, http.StatusOK, map[string]any{"updated": true}, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/trip-settlements", s.guarded("GET", "/api/v1/trip-settlements", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		if rbac.Role(claims.Role) == rbac.RoleFishermanBoatOwner && strings.TrimSpace(claims.EntityRefID) == "" {
+			s.respond(w, r, http.StatusForbidden, nil, common.ErrForbidden("ENTITY_BINDING_MISSING", "Boat owner account is missing entity reference binding"))
+			return
+		}
 		var items []json.RawMessage
 		err := s.Pools.WithTenant(r.Context(), claims.TenantID, true, func(tx pgx.Tx) error {
 			var qErr error
-			items, qErr = s.queryJSONArray(r.Context(), tx, `
-				SELECT row_to_json(ts) FROM (
-					SELECT trip_settlement_id, tenant_id, vessel_id, fisherman_id, trip_date,
-					       net_proceeds_paise::text AS net_proceeds_paise,
-					       diesel_paise::text AS diesel_paise, ice_paise::text AS ice_paise,
-					       harbour_fees_paise::text AS harbour_fees_paise, provisions_paise::text AS provisions_paise,
-					       total_expenses_paise::text AS total_expenses_paise,
-					       boat_share_pct, crew_count,
-					       boat_owner_net_paise::text AS boat_owner_net_paise,
-					       crew_pool_paise::text AS crew_pool_paise,
-					       per_crew_share_paise::text AS per_crew_share_paise,
-					       notes, recorded_by_user_id, created_at
-					FROM harbour.trip_settlements WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50
-				) ts
-			`, claims.TenantID)
+			if rbac.Role(claims.Role) == rbac.RoleFishermanBoatOwner {
+				items, qErr = s.queryJSONArray(r.Context(), tx, `
+					SELECT row_to_json(ts) FROM (
+						SELECT trip_settlement_id, tenant_id, vessel_id, fisherman_id, trip_date,
+						       net_proceeds_paise::text AS net_proceeds_paise,
+						       diesel_paise::text AS diesel_paise, ice_paise::text AS ice_paise,
+						       harbour_fees_paise::text AS harbour_fees_paise, provisions_paise::text AS provisions_paise,
+						       total_expenses_paise::text AS total_expenses_paise,
+						       boat_share_pct, crew_count,
+						       boat_owner_net_paise::text AS boat_owner_net_paise,
+						       crew_pool_paise::text AS crew_pool_paise,
+						       per_crew_share_paise::text AS per_crew_share_paise,
+						       crew_remainder_paise::text AS "crewRemainderPaise",
+						       notes, recorded_by_user_id, created_at
+						FROM harbour.trip_settlements
+						WHERE tenant_id = $1 AND fisherman_id = $2
+						ORDER BY created_at DESC LIMIT 50
+					) ts
+				`, claims.TenantID, claims.EntityRefID)
+			} else {
+				items, qErr = s.queryJSONArray(r.Context(), tx, `
+					SELECT row_to_json(ts) FROM (
+						SELECT trip_settlement_id, tenant_id, vessel_id, fisherman_id, trip_date,
+						       net_proceeds_paise::text AS net_proceeds_paise,
+						       diesel_paise::text AS diesel_paise, ice_paise::text AS ice_paise,
+						       harbour_fees_paise::text AS harbour_fees_paise, provisions_paise::text AS provisions_paise,
+						       total_expenses_paise::text AS total_expenses_paise,
+						       boat_share_pct, crew_count,
+						       boat_owner_net_paise::text AS boat_owner_net_paise,
+						       crew_pool_paise::text AS crew_pool_paise,
+						       per_crew_share_paise::text AS per_crew_share_paise,
+						       crew_remainder_paise::text AS "crewRemainderPaise",
+						       notes, recorded_by_user_id, created_at
+						FROM harbour.trip_settlements WHERE tenant_id = $1 ORDER BY created_at DESC LIMIT 50
+					) ts
+				`, claims.TenantID)
+			}
 			return qErr
 		})
 		if items == nil {
@@ -2327,8 +2465,26 @@ func (s *Server) registerFrontendRoutes() {
 		if !decodeJSON(w, r, &body) {
 			return
 		}
-		if strings.TrimSpace(body.VesselID) == "" || body.CrewCount < 1 || body.CrewCount > 60 || body.BoatSharePct < 0 || body.BoatSharePct > 100 {
-			s.respond(w, r, http.StatusBadRequest, nil, common.ErrBadRequest("INVALID_INPUT", "vesselId, boatSharePct (0-100), and crewCount (1-60) are required"))
+		idempKey, err := common.RequireIdempotencyKey(r.Header.Get("Idempotency-Key"))
+		if err != nil {
+			s.respond(w, r, http.StatusBadRequest, nil, err)
+			return
+		}
+		if strings.TrimSpace(body.VesselID) == "" {
+			s.respond(w, r, http.StatusBadRequest, nil, common.ErrBadRequest("INVALID_INPUT", "vesselId is required"))
+			return
+		}
+		calc, err := tripsettlement.Compute(tripsettlement.Input{
+			NetProceedsPaise: body.NetProceedsPaise,
+			DieselPaise:      body.DieselPaise,
+			IcePaise:         body.IcePaise,
+			HarbourFeesPaise: body.HarbourFeesPaise,
+			ProvisionsPaise:  body.ProvisionsPaise,
+			BoatSharePct:     body.BoatSharePct,
+			CrewCount:        body.CrewCount,
+		})
+		if err != nil {
+			s.respond(w, r, http.StatusBadRequest, nil, common.ErrBadRequest("INVALID_TRIP_SETTLEMENT", err.Error()))
 			return
 		}
 		now := s.Now().UTC()
@@ -2337,23 +2493,29 @@ func (s *Server) registerFrontendRoutes() {
 		if tripDate == "" {
 			tripDate = now.Format("2006-01-02")
 		}
-		totalExpenses := body.DieselPaise + body.IcePaise + body.HarbourFeesPaise + body.ProvisionsPaise
-		distributable := body.NetProceedsPaise - totalExpenses
-		if distributable < 0 {
-			distributable = 0
-		}
-		boatOwnerNet := (distributable * int64(body.BoatSharePct)) / 100
-		crewPool := distributable - boatOwnerNet
-		perCrew := crewPool / int64(body.CrewCount)
-		tripID := common.NewID("trp")
-		fishermanID := strings.TrimSpace(body.FishermanID)
+		reqHash := common.SHA256Hex(fmt.Sprintf("%s|%s|%s|%d|%d|%d|%d|%d|%d|%d",
+			body.VesselID, strings.TrimSpace(body.FishermanID), tripDate,
+			body.NetProceedsPaise, body.DieselPaise, body.IcePaise, body.HarbourFeesPaise, body.ProvisionsPaise,
+			body.BoatSharePct, body.CrewCount))
+		var respPayload map[string]any
+		replayed := false
 
-		err := s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
+		err = s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
+			idOut, err := common.BeginIdempotent(r.Context(), tx, claims.TenantID, "trip_settlement", idempKey, reqHash, now)
+			if err != nil {
+				return err
+			}
+			if idOut.Replay {
+				replayed = true
+				return json.Unmarshal(idOut.ResponseBody, &respPayload)
+			}
+			fishermanID := strings.TrimSpace(body.FishermanID)
 			if fishermanID == "" {
 				if err := tx.QueryRow(r.Context(), `SELECT owner_fisherman_id FROM harbour.vessels WHERE tenant_id = $1 AND vessel_id = $2`, claims.TenantID, body.VesselID).Scan(&fishermanID); err != nil {
 					return common.ErrNotFound("VESSEL_NOT_FOUND", "Vessel not found")
 				}
 			}
+			tripID := common.NewID("trp")
 			var notesPtr *string
 			if strings.TrimSpace(body.Notes) != "" {
 				n := strings.TrimSpace(body.Notes)
@@ -2364,38 +2526,47 @@ func (s *Server) registerFrontendRoutes() {
 					trip_settlement_id, tenant_id, vessel_id, fisherman_id, trip_date,
 					net_proceeds_paise, diesel_paise, ice_paise, harbour_fees_paise, provisions_paise,
 					total_expenses_paise, boat_share_pct, crew_count, boat_owner_net_paise,
-					crew_pool_paise, per_crew_share_paise, notes, recorded_by_user_id, created_at
-				) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19)
+					crew_pool_paise, per_crew_share_paise, crew_remainder_paise, notes, recorded_by_user_id, created_at
+				) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20)
 			`, tripID, claims.TenantID, body.VesselID, fishermanID, tripDate,
 				body.NetProceedsPaise, body.DieselPaise, body.IcePaise, body.HarbourFeesPaise, body.ProvisionsPaise,
-				totalExpenses, body.BoatSharePct, body.CrewCount, boatOwnerNet,
-				crewPool, perCrew, notesPtr, claims.Sub, nowISO); err != nil {
+				calc.TotalExpensesPaise, body.BoatSharePct, body.CrewCount, calc.BoatOwnerNetPaise,
+				calc.CrewPoolPaise, calc.PerCrewSharePaise, calc.CrewRemainderPaise, notesPtr, claims.Sub, nowISO); err != nil {
 				return err
 			}
-			return common.WriteAudit(r.Context(), tx, claims.TenantID, claims.Sub, claims.Role, "TRIP_SETTLEMENT_RECORDED", "TRIP_SETTLEMENT", tripID, map[string]any{
-				"vesselId": body.VesselID, "crewCount": body.CrewCount, "perCrewSharePaise": perCrew,
-			}, now)
+			if err := common.WriteAudit(r.Context(), tx, claims.TenantID, claims.Sub, claims.Role, "TRIP_SETTLEMENT_RECORDED", "TRIP_SETTLEMENT", tripID, map[string]any{
+				"vesselId": body.VesselID, "crewCount": body.CrewCount, "perCrewSharePaise": calc.PerCrewSharePaise, "crewRemainderPaise": calc.CrewRemainderPaise,
+			}, now); err != nil {
+				return err
+			}
+			respPayload = map[string]any{
+				"trip_settlement_id":   tripID,
+				"tenant_id":            claims.TenantID,
+				"vessel_id":            body.VesselID,
+				"fisherman_id":         fishermanID,
+				"trip_date":            tripDate,
+				"net_proceeds_paise":   strconv.FormatInt(body.NetProceedsPaise, 10),
+				"diesel_paise":         strconv.FormatInt(body.DieselPaise, 10),
+				"ice_paise":            strconv.FormatInt(body.IcePaise, 10),
+				"harbour_fees_paise":   strconv.FormatInt(body.HarbourFeesPaise, 10),
+				"provisions_paise":     strconv.FormatInt(body.ProvisionsPaise, 10),
+				"total_expenses_paise": strconv.FormatInt(calc.TotalExpensesPaise, 10),
+				"boat_share_pct":       body.BoatSharePct,
+				"crew_count":           body.CrewCount,
+				"boat_owner_net_paise": strconv.FormatInt(calc.BoatOwnerNetPaise, 10),
+				"crew_pool_paise":      strconv.FormatInt(calc.CrewPoolPaise, 10),
+				"per_crew_share_paise": strconv.FormatInt(calc.PerCrewSharePaise, 10),
+				"crewRemainderPaise":   strconv.FormatInt(calc.CrewRemainderPaise, 10),
+				"notes":                strings.TrimSpace(body.Notes),
+				"recorded_by_user_id":  claims.Sub,
+				"created_at":           nowISO,
+			}
+			return common.CompleteIdempotent(r.Context(), tx, claims.TenantID, "trip_settlement", idempKey, http.StatusCreated, respPayload)
 		})
-		s.respond(w, r, http.StatusCreated, map[string]any{
-			"trip_settlement_id":   tripID,
-			"tenant_id":            claims.TenantID,
-			"vessel_id":            body.VesselID,
-			"fisherman_id":         fishermanID,
-			"trip_date":            tripDate,
-			"net_proceeds_paise":   strconv.FormatInt(body.NetProceedsPaise, 10),
-			"diesel_paise":         strconv.FormatInt(body.DieselPaise, 10),
-			"ice_paise":            strconv.FormatInt(body.IcePaise, 10),
-			"harbour_fees_paise":   strconv.FormatInt(body.HarbourFeesPaise, 10),
-			"provisions_paise":     strconv.FormatInt(body.ProvisionsPaise, 10),
-			"total_expenses_paise": strconv.FormatInt(totalExpenses, 10),
-			"boat_share_pct":       body.BoatSharePct,
-			"crew_count":           body.CrewCount,
-			"boat_owner_net_paise": strconv.FormatInt(boatOwnerNet, 10),
-			"crew_pool_paise":      strconv.FormatInt(crewPool, 10),
-			"per_crew_share_paise": strconv.FormatInt(perCrew, 10),
-			"notes":                strings.TrimSpace(body.Notes),
-			"recorded_by_user_id":  claims.Sub,
-			"created_at":           nowISO,
-		}, err)
+		status := http.StatusCreated
+		if err == nil && replayed {
+			status = http.StatusOK
+		}
+		s.respond(w, r, status, respPayload, err)
 	}))
 }

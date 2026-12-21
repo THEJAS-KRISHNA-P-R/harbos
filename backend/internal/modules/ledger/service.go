@@ -2,6 +2,7 @@ package ledger
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"sort"
@@ -341,14 +342,16 @@ func (s *Service) VerifyChain(ctx context.Context, tenantID string) (Verificatio
 	if err != nil {
 		return res, err
 	}
-	// Best-effort audit record of verification checkpoint
-	_ = s.Pools.WithTenant(ctx, tenantID, false, func(tx pgx.Tx) error {
-		_, _ = tx.Exec(ctx, `
+	// Persist audit record of verification checkpoint; propagate DB error rather than swallowing.
+	if vErr := s.Pools.WithTenant(ctx, tenantID, false, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
 			INSERT INTO ledger.verifications (verification_id, tenant_id, verified, entry_count, last_entry_seq, head_hash, verified_at)
 			VALUES ($1,$2,$3,$4,$5,$6,$7)
 		`, common.NewID("ver"), tenantID, res.Verified, res.EntryCount, res.LastEntrySeq, res.HeadHash, now)
-		return nil
-	})
+		return err
+	}); vErr != nil {
+		return res, fmt.Errorf("record ledger verification: %w", vErr)
+	}
 	return res, nil
 }
 
@@ -432,18 +435,29 @@ func (s *Service) ListJournals(ctx context.Context, tenantID, cursor string, lim
 	return page, err
 }
 
-// ExecuteDualKeyReversal posts an exact inverse compensating journal authorized by two distinct operators.
-func (s *Service) ExecuteDualKeyReversal(ctx context.Context, claims auth.SessionClaims, originalJournalID, secondAuthorizerID, secondAuthorizerPIN, reasonNote string) (string, error) {
+// ExecuteDualKeyReversal posts an exact inverse compensating journal authorized by two distinct operators,
+// guarded by a required Idempotency-Key with payload hash checking.
+func (s *Service) ExecuteDualKeyReversal(ctx context.Context, claims auth.SessionClaims, originalJournalID, secondAuthorizerID, secondAuthorizerPIN, reasonNote string, idempKey ...string) (string, error) {
 	if len(strings.TrimSpace(reasonNote)) < 5 {
 		return "", common.ErrBadRequest("REASON_REQUIRED", "Reversal reason must be at least 5 characters")
 	}
 	if secondAuthorizerID == "" || secondAuthorizerID == claims.Sub {
 		return "", common.ErrForbidden("DUAL_KEY_REQUIRED", "Reversal requires a second distinct supervisor")
 	}
+	rawKey := ""
+	if len(idempKey) > 0 {
+		rawKey = idempKey[0]
+	}
+	key, err := common.RequireIdempotencyKey(rawKey)
+	if err != nil {
+		return "", err
+	}
+	trimmedReason := strings.TrimSpace(reasonNote)
+	reqHash := common.SHA256Hex(fmt.Sprintf("%s|%s|%s", originalJournalID, secondAuthorizerID, trimmedReason))
 	now := s.now().UTC()
 	var compJournalID string
 
-	err := s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
+	err = s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
 		tr, err := common.LoadTenantRuntime(ctx, tx, claims.TenantID)
 		if err != nil {
 			return err
@@ -451,6 +465,21 @@ func (s *Service) ExecuteDualKeyReversal(ctx context.Context, claims auth.Sessio
 		if err := tr.AssertWritable(); err != nil {
 			return err
 		}
+		idOut, err := common.BeginIdempotent(ctx, tx, claims.TenantID, "ledger_reversal", key, reqHash, now)
+		if err != nil {
+			return err
+		}
+		if idOut.Replay {
+			var replayed struct {
+				JournalID string `json:"journalId"`
+			}
+			if err := json.Unmarshal(idOut.ResponseBody, &replayed); err != nil {
+				return err
+			}
+			compJournalID = replayed.JournalID
+			return nil
+		}
+
 		var pinHash *string
 		var secRole string
 		if err := tx.QueryRow(ctx, `SELECT role, supervisor_pin_hash FROM core.users WHERE user_id = $1 AND tenant_id = $2 AND is_active = true`, secondAuthorizerID, claims.TenantID).Scan(&secRole, &pinHash); err != nil {
@@ -516,16 +545,22 @@ func (s *Service) ExecuteDualKeyReversal(ctx context.Context, claims auth.Sessio
 			ReversesJournalID: originalJournalID,
 			AuthorizedBy1:     claims.Sub,
 			AuthorizedBy2:     secondAuthorizerID,
-			ReasonNote:        strings.TrimSpace(reasonNote),
+			ReasonNote:        trimmedReason,
 			Legs:              invLegs,
 			Now:               now,
 		})
 		if err != nil {
 			return err
 		}
-		return common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "LEDGER_REVERSAL_EXECUTED", "JOURNAL", compJournalID, map[string]any{
-			"reversesJournalId": originalJournalID, "secondAuthorizerId": secondAuthorizerID, "reason": reasonNote,
-		}, now)
+		if err := common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "LEDGER_REVERSAL_EXECUTED", "JOURNAL", compJournalID, map[string]any{
+			"reversesJournalId": originalJournalID, "secondAuthorizerId": secondAuthorizerID, "reason": trimmedReason,
+		}, now); err != nil {
+			return err
+		}
+		return common.CompleteIdempotent(ctx, tx, claims.TenantID, "ledger_reversal", key, 200, map[string]any{
+			"journalId":         compJournalID,
+			"reversesJournalId": originalJournalID,
+		})
 	})
 	return compJournalID, err
 }

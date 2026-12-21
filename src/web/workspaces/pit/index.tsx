@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Gavel,
   ShieldCheck,
@@ -174,7 +174,11 @@ export const PitWorkspace: React.FC<{
     return sessions.find((s) => s.status === 'OPEN') ?? sessions[0] ?? null;
   }, [data.sessions, effectiveFloorId]);
   const activeSessionId = activeSession?.session_id ?? 'SES-MUN-MORNING-01';
-  const liveSessionToken = String(activeSession?.fencing_token ?? 10);
+  const liveSessionToken =
+    activeSession?.fencing_token && activeSession.fencing_token > 0
+      ? String(activeSession.fencing_token)
+      : '';
+  const deviceIdRef = useRef<string>(activeSession?.leader_device_id || 'PIT-TAB-01');
   const allocationSelection = useBulkSelection({
     rows: data.allocations,
     getRowId: getAllocationRowId,
@@ -205,6 +209,10 @@ export const PitWorkspace: React.FC<{
   const [boxesRequested, setBoxesRequested] = useState('2');
   const [bidPriceRupeesPerKg, setBidPriceRupeesPerKg] = useState('740');
   const [fencingToken, setFencingToken] = useState(liveSessionToken);
+  const [leaseExpiresAt, setLeaseExpiresAt] = useState<string>(activeSession?.lease_expires_at ?? '');
+  const [leaseHeartbeatSec, setLeaseHeartbeatSec] = useState<number>(30);
+  const [leaseLost, setLeaseLost] = useState<boolean>(false);
+  const [leaseLostReason, setLeaseLostReason] = useState<string>('');
   const [leaseBusy, setLeaseBusy] = useState(false);
   const [cancellingBidId, setCancellingBidId] = useState<string | null>(null);
   const [govPermissionRef, setGovPermissionRef] = useState('GO(Rt) No. 412/2026/F&PD');
@@ -227,6 +235,91 @@ export const PitWorkspace: React.FC<{
   useEffect(() => {
     setFencingToken(liveSessionToken);
   }, [liveSessionToken]);
+
+  useEffect(() => {
+    if (activeSession?.leader_device_id) {
+      deviceIdRef.current = activeSession.leader_device_id;
+    }
+    if (activeSession?.lease_expires_at) {
+      setLeaseExpiresAt(activeSession.lease_expires_at);
+      const parsed = Date.parse(activeSession.lease_expires_at);
+      if (!Number.isNaN(parsed) && parsed <= Date.now()) {
+        setLeaseLost(true);
+        setLeaseLostReason('Session lease expired. Re-acquire the lease before allocating lots.');
+      }
+    }
+  }, [activeSession?.leader_device_id, activeSession?.lease_expires_at]);
+
+  const handleAcquireOrRenewLease = useCallback(
+    async (opts?: { forceTakeover?: boolean; deviceId?: string; isHeartbeat?: boolean }): Promise<void> => {
+      if (!activeSessionId || activeSession?.status === 'CLOSED') return;
+      const targetDevice = opts?.deviceId ?? deviceIdRef.current ?? 'PIT-TAB-01';
+      const expected = !opts?.forceTakeover && Number(fencingToken) > 0 ? Number(fencingToken) : undefined;
+      if (!opts?.isHeartbeat) setLeaseBusy(true);
+      try {
+        const res = await electSessionLease(activeSessionId, {
+          deviceId: targetDevice,
+          leaseTtlSec: 90,
+          ...(expected !== undefined ? { expectedToken: expected } : {}),
+          forceTakeover: opts?.forceTakeover ?? false,
+        });
+        deviceIdRef.current = res.leaderDeviceId;
+        setFencingToken(String(res.fencingToken));
+        setLeaseExpiresAt(res.leaseExpiresAt);
+        if (res.heartbeatSec && res.heartbeatSec > 0) {
+          setLeaseHeartbeatSec(res.heartbeatSec);
+        }
+        setLeaseLost(false);
+        setLeaseLostReason('');
+        if (!opts?.isHeartbeat) {
+          await onRefresh();
+          setFeedback({
+            tone: opts?.forceTakeover ? 'info' : 'ok',
+            title:
+              res.action === 'TAKEOVER'
+                ? `Failover takeover complete (#${res.fencingToken})`
+                : `Session lease ${res.action.toLowerCase()}`,
+            msg: `${res.leaderDeviceId} holds fencing token #${res.fencingToken} until ${new Date(res.leaseExpiresAt).toLocaleTimeString('en-IN')}.`,
+          });
+        }
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : 'Unable to renew session lease.';
+        if (opts?.isHeartbeat && (msg.includes('409') || msg.includes('403') || msg.toLowerCase().includes('lease') || msg.toLowerCase().includes('stale'))) {
+          setLeaseLost(true);
+          setLeaseLostReason(msg);
+        } else if (!opts?.isHeartbeat) {
+          setFeedback({
+            tone: 'danger',
+            title: opts?.forceTakeover ? 'Takeover failed' : 'Lease renewal rejected',
+            msg,
+          });
+        }
+      } finally {
+        if (!opts?.isHeartbeat) setLeaseBusy(false);
+      }
+    },
+    [activeSessionId, activeSession?.status, electSessionLease, fencingToken, onRefresh]
+  );
+
+  // Heartbeat every 30s (or server-configured heartbeatSec) to extend active lease.
+  useEffect(() => {
+    if (!token || !activeSessionId || activeSession?.status === 'CLOSED' || leaseLost || !fencingToken) {
+      return;
+    }
+    const intervalMs = Math.max(10, leaseHeartbeatSec) * 1000;
+    const id = setInterval(() => {
+      if (leaseExpiresAt) {
+        const expMs = Date.parse(leaseExpiresAt);
+        if (!Number.isNaN(expMs) && expMs <= Date.now()) {
+          setLeaseLost(true);
+          setLeaseLostReason('Session lease expired before heartbeat completed.');
+          return;
+        }
+      }
+      void handleAcquireOrRenewLease({ isHeartbeat: true });
+    }, intervalMs);
+    return () => clearInterval(id);
+  }, [token, activeSessionId, activeSession?.status, leaseLost, fencingToken, leaseHeartbeatSec, leaseExpiresAt, handleAcquireOrRenewLease]);
 
   useEffect(() => {
     if (floor?.auctionMode !== 'DUTCH_CLOCK' || !floor.dutchStartedAtIso) return;
@@ -382,12 +475,22 @@ export const PitWorkspace: React.FC<{
 
   const handleConfirmAllocation = async (): Promise<void> => {
     if (!currentLot) return;
+    if (leaseLost) {
+      setFeedback({
+        tone: 'danger',
+        title: 'Lease lost — re-acquire to allocate',
+        msg: leaseLostReason || 'This terminal no longer holds the auction session lease.',
+      });
+      return;
+    }
     const resolvedFencingToken = Number(fencingToken) || Number(liveSessionToken) || 0;
     if (!Number.isInteger(resolvedFencingToken) || resolvedFencingToken <= 0) {
+      setLeaseLost(true);
+      setLeaseLostReason('No active fencing token held for this session.');
       setFeedback({
         tone: 'danger',
         title: 'Active session lease required',
-        msg: 'Refresh the auction floor to acquire a valid fencing token before allocating.',
+        msg: 'Acquire or renew the auction session lease before allocating.',
       });
       return;
     }
@@ -1037,31 +1140,7 @@ export const PitWorkspace: React.FC<{
                     variant="secondary"
                     disabled={leaseBusy || activeSession?.status === 'CLOSED'}
                     data-testid="pit-renew-lease-btn"
-                    onClick={() => {
-                      setLeaseBusy(true);
-                      void electSessionLease(activeSessionId, {
-                        deviceId: activeSession?.leader_device_id ?? 'PIT-TAB-01',
-                        leaseTtlSec: 120,
-                        forceTakeover: false,
-                      })
-                        .then(async (res) => {
-                          setFencingToken(String(res.fencingToken));
-                          await onRefresh();
-                          setFeedback({
-                            tone: 'ok',
-                            title: `Session lease ${res.action.toLowerCase()}`,
-                            msg: `${res.leaderDeviceId} holds fencing token #${res.fencingToken} until ${new Date(res.leaseExpiresAt).toLocaleTimeString('en-IN')}.`,
-                          });
-                        })
-                        .catch((err: unknown) => {
-                          setFeedback({
-                            tone: 'danger',
-                            title: 'Lease renewal rejected',
-                            msg: err instanceof Error ? err.message : 'Unable to renew session lease.',
-                          });
-                        })
-                        .finally(() => setLeaseBusy(false));
-                    }}
+                    onClick={() => void handleAcquireOrRenewLease({ forceTakeover: false })}
                   >
                     Renew Lease
                   </Button>
@@ -1072,30 +1151,11 @@ export const PitWorkspace: React.FC<{
                     disabled={leaseBusy || activeSession?.status === 'CLOSED'}
                     data-testid="pit-takeover-lease-btn"
                     onClick={() => {
-                      setLeaseBusy(true);
                       const failoverDevice = `PIT-FAILOVER-${Math.floor(10 + Math.random() * 89)}`;
-                      void electSessionLease(activeSessionId, {
+                      void handleAcquireOrRenewLease({
                         deviceId: failoverDevice,
-                        leaseTtlSec: 120,
                         forceTakeover: true,
-                      })
-                        .then(async (res) => {
-                          setFencingToken(String(res.fencingToken));
-                          await onRefresh();
-                          setFeedback({
-                            tone: 'info',
-                            title: `Failover takeover complete (#${res.fencingToken})`,
-                            msg: `${res.leaderDeviceId} rotated fencing token to #${res.fencingToken}. Previous tablet is now fenced out.`,
-                          });
-                        })
-                        .catch((err: unknown) => {
-                          setFeedback({
-                            tone: 'danger',
-                            title: 'Takeover failed',
-                            msg: err instanceof Error ? err.message : 'Unable to rotate session leader.',
-                          });
-                        })
-                        .finally(() => setLeaseBusy(false));
+                      });
                     }}
                   >
                     Failover Takeover (+1 Token)
@@ -1430,6 +1490,9 @@ export const PitWorkspace: React.FC<{
                           : null;
 
             const hammerDisabled =
+              leaseLost ||
+              !fencingToken ||
+              Number(fencingToken) <= 0 ||
               !currentLot ||
               isLotBlocked ||
               isLotSoldOut ||
@@ -1438,6 +1501,30 @@ export const PitWorkspace: React.FC<{
 
             return (
               <>
+                {leaseLost && (
+                  <div
+                    data-testid="pit-lease-lost-banner"
+                    className="p-3.5 rounded-[var(--radius-control)] border cue-surface-danger cue-stripe-danger flex flex-col gap-2 text-xs"
+                  >
+                    <div className="font-bold">Lease lost — re-acquire to allocate</div>
+                    <p className="opacity-90 leading-snug">
+                      {leaseLostReason || 'This terminal no longer holds an active session lease. Lot allocation is blocked until you re-acquire.'}
+                    </p>
+                    <div className="pt-0.5">
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="primary"
+                        loading={leaseBusy}
+                        data-testid="pit-reacquire-lease-btn"
+                        onClick={() => void handleAcquireOrRenewLease({ forceTakeover: false })}
+                      >
+                        Re-acquire lease
+                      </Button>
+                    </div>
+                  </div>
+                )}
+
                 {blocker && (
                   <div
                     data-testid="pit-readiness-banner"

@@ -99,7 +99,9 @@ func SignAccessJWT(claims SessionClaims, secret string, now time.Time) (string, 
 	}
 	if claims.Jti == "" {
 		b := make([]byte, 16)
-		_, _ = rand.Read(b)
+		if _, err := rand.Read(b); err != nil {
+			return "", fmt.Errorf("generate JWT jti: %w", err)
+		}
 		claims.Jti = hex.EncodeToString(b)
 	}
 	claims.Iss = JWTIssuer
@@ -108,7 +110,10 @@ func SignAccessJWT(claims SessionClaims, secret string, now time.Time) (string, 
 	claims.IatMs = now.UnixMilli()
 	claims.Exp = now.Add(AccessTTL).Unix()
 
-	headerBytes, _ := json.Marshal(map[string]string{"alg": "HS256", "typ": "JWT"})
+	headerBytes, err := json.Marshal(map[string]string{"alg": "HS256", "typ": "JWT"})
+	if err != nil {
+		return "", fmt.Errorf("marshal JWT header: %w", err)
+	}
 	payloadBytes, err := json.Marshal(claims)
 	if err != nil {
 		return "", err
@@ -141,8 +146,9 @@ func VerifyAccessJWT(token, secret string, now time.Time, revokedBefore *time.Ti
 	signingInput := parts[0] + "." + parts[1]
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write([]byte(signingInput))
-	expectedSig := enc.EncodeToString(mac.Sum(nil))
-	if subtle.ConstantTimeCompare([]byte(parts[2]), []byte(expectedSig)) != 1 {
+	expectedSig := mac.Sum(nil)
+	providedSig, err := enc.DecodeString(parts[2])
+	if err != nil || !hmac.Equal(providedSig, expectedSig) {
 		return SessionClaims{}, errors.New("invalid JWT signature")
 	}
 
@@ -166,15 +172,23 @@ func VerifyAccessJWT(token, secret string, now time.Time, revokedBefore *time.Ti
 	return claims, nil
 }
 
-// VerifyHMACSHA256Hex validates webhook signatures in constant time.
+// VerifyHMACSHA256Hex decodes the hex signature and validates it with hmac.Equal.
 func VerifyHMACSHA256Hex(rawBody []byte, secret, providedHex string) bool {
-	if secret == "" || providedHex == "" {
+	if secret == "" {
+		return false
+	}
+	cleaned := strings.TrimSpace(providedHex)
+	if cleaned == "" {
+		return false
+	}
+	provided, err := hex.DecodeString(cleaned)
+	if err != nil {
 		return false
 	}
 	mac := hmac.New(sha256.New, []byte(secret))
 	mac.Write(rawBody)
-	expected := hex.EncodeToString(mac.Sum(nil))
-	return subtle.ConstantTimeCompare([]byte(strings.ToLower(strings.TrimSpace(providedHex))), []byte(expected)) == 1
+	expected := mac.Sum(nil)
+	return hmac.Equal(provided, expected)
 }
 
 // SignHMACSHA256Hex computes a lowercase hex HMAC-SHA256 signature.

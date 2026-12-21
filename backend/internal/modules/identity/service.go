@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"log/slog"
 	"strings"
 	"time"
 
@@ -17,16 +18,26 @@ import (
 )
 
 const (
-	otpExpiry       = 5 * time.Minute
-	otpMaxAttempts  = 5
-	otpLockDuration = 15 * time.Minute
-	refreshTTL      = 7 * 24 * time.Hour
+	otpExpiry             = 5 * time.Minute
+	otpMaxAttempts        = 5
+	otpLockDuration       = 15 * time.Minute
+	otpPhoneResendWindow  = 30 * time.Second
+	otpPhoneHourlyLimit   = 5
+	otpPhoneDailyLimit    = 15
+	otpIPHourlyLimit      = 30
+	otpPhoneFailLockLimit = 10
+	otpPhoneFailLockDur   = 30 * time.Minute
+	otpEqualizeMinDur     = 80 * time.Millisecond
+	refreshTTL            = 7 * 24 * time.Hour
+
+	genericOTPMessage = "If this number is registered, a verification code has been sent."
 )
 
 type Service struct {
-	Pools *db.Pools
-	Cfg   config.Config
-	Now   func() time.Time
+	Pools      *db.Pools
+	Cfg        config.Config
+	Now        func() time.Time
+	OnSMSQuota func(sent, capVal int64)
 }
 
 func NewService(pools *db.Pools, cfg config.Config) *Service {
@@ -40,22 +51,49 @@ func (s *Service) now() time.Time {
 	return time.Now()
 }
 
+func (s *Service) allowDevOTPEcho() bool {
+	env := strings.ToLower(strings.TrimSpace(s.Cfg.AppEnv))
+	return s.Cfg.OTPDevEcho && (env == "development" || env == "test")
+}
+
+func equalizeOTPDuration(start time.Time) {
+	if elapsed := time.Since(start); elapsed < otpEqualizeMinDur {
+		time.Sleep(otpEqualizeMinDur - elapsed)
+	}
+}
+
 type OTPRequestResult struct {
-	ChallengeID string `json:"challengeId"`
-	ExpiresAt   string `json:"expiresAt"`
+	Message     string `json:"message"`
+	ChallengeID string `json:"challengeId,omitempty"`
+	ExpiresAt   string `json:"expiresAt,omitempty"`
 	DevOTP      string `json:"devOtp,omitempty"`
 }
 
-func (s *Service) RequestOTP(ctx context.Context, phoneE164 string) (OTPRequestResult, error) {
+// RequestOTP enforces cooldown, per-phone, per-IP, and global daily SMS caps, logs sends,
+// and always returns a generic 200 response with equalized timing for unknown/inactive accounts.
+func (s *Service) RequestOTP(ctx context.Context, phoneE164 string, clientIP ...string) (OTPRequestResult, error) {
+	start := time.Now()
+	defer equalizeOTPDuration(start)
+
 	phone := strings.TrimSpace(phoneE164)
 	if len(phone) < 8 {
 		return OTPRequestResult{}, common.ErrBadRequest("INVALID_PHONE", "Valid E.164 phone number is required")
 	}
+	ip := "unknown"
+	if len(clientIP) > 0 && strings.TrimSpace(clientIP[0]) != "" {
+		ip = strings.TrimSpace(clientIP[0])
+	}
 	now := s.now().UTC()
-	var res OTPRequestResult
+	today := now.Format("2006-01-02")
+	res := OTPRequestResult{
+		Message:     genericOTPMessage,
+		ChallengeID: common.NewID("otp"),
+		ExpiresAt:   common.NowUTCISO(now.Add(otpExpiry)),
+	}
+	var quotaSent, quotaCap int64
 
 	err := s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
-		// Check for active OTP lockout on this phone.
+		// 1. Check active OTP lockout on this phone (either challenge lock or 10 failures/hr lock).
 		var lockedUntil *time.Time
 		err := tx.QueryRow(ctx, `
 			SELECT locked_until FROM core.otp_challenges
@@ -68,25 +106,116 @@ func (s *Service) RequestOTP(ctx context.Context, phoneE164 string) (OTPRequestR
 		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 			return err
 		}
+		var recentFailures int
+		if err := tx.QueryRow(ctx, `
+			SELECT COUNT(*) FROM core.otp_verify_failures
+			WHERE phone_e164 = $1 AND failed_at > $2
+		`, phone, now.Add(-1*time.Hour)).Scan(&recentFailures); err != nil {
+			return err
+		}
+		if recentFailures >= otpPhoneFailLockLimit {
+			return common.ErrTooMany("OTP_PHONE_LOCKED", "Phone temporarily locked due to too many failed verifications")
+		}
 
-		// Verify active user exists for this phone.
-		var userID, tenantID string
+		// 2. Enforce resend cooldown (30s), per-phone (5/hr, 15/day), per-IP (30/hr).
+		var lastSend time.Time
+		err = tx.QueryRow(ctx, `
+			SELECT sent_at FROM core.otp_send_events
+			WHERE phone_e164 = $1 ORDER BY sent_at DESC LIMIT 1
+		`, phone).Scan(&lastSend)
+		if err == nil && now.Sub(lastSend) < otpPhoneResendWindow {
+			return common.ErrTooMany("OTP_COOLDOWN", "Please wait 30 seconds before requesting another OTP")
+		}
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+
+		var phoneHour, phoneDay, ipHour int
+		if err := tx.QueryRow(ctx, `
+			SELECT COUNT(*) FROM core.otp_send_events
+			WHERE phone_e164 = $1 AND sent_at > $2
+		`, phone, now.Add(-1*time.Hour)).Scan(&phoneHour); err != nil {
+			return err
+		}
+		if phoneHour >= otpPhoneHourlyLimit {
+			return common.ErrTooMany("OTP_PHONE_HOURLY_LIMIT", "Hourly OTP limit reached for this phone number")
+		}
+		if err := tx.QueryRow(ctx, `
+			SELECT COUNT(*) FROM core.otp_send_events
+			WHERE phone_e164 = $1 AND sent_at > $2
+		`, phone, now.Add(-24*time.Hour)).Scan(&phoneDay); err != nil {
+			return err
+		}
+		if phoneDay >= otpPhoneDailyLimit {
+			return common.ErrTooMany("OTP_PHONE_DAILY_LIMIT", "Daily OTP limit reached for this phone number")
+		}
+		if err := tx.QueryRow(ctx, `
+			SELECT COUNT(*) FROM core.otp_send_events
+			WHERE client_ip = $1 AND sent_at > $2
+		`, ip, now.Add(-1*time.Hour)).Scan(&ipHour); err != nil {
+			return err
+		}
+		if ipHour >= otpIPHourlyLimit {
+			return common.ErrTooMany("OTP_IP_HOURLY_LIMIT", "Hourly OTP limit reached for this IP address")
+		}
+
+		// 3. Enforce global daily SMS cap (+ any operator override for today UTC).
+		baseCap := s.Cfg.SMSDailyCap
+		if baseCap <= 0 {
+			baseCap = 500
+		}
+		var extraQuota int
+		err = tx.QueryRow(ctx, `
+			SELECT extra_quota FROM core.sms_daily_overrides WHERE override_date = $1::date
+		`, today).Scan(&extraQuota)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			return err
+		}
+		effectiveCap := int64(baseCap + extraQuota)
+		var sentToday int64
+		if err := tx.QueryRow(ctx, `
+			SELECT COUNT(*) FROM core.otp_send_events WHERE sent_date = $1::date
+		`, today).Scan(&sentToday); err != nil {
+			return err
+		}
+		if sentToday >= effectiveCap {
+			quotaSent, quotaCap = sentToday, effectiveCap
+			slog.Error("SMS daily cap hard stop reached", "sentToday", sentToday, "cap", effectiveCap, "date", today)
+			return common.ErrTooMany("SMS_DAILY_CAP_EXCEEDED", "Daily SMS verification quota exceeded")
+		}
+
+		// Always record the send event to prevent enumeration via quota side-channels.
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO core.otp_send_events (event_id, phone_e164, client_ip, sent_at, sent_date)
+			VALUES ($1, $2, $3, $4, $5::date)
+		`, common.NewID("osv"), phone, ip, now, today); err != nil {
+			return err
+		}
+		sentToday++
+		quotaSent, quotaCap = sentToday, effectiveCap
+		if effectiveCap > 0 && sentToday*100 >= effectiveCap*70 {
+			slog.Warn("SMS daily quota >= 70% threshold", "sentToday", sentToday, "cap", effectiveCap, "date", today)
+		}
+
+		// 4. Lookup user + tenant status silently; unknown/inactive/erased/suspended return generic 200.
+		var userID, tenantID, tenantStatus string
 		var isActive bool
 		var erasedAt *time.Time
 		err = tx.QueryRow(ctx, `
-			SELECT user_id, tenant_id, is_active, erased_at
-			FROM core.users
-			WHERE phone_e164 = $1
-			ORDER BY is_active DESC LIMIT 1
-		`, phone).Scan(&userID, &tenantID, &isActive, &erasedAt)
+			SELECT u.user_id, u.tenant_id, u.is_active, u.erased_at, t.status
+			FROM core.users u
+			JOIN core.tenants t ON t.tenant_id = u.tenant_id
+			WHERE u.phone_e164 = $1
+			ORDER BY u.is_active DESC LIMIT 1
+		`, phone).Scan(&userID, &tenantID, &isActive, &erasedAt, &tenantStatus)
 		if err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
-				return common.ErrNotFound("USER_NOT_FOUND", "No active operator registered for this phone number")
+				return nil
 			}
 			return err
 		}
-		if !isActive || erasedAt != nil {
-			return common.ErrForbidden("USER_INACTIVE", "Operator account is deactivated")
+		if !isActive || erasedAt != nil || strings.ToUpper(tenantStatus) == "OFFBOARDED" {
+			return nil
 		}
 
 		otp, err := auth.GenerateNumericOTP()
@@ -99,7 +228,7 @@ func (s *Service) RequestOTP(ctx context.Context, phoneE164 string) (OTPRequestR
 		}
 		salt := hex.EncodeToString(saltBytes)
 		codeHash := auth.HashOTPChallenge(otp, salt)
-		challengeID := common.NewID("otp")
+		challengeID := res.ChallengeID
 		expiresAt := now.Add(otpExpiry)
 
 		if _, err := tx.Exec(ctx, `
@@ -110,17 +239,35 @@ func (s *Service) RequestOTP(ctx context.Context, phoneE164 string) (OTPRequestR
 			return err
 		}
 
-		res = OTPRequestResult{
-			ChallengeID: challengeID,
-			ExpiresAt:   common.NowUTCISO(expiresAt),
-		}
-		// Never leak OTP in production responses.
-		if s.Cfg.AppEnv != "production" {
+		if s.allowDevOTPEcho() {
 			res.DevOTP = otp
 		}
 		return nil
 	})
+	if s.OnSMSQuota != nil && quotaCap > 0 {
+		s.OnSMSQuota(quotaSent, quotaCap)
+	}
 	return res, err
+}
+
+// OverrideSMSDailyCap adds temporary extra quota for today (UTC) via an audited operator action.
+func (s *Service) OverrideSMSDailyCap(ctx context.Context, actorUserID string, extraQuota int, reason string) error {
+	if extraQuota < 0 || extraQuota > 100000 || len(strings.TrimSpace(reason)) < 5 {
+		return common.ErrBadRequest("INVALID_INPUT", "extraQuota (0..100000) and reason (>= 5 chars) are required")
+	}
+	today := s.now().UTC().Format("2006-01-02")
+	return s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
+		_, err := tx.Exec(ctx, `
+			INSERT INTO core.sms_daily_overrides (override_date, extra_quota, reason, actor_user_id, created_at)
+			VALUES ($1::date, $2, $3, $4, $5)
+			ON CONFLICT (override_date) DO UPDATE
+			SET extra_quota = EXCLUDED.extra_quota,
+			    reason = EXCLUDED.reason,
+			    actor_user_id = EXCLUDED.actor_user_id,
+			    created_at = EXCLUDED.created_at
+		`, today, extraQuota, strings.TrimSpace(reason), actorUserID, s.now().UTC())
+		return err
+	})
 }
 
 type TokenPair struct {
@@ -141,16 +288,37 @@ type AuthenticatedUser struct {
 	TenantStatus    string `json:"tenantStatus"`
 }
 
-func (s *Service) VerifyOTP(ctx context.Context, phoneE164, challengeID, otpCode string) (TokenPair, error) {
+// VerifyOTP runs inside a single FOR UPDATE transaction. On bad OTP it updates attempts/lockout,
+// logs into core.otp_verify_failures (locking phone 30m at 10 failures/hr), and returns nil from
+// the tx callback so the increment COMMITS atomically before returning the error.
+func (s *Service) VerifyOTP(ctx context.Context, phoneE164, challengeID, otpCode string, clientIP ...string) (TokenPair, error) {
 	phone := strings.TrimSpace(phoneE164)
 	otpCode = strings.TrimSpace(otpCode)
 	if phone == "" || otpCode == "" {
 		return TokenPair{}, common.ErrBadRequest("INVALID_INPUT", "phoneE164 and otp are required")
 	}
+	ip := "unknown"
+	if len(clientIP) > 0 && strings.TrimSpace(clientIP[0]) != "" {
+		ip = strings.TrimSpace(clientIP[0])
+	}
 	now := s.now().UTC()
 	var out TokenPair
+	var otpErr error
 
 	err := s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
+		// Enforce phone-level 30m lock after >= 10 failed verifications in the past hour.
+		var recentFailures int
+		if err := tx.QueryRow(ctx, `
+			SELECT COUNT(*) FROM core.otp_verify_failures
+			WHERE phone_e164 = $1 AND failed_at > $2
+		`, phone, now.Add(-otpPhoneFailLockDur)).Scan(&recentFailures); err != nil {
+			return err
+		}
+		if recentFailures >= otpPhoneFailLockLimit {
+			otpErr = common.ErrTooMany("OTP_PHONE_LOCKED", "Phone temporarily locked due to too many failed attempts")
+			return nil
+		}
+
 		var chID, codeHash, salt string
 		var expiresAt time.Time
 		var attempts, maxAttempts int
@@ -203,10 +371,22 @@ func (s *Service) VerifyOTP(ctx context.Context, phoneE164, challengeID, otpCode
 			`, nextAttempts, newLock, chID); err != nil {
 				return err
 			}
-			if newLock != nil {
-				return &otpFailureCommitError{challengeID: chID, appErr: common.ErrTooMany("OTP_LOCKED", "OTP locked after maximum failed attempts")}
+			if _, err := tx.Exec(ctx, `
+				INSERT INTO core.otp_verify_failures (failure_id, phone_e164, client_ip, failed_at)
+				VALUES ($1, $2, $3, $4)
+			`, common.NewID("ovf"), phone, ip, now); err != nil {
+				return err
 			}
-			return &otpFailureCommitError{challengeID: chID, appErr: common.ErrUnauthorized("OTP_INVALID", "Invalid OTP code")}
+			if recentFailures+1 >= otpPhoneFailLockLimit {
+				otpErr = common.ErrTooMany("OTP_PHONE_LOCKED", "Phone temporarily locked after repeated failed verifications")
+				return nil
+			}
+			if newLock != nil {
+				otpErr = common.ErrTooMany("OTP_LOCKED", "OTP locked after maximum failed attempts")
+				return nil
+			}
+			otpErr = common.ErrUnauthorized("OTP_INVALID", "Invalid OTP code")
+			return nil
 		}
 
 		// Mark consumed single-use
@@ -243,29 +423,14 @@ func (s *Service) VerifyOTP(ctx context.Context, phoneE164, challengeID, otpCode
 		out = pair
 		return nil
 	})
-	// If VerifyOTP failed on bad OTP, persist the attempt/lockout increment (since returning err rolls back tx).
-	var failErr *otpFailureCommitError
-	if errors.As(err, &failErr) {
-		_ = s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
-			_, _ = tx.Exec(ctx, `
-				UPDATE core.otp_challenges
-				SET attempts = attempts + 1,
-				    locked_until = CASE WHEN attempts + 1 >= max_attempts THEN $2 ELSE locked_until END
-				WHERE challenge_id = $1 AND consumed_at IS NULL
-			`, failErr.challengeID, now.Add(otpLockDuration))
-			return nil
-		})
-		return TokenPair{}, failErr.appErr
+	if err != nil {
+		return TokenPair{}, err
 	}
-	return out, err
+	if otpErr != nil {
+		return TokenPair{}, otpErr
+	}
+	return out, nil
 }
-
-type otpFailureCommitError struct {
-	challengeID string
-	appErr      *common.AppError
-}
-
-func (e *otpFailureCommitError) Error() string { return e.appErr.Error() }
 
 func (s *Service) issueTokensInTx(ctx context.Context, tx pgx.Tx, u AuthenticatedUser, familyID string, now time.Time) (TokenPair, error) {
 	if familyID == "" {
@@ -377,11 +542,18 @@ func (s *Service) RefreshSession(ctx context.Context, refreshToken string) (Toke
 		return nil
 	})
 	if replayFamilyID != "" {
-		_ = s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
-			_, _ = tx.Exec(ctx, `UPDATE core.refresh_tokens SET revoked_at = $1 WHERE family_id = $2`, now, replayFamilyID)
-			_, _ = tx.Exec(ctx, `UPDATE core.sessions SET revoked_at = $1 WHERE family_id = $2`, now, replayFamilyID)
+		revErr := s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
+			if _, rErr := tx.Exec(ctx, `UPDATE core.refresh_tokens SET revoked_at = $1 WHERE family_id = $2`, now, replayFamilyID); rErr != nil {
+				return rErr
+			}
+			if _, rErr := tx.Exec(ctx, `UPDATE core.sessions SET revoked_at = $1 WHERE family_id = $2`, now, replayFamilyID); rErr != nil {
+				return rErr
+			}
 			return nil
 		})
+		if revErr != nil {
+			return TokenPair{}, revErr
+		}
 	}
 	return out, err
 }

@@ -60,10 +60,11 @@ export function computeTripCrewSettlement(input: TripExpenseInput): TripSettleme
   }
 
   const distributablePaise = proceeds - totalExpensesPaise;
-  const boatOwnerNetPaise = (distributablePaise * BigInt(boatSharePct)) / 100n;
-  const crewPoolPaise = distributablePaise - boatOwnerNetPaise;
+  const baseBoatOwnerNetPaise = (distributablePaise * BigInt(boatSharePct)) / 100n;
+  const crewPoolPaise = distributablePaise - baseBoatOwnerNetPaise;
   const perCrewSharePaise = crewPoolPaise / BigInt(crewCount);
   const roundingRemainderPaise = crewPoolPaise - perCrewSharePaise * BigInt(crewCount);
+  const boatOwnerNetPaise = baseBoatOwnerNetPaise + roundingRemainderPaise;
 
   return {
     netAuctionProceedsPaise: proceeds,

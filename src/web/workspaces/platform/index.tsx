@@ -186,8 +186,15 @@ export const PlatformWorkspace: React.FC<{
       if (Array.isArray(res.benchmarks)) {
         setLiveBenchmarks(res.benchmarks);
       }
-    } catch {
+    } catch (err: unknown) {
       setLiveBenchmarks(null);
+      if (err instanceof Error && err.message.includes('403')) {
+        setFeedback({
+          tone: 'warn',
+          title: 'Cross-harbour benchmarks restricted',
+          msg: 'Only Platform Super Admins can access cross-harbour benchmarks.',
+        });
+      }
     }
   }, [token]);
 

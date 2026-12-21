@@ -150,7 +150,14 @@ func ComputeTaxSplit(taxableValuePaise, gstRateBps int64, supplierStateCode, pla
 	if gstRateBps > 0 {
 		num := new(big.Int).Mul(big.NewInt(taxableValuePaise), big.NewInt(gstRateBps))
 		num.Add(num, big.NewInt(5000))
-		totalTax = new(big.Int).Quo(num, big.NewInt(10000)).Int64()
+		taxBig := new(big.Int).Quo(num, big.NewInt(10000))
+		if !taxBig.IsInt64() {
+			return TaxSplit{}, errors.New("totalTaxPaise overflows int64")
+		}
+		totalTax = taxBig.Int64()
+	}
+	if totalTax > 0 && taxableValuePaise > (1<<63-1)-totalTax {
+		return TaxSplit{}, errors.New("totalInvoicePaise overflows int64")
 	}
 	var cgst, sgst, igst int64
 	if scope == ScopeIntraState {

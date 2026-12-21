@@ -125,7 +125,9 @@ func (s *Service) AnchorAllTenants(ctx context.Context, opts AnchorOptions) ([]a
 			uri, err := anchoring.PushToBucket(ctx, opts.HTTPClient, opts.BucketURL, opts.SinkAuthToken, signed)
 			if err != nil {
 				sinkStatus = "FAILED"
-				_ = s.insertAnchorEvent(ctx, signed, nil, sinkStatus)
+				if recErr := s.insertAnchorEvent(ctx, signed, nil, sinkStatus); recErr != nil {
+					return results, fmt.Errorf("anchor push failed for tenant %s: %w", h.tenantID, errors.Join(err, fmt.Errorf("record failed anchor event: %w", recErr)))
+				}
 				return results, fmt.Errorf("anchor push failed for tenant %s: %w", h.tenantID, err)
 			}
 			sinkStatus = "PUSHED"
@@ -133,7 +135,9 @@ func (s *Service) AnchorAllTenants(ctx context.Context, opts AnchorOptions) ([]a
 		}
 		if strings.TrimSpace(opts.WebhookURL) != "" {
 			if err := anchoring.PushToWebhook(ctx, opts.HTTPClient, opts.WebhookURL, opts.WebhookSecret, signed); err != nil {
-				_ = s.insertAnchorEvent(ctx, signed, sinkURI, "FAILED")
+				if recErr := s.insertAnchorEvent(ctx, signed, sinkURI, "FAILED"); recErr != nil {
+					return results, fmt.Errorf("anchor webhook failed for tenant %s: %w", h.tenantID, errors.Join(err, fmt.Errorf("record failed anchor event: %w", recErr)))
+				}
 				return results, fmt.Errorf("anchor webhook failed for tenant %s: %w", h.tenantID, err)
 			}
 		}

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useMemo, useRef, useState } from 'react';
 import { Wallet, CheckCircle2, ReceiptText, QrCode } from 'lucide-react';
 import { Badge, Button, Card, Input, Select, Toast } from '@web/ui/index.tsx';
 import { QrCodeSvg } from '@web/shared/QrCodeSvg.tsx';
@@ -48,11 +48,16 @@ export const HarbourCollectionsCard: React.FC<{
     msg: string;
   } | null>(null);
 
+  const receiptIdempKeyRef = useRef<string>('');
+  const nextIdempKey = (buyerId: string): string =>
+    `rcpt-${buyerId}-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`}`;
+
   const activeBuyer: BuyerRow | undefined =
     buyersWithBalances.find((b) => b.buyer_id === selectedBuyerId) ?? buyersWithBalances[0];
 
   const handleSelectBuyer = (buyer: BuyerRow): void => {
     setSelectedBuyerId(buyer.buyer_id);
+    receiptIdempKeyRef.current = nextIdempKey(buyer.buyer_id);
     const unsettledRupees = (Number(BigInt(buyer.unsettled_payables_paise)) / 100).toFixed(2);
     setAmountRupees(Number(unsettledRupees) > 0 ? unsettledRupees : '');
     setFeedback(null);
@@ -75,6 +80,19 @@ export const HarbourCollectionsCard: React.FC<{
     setFeedback(null);
     try {
       const amountPaise = BigInt(Math.round(numericRupees * 100));
+      const trimmedUtr = referenceNo.trim();
+      if (!trimmedUtr) {
+        setFeedback({
+          tone: 'warn',
+          title: 'Enter Bank UTR / UPI Reference',
+          msg: 'A unique bank UTR or UPI reference is required to post a buyer receipt.',
+        });
+        setSubmitting(false);
+        return;
+      }
+      if (!receiptIdempKeyRef.current) {
+        receiptIdempKeyRef.current = nextIdempKey(activeBuyer.buyer_id);
+      }
       const res = await apiRequest<{
         receiptId: string;
         journalId: string;
@@ -82,13 +100,14 @@ export const HarbourCollectionsCard: React.FC<{
       }>(`/api/v1/buyers/${activeBuyer.buyer_id}/receipts`, {
         method: 'POST',
         token,
-        idempotencyKey: `rcpt-${activeBuyer.buyer_id}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+        idempotencyKey: receiptIdempKeyRef.current,
         body: {
           amountPaise: amountPaise.toString(),
           paymentChannel,
-          referenceNo: referenceNo.trim() || `CLG-${Date.now()}`,
+          bankUtr: trimmedUtr,
         },
       });
+      receiptIdempKeyRef.current = '';
       setAmountRupees('');
       setFeedback({
         tone: 'ok',

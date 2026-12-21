@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   FileDown,
   Printer,
@@ -145,6 +145,11 @@ export const HarbourWorkspace: React.FC<{
     title: string;
     msg: string;
   } | null>(null);
+  const batchIdempKeyRef = useRef<string>('');
+  const reversalReqIdempKeyRef = useRef<string>('');
+  const reversalApproveKeysRef = useRef<Map<string, string>>(new Map());
+  const makeIdempKey = (prefix: string): string =>
+    `${prefix}-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`}`;
 
   useEffect(() => {
     if (
@@ -268,6 +273,9 @@ export const HarbourWorkspace: React.FC<{
 
   const handleGenerateBatch = (): Promise<void> =>
     runHarbourAction('Batch Generation Failed', async () => {
+      if (!batchIdempKeyRef.current) {
+        batchIdempKeyRef.current = makeIdempKey('pbat');
+      }
       const res = await apiRequest<{
         batchCode: string;
         itemCount: number;
@@ -275,11 +283,13 @@ export const HarbourWorkspace: React.FC<{
       }>('/api/v1/payout-batches', {
         method: 'POST',
         token,
+        idempotencyKey: batchIdempKeyRef.current,
         body: {
           beneficiaryTypes:
             selectedBeneficiaryTypes.length > 0 ? selectedBeneficiaryTypes : ['FISHERMAN'],
         },
       });
+      batchIdempKeyRef.current = '';
       const excludedCount = res.excludedUnverified?.length ?? 0;
       setFeedback({
         tone: excludedCount > 0 ? 'warn' : 'ok',
@@ -319,14 +329,21 @@ export const HarbourWorkspace: React.FC<{
     }
 
     await runHarbourAction('Dual-Key Guardrail Blocked Approval', async () => {
+      let key = reversalApproveKeysRef.current.get(reversalId);
+      if (!key) {
+        key = makeIdempKey(`rev-app-${reversalId}`);
+        reversalApproveKeysRef.current.set(reversalId, key);
+      }
       const res = await apiRequest<{ compensatingJournalId: string }>(
         '/api/v1/ledger/reversals',
         {
           method: 'POST',
           token,
+          idempotencyKey: key,
           body: { action: 'APPROVE', reversalId },
         }
       );
+      reversalApproveKeysRef.current.delete(reversalId);
       setFeedback({
         tone: 'ok',
         title: `Dual-Key Reversal Executed: ${res.compensatingJournalId}`,
@@ -357,15 +374,20 @@ export const HarbourWorkspace: React.FC<{
       return;
     }
     await runHarbourAction('Reversal Request Failed', async () => {
+      if (!reversalReqIdempKeyRef.current) {
+        reversalReqIdempKeyRef.current = makeIdempKey('rev-req');
+      }
       const res = await apiRequest<{ reversalId: string }>('/api/v1/ledger/reversals', {
         method: 'POST',
         token,
+        idempotencyKey: reversalReqIdempKeyRef.current,
         body: {
           action: 'REQUEST',
           originalJournalId: targetJournal,
           reasonNote: reversalReason.trim(),
         },
       });
+      reversalReqIdempKeyRef.current = '';
       setReversalReason('');
       setShowRequestReversal(false);
       setFeedback({
@@ -452,11 +474,18 @@ export const HarbourWorkspace: React.FC<{
           onQueueApproveLedger(reversalId, `Approve dual-key reversal ${reversalId}`);
           return { id: reversalId, status: 'queued' };
         }
+        let key = reversalApproveKeysRef.current.get(reversalId);
+        if (!key) {
+          key = makeIdempKey(`rev-app-${reversalId}`);
+          reversalApproveKeysRef.current.set(reversalId, key);
+        }
         await apiRequest<{ compensatingJournalId: string }>('/api/v1/ledger/reversals', {
           method: 'POST',
           token,
+          idempotencyKey: key,
           body: { action: 'APPROVE', reversalId },
         });
+        reversalApproveKeysRef.current.delete(reversalId);
         return { id: reversalId, status: 'succeeded' };
       });
       reversalSelection.clearSelection();

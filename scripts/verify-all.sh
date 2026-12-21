@@ -38,10 +38,20 @@ npm run check:boundaries
 npm run check:contrast
 npx tsx --test tests/unit/*.test.ts
 
-echo "=== 3. Go vet, build, race tests, govulncheck, golangci-lint ==="
+echo "=== 3. Go vet, build, race tests, coverage floors, govulncheck, golangci-lint ==="
 go -C backend vet ./...
 go -C backend build ./...
 go -C backend test -p 1 -race -count=1 ./...
+go -C backend test -count=1 ./internal/rbac -run TestAuthzDocsDrift
+
+# Coverage floors: >=90% on pure money/GST/trip-settlement domain packages.
+# Service packages ratchet note: enforce >=70% once DB-backed tests run, or ratchet current - 2%.
+for pkg in ./internal/domain/money ./internal/domain/gst ./internal/domain/tripsettlement; do
+  COV="$(go -C backend test -cover "${pkg}" | awk '/coverage:/ {for(i=1;i<=NF;i++) if($i ~ /%$/){gsub(/%/,"",$i); print $i; exit}}')"
+  echo "Coverage ${pkg}: ${COV}%"
+  awk -v c="${COV:-0}" 'BEGIN { if (c + 0 < 90.0) { print "FAIL: coverage below 90% floor"; exit 1 } }'
+done
+
 go -C backend run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
 go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.1.6 run ./...
 
@@ -211,9 +221,17 @@ echo "${SPA_HDRS}" | grep -qi "strict-transport-security:"
 echo "${SPA_HDRS}" | grep -qi "permissions-policy:"
 echo "${SPA_HDRS}" | grep -qi "frame-ancestors 'none'"
 
-echo "=== 10. Real PG16 security hardening suite (A5/B1/B2/B4/C/D/E) ==="
+echo "=== 10. Real PG16 security hardening suite (A5/B1/B2/B4/C/D/E + Phase 2) ==="
 DATABASE_URL_TEST="${APP_URL}" DATABASE_PLATFORM_URL_TEST="${OWNER_URL}" \
-  go -C backend test -v -race -count=1 ./internal/testdb -run 'Test(A5|B1|B2|B4|C|D|E)_'
+  go -C backend test -v -race -count=1 ./internal/testdb -run 'Test(A5|B1|B2|B4|C|D|E|Phase2)_'
+
+# Ratchet coverage check on critical DB-backed service packages (floor: 70%; adjust to current-2% on initial baseline).
+for pkg in ./internal/modules/ledger ./internal/modules/identity ./internal/modules/payments ./internal/modules/auction; do
+  COV="$(DATABASE_URL_TEST="${APP_URL}" DATABASE_PLATFORM_URL_TEST="${OWNER_URL}" \
+    go -C backend test -cover "${pkg}" | awk '/coverage:/ {for(i=1;i<=NF;i++) if($i ~ /%$/){gsub(/%/,"",$i); print $i; exit}}')"
+  echo "Service coverage ${pkg}: ${COV:-0}%"
+  awk -v c="${COV:-0}" 'BEGIN { if (c + 0 < 70.0) { print "WARN/FAIL: service coverage below 70% target (ratchet baseline current-2%)"; exit 1 } }'
+done
 
 echo "=== 11. Anchor-ledger + verify-ledger round-trip (file:// write-once dir) ==="
 ANCHOR_DIR="$(mktemp -d)"

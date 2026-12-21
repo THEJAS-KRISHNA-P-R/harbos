@@ -2,6 +2,7 @@ package bonuses
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -58,19 +59,36 @@ type BonusReleaseView struct {
 }
 
 // InitiateRelease snapshots all positive FISHERMAN_BONUS_ESCROW ledger balances into a
-// two-person approval run (Act 16 §17(4) annual fisherman welfare/bonus escrow release).
-func (s *Service) InitiateRelease(ctx context.Context, claims auth.SessionClaims, releaseLabel string, releaseYear, releaseMonth int) (BonusReleaseView, error) {
+// two-person approval run (Act 16 §17(4) annual fisherman welfare/bonus escrow release),
+// protected by a required Idempotency-Key.
+func (s *Service) InitiateRelease(ctx context.Context, claims auth.SessionClaims, releaseLabel string, releaseYear, releaseMonth int, idempKey ...string) (BonusReleaseView, error) {
+	rawKey := ""
+	if len(idempKey) > 0 {
+		rawKey = idempKey[0]
+	}
+	key, err := common.RequireIdempotencyKey(rawKey)
+	if err != nil {
+		return BonusReleaseView{}, err
+	}
 	now := s.now().UTC()
 	nowISO := common.NowUTCISO(now)
+	reqHash := common.SHA256Hex(fmt.Sprintf("%s|%d|%d", strings.TrimSpace(releaseLabel), releaseYear, releaseMonth))
 	var out BonusReleaseView
 
-	err := s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
+	err = s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
 		tr, err := common.LoadTenantRuntime(ctx, tx, claims.TenantID)
 		if err != nil {
 			return err
 		}
 		if err := tr.AssertWritable(); err != nil {
 			return err
+		}
+		idOut, err := common.BeginIdempotent(ctx, tx, claims.TenantID, "bonus_release", key, reqHash, now)
+		if err != nil {
+			return err
+		}
+		if idOut.Replay {
+			return json.Unmarshal(idOut.ResponseBody, &out)
 		}
 		bDate := tr.BusinessDate(now)
 		if releaseYear == 0 {
@@ -165,7 +183,7 @@ func (s *Service) InitiateRelease(ctx context.Context, claims auth.SessionClaims
 			Status: "PENDING_SECOND_APPROVAL", TotalAmountPaise: total, FishermanCount: len(items),
 			RequestedByName: claims.FullName, Items: items,
 		}
-		return nil
+		return common.CompleteIdempotent(ctx, tx, claims.TenantID, "bonus_release", key, 200, out)
 	})
 	return out, err
 }

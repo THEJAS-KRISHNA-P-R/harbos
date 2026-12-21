@@ -227,7 +227,7 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
   {
     method: 'GET',
     pattern: '/api/v1/benchmarks/harbours',
-    roles: ['SUPER_ADMIN', 'HARBOUR_ADMIN', 'ACCOUNTANT'],
+    roles: ['SUPER_ADMIN'],
   },
 
   // Lots, Sync, Quality Inspection & Auction Allocation
@@ -327,6 +327,21 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
     method: 'POST',
     pattern: '/api/v1/webhooks/payments/razorpay',
     roles: 'PUBLIC',
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/webhooks/reprocess/:webhookEventId',
+    roles: ['ACCOUNTANT', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'GET',
+    pattern: '/api/v1/payments/reconciliation',
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+  },
+  {
+    method: 'POST',
+    pattern: '/api/v1/admin/sms-quota/override',
+    roles: ['SUPER_ADMIN'],
   },
 
   // Payouts, Bank Webhook, Buyer Receipts & Ledger
@@ -528,7 +543,7 @@ export const ROUTE_RBAC_MATRIX: ReadonlyArray<RoutePolicy> = [
   {
     method: 'POST',
     pattern: '/api/v1/trip-settlements',
-    roles: ['FISHERMAN_BOAT_OWNER', 'ACCOUNTANT', 'HARBOUR_ADMIN', 'SUPER_ADMIN'],
+    roles: ['ACCOUNTANT', 'HARBOUR_ADMIN'],
   },
   {
     method: 'GET',

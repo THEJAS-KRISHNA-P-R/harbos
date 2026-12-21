@@ -440,6 +440,7 @@ export const App: React.FC = () => {
               await apiRequest<{ compensatingJournalId: string }>('/api/v1/ledger/reversals', {
                 method: 'POST',
                 token: activeToken,
+                idempotencyKey: `offline-rev-${action.id}`,
                 body: { action: 'APPROVE', reversalId: action.payload.reversalId },
               });
               return { status: 'ok' };
@@ -1810,6 +1811,7 @@ export const App: React.FC = () => {
                 <FisherWorkspace
                   data={bootstrap}
                   currentUserEntityRefId={user?.entityRefId ?? null}
+                  userRole={user?.role ?? null}
                   loading={false}
                   refreshing={bootstrapRefreshing}
                   onNavigateWorkspace={handleSelectWorkspace}

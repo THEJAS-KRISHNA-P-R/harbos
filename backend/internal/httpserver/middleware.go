@@ -8,12 +8,15 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"regexp"
 	"runtime/debug"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 )
+
+var validRequestIDRe = regexp.MustCompile(`^[A-Za-z0-9._-]{1,64}$`)
 
 const (
 	defaultMaxBodyBytes   int64 = 1 << 20 // 1 MiB
@@ -267,7 +270,7 @@ func (s *Server) hardeningAndObservabilityMiddleware(next http.Handler) http.Han
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
 		reqID := strings.TrimSpace(r.Header.Get("X-Request-Id"))
-		if reqID == "" {
+		if !validRequestIDRe.MatchString(reqID) {
 			reqID = fmt.Sprintf("req-%d-%d", start.UnixMilli(), reqCounter.Add(1))
 		}
 		w.Header().Set("X-Request-Id", reqID)
@@ -301,9 +304,11 @@ func (s *Server) hardeningAndObservabilityMiddleware(next http.Handler) http.Han
 				})
 				if !rec.wroteHeader {
 					writeJSON(rec, http.StatusInternalServerError, map[string]any{
+						"requestId": reqID,
 						"error": map[string]string{
-							"code":    "INTERNAL_ERROR",
-							"message": "Internal server error",
+							"code":      "INTERNAL_ERROR",
+							"message":   "Internal server error",
+							"requestId": reqID,
 						},
 					})
 				}

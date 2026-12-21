@@ -104,9 +104,15 @@ func AllocateLargestRemainder(totalAmountPaise int64, weightsBps [4]int64) ([4]i
 	if totalAmountPaise < 0 {
 		return zero, errors.New("totalAmountPaise must be non-negative")
 	}
-	sumBps := weightsBps[0] + weightsBps[1] + weightsBps[2] + weightsBps[3]
-	if sumBps != BpsDenominator {
-		return zero, fmt.Errorf("statutory split weights must sum to 10,000 bps; got %d", sumBps)
+	sumBpsBig := new(big.Int)
+	for _, w := range weightsBps {
+		if w < 0 {
+			return zero, errors.New("statutory split weight cannot be negative")
+		}
+		sumBpsBig.Add(sumBpsBig, big.NewInt(w))
+	}
+	if sumBpsBig.Cmp(big.NewInt(BpsDenominator)) != 0 {
+		return zero, fmt.Errorf("statutory split weights must sum to 10,000 bps; got %s", sumBpsBig.String())
 	}
 
 	type remItem struct {
@@ -122,8 +128,15 @@ func AllocateLargestRemainder(totalAmountPaise int64, weightsBps [4]int64) ([4]i
 	for idx := 0; idx < 4; idx++ {
 		num := new(big.Int).Mul(big.NewInt(totalAmountPaise), big.NewInt(weightsBps[idx]))
 		q, r := new(big.Int).QuoRem(num, denom, new(big.Int))
-		floors[idx] = q.Int64()
-		allocated += q.Int64()
+		if !q.IsInt64() {
+			return zero, errors.New("allocated share overflows int64 paise")
+		}
+		qi := q.Int64()
+		floors[idx] = qi
+		if qi > totalAmountPaise-allocated {
+			return zero, errors.New("allocated shares exceed totalAmountPaise")
+		}
+		allocated += qi
 		remainders = append(remainders, remItem{index: idx, rem: r})
 	}
 

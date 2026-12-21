@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Calculator, Copy, Check, MessageSquare, Users, AlertTriangle, Save } from 'lucide-react';
 import { Button, Card, Input } from '@web/ui/index.tsx';
 import { apiRequest, formatInrFromPaise } from '@web/lib/api.ts';
@@ -8,6 +8,7 @@ import {
 } from '@web/lib/trip-settlement.ts';
 import { buildWhatsAppShareUrl } from '@web/lib/escpos-receipt.ts';
 import { useI18n } from '@web/i18n/index.tsx';
+import type { Role } from '@shared/contracts/rbac.ts';
 
 export interface SavedTripSettlementItem {
   readonly trip_settlement_id: string;
@@ -18,6 +19,7 @@ export interface SavedTripSettlementItem {
   readonly crew_count: number;
   readonly boat_owner_net_paise: string;
   readonly per_crew_share_paise: string;
+  readonly crewRemainderPaise?: string;
   readonly created_at: string;
 }
 
@@ -27,6 +29,7 @@ export interface TripCrewShareCardProps {
   readonly vesselName: string;
   readonly fishermanName: string;
   readonly netAuctionProceedsPaise: bigint;
+  readonly userRole?: Role | null | undefined;
   readonly onPerCrewShareChange?: (perCrewSharePaise: bigint) => void;
 }
 
@@ -36,9 +39,11 @@ export const TripCrewShareCard: React.FC<TripCrewShareCardProps> = ({
   vesselName,
   fishermanName,
   netAuctionProceedsPaise,
+  userRole = null,
   onPerCrewShareChange,
 }) => {
   const { locale } = useI18n();
+  const canPersistTrip = userRole === 'HARBOUR_ADMIN' || userRole === 'ACCOUNTANT';
   const [dieselRupees, setDieselRupees] = useState('14500');
   const [iceRupees, setIceRupees] = useState('3200');
   const [harbourFeesRupees, setHarbourFeesRupees] = useState('800');
@@ -49,6 +54,9 @@ export const TripCrewShareCard: React.FC<TripCrewShareCardProps> = ({
   const [savingTrip, setSavingTrip] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [savedTrips, setSavedTrips] = useState<ReadonlyArray<SavedTripSettlementItem>>([]);
+  const idempKeyRef = useRef<string>('');
+  const makeIdempKey = (): string =>
+    `trp-${vesselId ?? 'v'}-${typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`}`;
 
   useEffect(() => {
     let active = true;
@@ -119,14 +127,22 @@ export const TripCrewShareCard: React.FC<TripCrewShareCardProps> = ({
     }
   };
 
+  useEffect(() => {
+    idempKeyRef.current = '';
+  }, [vesselId, dieselRupees, iceRupees, harbourFeesRupees, provisionsRupees, boatSharePct, crewCount, netAuctionProceedsPaise]);
+
   const handleSaveTripLedger = async (): Promise<void> => {
-    if (!vesselId) return;
+    if (!vesselId || !canPersistTrip) return;
     setSavingTrip(true);
     setSaveFeedback(null);
     try {
+      if (!idempKeyRef.current) {
+        idempKeyRef.current = makeIdempKey();
+      }
       const toPaise = (val: string) => String(Math.max(0, Math.round((Number(val) || 0) * 100)));
       const saved = await apiRequest<SavedTripSettlementItem>('/api/v1/trip-settlements', {
         method: 'POST',
+        idempotencyKey: idempKeyRef.current,
         body: {
           vesselId,
           tripDate: new Date().toISOString().slice(0, 10),
@@ -139,8 +155,9 @@ export const TripCrewShareCard: React.FC<TripCrewShareCardProps> = ({
           crewCount: parsedCrewCount,
         },
       });
+      idempKeyRef.current = '';
       setSavedTrips((prev) => [saved, ...prev.filter((r) => r.trip_settlement_id !== saved.trip_settlement_id)]);
-      setSaveFeedback(`Saved trip ${saved.trip_settlement_id} to PostgreSQL ledger`);
+      setSaveFeedback(`Saved trip ${saved.trip_settlement_id} to ledger`);
     } catch (err) {
       setSaveFeedback(err instanceof Error ? err.message : 'Unable to save trip settlement');
     } finally {
@@ -275,11 +292,16 @@ export const TripCrewShareCard: React.FC<TripCrewShareCardProps> = ({
         <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
           <p className="text-xs text-[var(--text-muted)]">
             {breakdown.roundingRemainderPaise > 0n
-              ? `Exact paise division · ${formatInrFromPaise(breakdown.roundingRemainderPaise)} rounding remainder kept in boat pool.`
+              ? `Exact paise conservation · ${formatInrFromPaise(breakdown.roundingRemainderPaise)} crew remainder added to boat owner net.`
               : 'Exact paise division · zero rounding discrepancy across crew.'}
+            {!canPersistTrip && (
+              <span className="ml-1.5 text-[var(--text-secondary)]">
+                (Read-only estimator — Harbour Admin or Accountant records official trip settlements.)
+              </span>
+            )}
           </p>
           <div className="flex flex-wrap items-center gap-2">
-            {vesselId && (
+            {vesselId && canPersistTrip && (
               <Button
                 variant="primary"
                 size="sm"
@@ -341,6 +363,9 @@ export const TripCrewShareCard: React.FC<TripCrewShareCardProps> = ({
                   </span>
                   <span className="text-[var(--text-secondary)] tabular-nums">
                     Expenses: {formatInrFromPaise(trip.total_expenses_paise)} · {trip.crew_count} crew
+                    {trip.crewRemainderPaise && BigInt(trip.crewRemainderPaise) > 0n
+                      ? ` · Rem: ${formatInrFromPaise(trip.crewRemainderPaise)}`
+                      : ''}
                   </span>
                   <span className="font-mono-code font-bold text-[var(--brand)] tabular-nums">
                     Panku: {formatInrFromPaise(trip.per_crew_share_paise)} / crew

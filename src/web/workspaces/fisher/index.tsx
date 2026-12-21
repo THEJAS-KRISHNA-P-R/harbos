@@ -28,7 +28,7 @@ import { BulkActionToolbar } from '@web/app/components/BulkActionToolbar.tsx';
 import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import { DocksidePrintSlip } from '@web/shared/DocksidePrintSlip.tsx';
 import { buildFisherVoiceSummaryScript } from '@web/lib/trip-settlement.ts';
-import type { WorkspaceId } from '@shared/contracts/rbac.ts';
+import type { Role, WorkspaceId } from '@shared/contracts/rbac.ts';
 import { TripCrewShareCard } from './TripCrewShareCard.tsx';
 
 const getSaleRowId = (r: AllocationRow): string => r.allocation_id;
@@ -36,12 +36,14 @@ const getSaleRowId = (r: AllocationRow): string => r.allocation_id;
 export const FisherWorkspace: React.FC<{
   data: BootstrapData;
   currentUserEntityRefId?: string | null;
+  userRole?: Role | null;
   loading?: boolean;
   refreshing?: boolean;
   onNavigateWorkspace?: ((ws: WorkspaceId) => void) | undefined;
 }> = ({
   data,
   currentUserEntityRefId = null,
+  userRole = null,
   loading = false,
   refreshing = false,
   onNavigateWorkspace,
@@ -570,6 +572,7 @@ export const FisherWorkspace: React.FC<{
           vesselName={vessel?.vessel_name_en ?? 'Vessel'}
           fishermanName={fisherman?.full_name ?? 'Boat Owner'}
           netAuctionProceedsPaise={totalNetPaise > 0n ? totalNetPaise : BigInt(payableAccount?.balance_paise ?? '0')}
+          userRole={userRole}
           onPerCrewShareChange={setPerCrewSharePaise}
         />
       </Disclosure>

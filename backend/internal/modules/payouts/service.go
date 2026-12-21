@@ -2,6 +2,7 @@ package payouts
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -270,8 +271,8 @@ func resolveBankClearingAccountInTx(ctx context.Context, tx pgx.Tx, tenantID str
 }
 
 // GeneratePayoutBatch sweeps all positive payable balances for beneficiaries with VERIFIED bank accounts
-// and posts a balanced PAYOUT_BATCH journal atomically.
-func (s *Service) GeneratePayoutBatch(ctx context.Context, claims auth.SessionClaims, beneficiaryKind string) (PayoutBatchView, error) {
+// and posts a balanced PAYOUT_BATCH journal atomically, protected by a required Idempotency-Key.
+func (s *Service) GeneratePayoutBatch(ctx context.Context, claims auth.SessionClaims, beneficiaryKind string, idempKey ...string) (PayoutBatchView, error) {
 	kind := strings.ToUpper(strings.TrimSpace(beneficiaryKind))
 	var accKind string
 	switch kind {
@@ -286,18 +287,34 @@ func (s *Service) GeneratePayoutBatch(ctx context.Context, claims auth.SessionCl
 	default:
 		return PayoutBatchView{}, common.ErrBadRequest("INVALID_BENEFICIARY_KIND", "beneficiaryKind must be FISHERMAN, AUCTIONEER, HMS, or COOP")
 	}
+	rawKey := ""
+	if len(idempKey) > 0 {
+		rawKey = idempKey[0]
+	}
+	key, err := common.RequireIdempotencyKey(rawKey)
+	if err != nil {
+		return PayoutBatchView{}, err
+	}
+	reqHash := common.SHA256Hex(kind)
 
 	now := s.now().UTC()
 	nowISO := common.NowUTCISO(now)
 	var out PayoutBatchView
 
-	err := s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
+	err = s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
 		tr, err := common.LoadTenantRuntime(ctx, tx, claims.TenantID)
 		if err != nil {
 			return err
 		}
 		if err := tr.AssertWritable(); err != nil {
 			return err
+		}
+		idOut, err := common.BeginIdempotent(ctx, tx, claims.TenantID, "payout_batch", key, reqHash, now)
+		if err != nil {
+			return err
+		}
+		if idOut.Replay {
+			return json.Unmarshal(idOut.ResponseBody, &out)
 		}
 		bankClearingAcc, err := resolveBankClearingAccountInTx(ctx, tx, claims.TenantID)
 		if err != nil {
@@ -428,7 +445,7 @@ func (s *Service) GeneratePayoutBatch(ctx context.Context, claims auth.SessionCl
 			TotalAmountPaise: totalPaise, ItemCount: len(cands),
 			LifecycleState: "GENERATED", Status: "GENERATED", Items: items,
 		}
-		return nil
+		return common.CompleteIdempotent(ctx, tx, claims.TenantID, "payout_batch", key, 200, out)
 	})
 	return out, err
 }

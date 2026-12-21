@@ -47,15 +47,46 @@ const (
 
 // Matrix is default-deny: any route not explicitly registered is denied.
 type Matrix struct {
-	routes map[string]RoutePolicy
+	routes   map[string]RoutePolicy
+	policies []RoutePolicy
 }
 
 func NewMatrix(policies []RoutePolicy) *Matrix {
-	m := &Matrix{routes: make(map[string]RoutePolicy, len(policies))}
+	m := &Matrix{
+		routes:   make(map[string]RoutePolicy, len(policies)),
+		policies: slices.Clone(policies),
+	}
 	for _, p := range policies {
 		m.routes[p.Method+" "+p.Pattern] = p
 	}
 	return m
+}
+
+// Policies returns a snapshot copy of every registered route policy for docs/AUTHZ.md generation and drift tests.
+func (m *Matrix) Policies() []RoutePolicy {
+	return slices.Clone(m.policies)
+}
+
+// EntityBoundRoles enumerates every role that must carry a non-empty EntityRefID matching the target entity.
+var EntityBoundRoles = []Role{
+	RoleWholesaleBuyer,
+	RoleFishermanBoatOwner,
+}
+
+func IsEntityBoundRole(role Role) bool {
+	return slices.Contains(EntityBoundRoles, role)
+}
+
+// RequireEntityRef enforces fail-closed ownership checks for entity-bound roles.
+// Empty EntityRefID or mismatch ALWAYS returns false (caller must return 403 Forbidden).
+func RequireEntityRef(role Role, claimEntityRefID, targetEntityID string) bool {
+	if !IsEntityBoundRole(role) {
+		return true
+	}
+	if claimEntityRefID == "" || targetEntityID == "" {
+		return false
+	}
+	return claimEntityRefID == targetEntityID
 }
 
 func (m *Matrix) Authorize(method, pattern string, role Role, authenticated, demoMode bool) AccessDecision {
@@ -283,7 +314,7 @@ func DefaultMatrix() *Matrix {
 		{Method: "PATCH", Pattern: "/api/v1/saas/subscriptions/{tenantId}", Roles: []Role{RoleSuperAdmin}},
 		{Method: "POST", Pattern: "/api/v1/saas/billing/evaluate-grace", Roles: []Role{RoleSuperAdmin}},
 
-		{Method: "GET", Pattern: "/api/v1/benchmarks/harbours", Roles: []Role{RoleSuperAdmin, RoleHarbourAdmin}},
+		{Method: "GET", Pattern: "/api/v1/benchmarks/harbours", Roles: []Role{RoleSuperAdmin}},
 		{Method: "GET", Pattern: "/api/v1/governance/migrations", Roles: []Role{RoleSuperAdmin}},
 		{Method: "GET", Pattern: "/api/v1/governance/trawl-ban", Roles: AllRoles},
 		{Method: "POST", Pattern: "/api/v1/governance/trawl-ban", Roles: admins},
@@ -292,7 +323,10 @@ func DefaultMatrix() *Matrix {
 		{Method: "GET", Pattern: "/api/v1/ledger/audit-imports", Roles: finance},
 		{Method: "POST", Pattern: "/api/v1/policies", Roles: []Role{RoleSuperAdmin}},
 		{Method: "POST", Pattern: "/api/v1/floor-prices", Roles: admins},
-		{Method: "GET", Pattern: "/api/v1/trip-settlements", Roles: AllRoles},
-		{Method: "POST", Pattern: "/api/v1/trip-settlements", Roles: AllRoles},
+		{Method: "GET", Pattern: "/api/v1/trip-settlements", Roles: []Role{RoleSuperAdmin, RoleHarbourAdmin, RoleAccountant, RoleFishermanBoatOwner}},
+		{Method: "POST", Pattern: "/api/v1/trip-settlements", Roles: []Role{RoleHarbourAdmin, RoleAccountant}},
+		{Method: "POST", Pattern: "/api/v1/webhooks/reprocess/{webhookEventId}", Roles: []Role{RoleAccountant, RoleSuperAdmin}},
+		{Method: "GET", Pattern: "/api/v1/payments/reconciliation", Roles: []Role{RoleSuperAdmin, RoleHarbourAdmin, RoleAccountant}},
+		{Method: "POST", Pattern: "/api/v1/admin/sms-quota/override", Roles: []Role{RoleSuperAdmin}},
 	})
 }

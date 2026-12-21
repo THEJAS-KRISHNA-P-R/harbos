@@ -12,6 +12,8 @@ import (
 	"github.com/harbouros/backend/internal/db"
 	"github.com/harbouros/backend/internal/modules/billing"
 	"github.com/harbouros/backend/internal/modules/common"
+	"github.com/harbouros/backend/internal/modules/payments"
+	"github.com/harbouros/backend/internal/observability"
 )
 
 const (
@@ -19,6 +21,7 @@ const (
 	// replicas never double-execute periodic cron tasks.
 	lockKeyBillingGrace int64 = 0x4841524200010001
 	lockKeyHousekeeping int64 = 0x4841524200010002
+	lockKeyPaymentRecon int64 = 0x4841524200010003
 )
 
 type GraceSweepSummary struct {
@@ -38,17 +41,21 @@ type HousekeepingSummary struct {
 }
 
 type Scheduler struct {
-	Pools                *db.Pools
-	Billing              *billing.Service
-	Now                  func() time.Time
-	GraceInterval        time.Duration
-	HousekeepingInterval time.Duration
-	UnsoldSweepDryRun    bool
-	Logger               *slog.Logger
+	Pools                  *db.Pools
+	Billing                *billing.Service
+	Payments               *payments.Service
+	Metrics                *observability.MetricsRegistry
+	Now                    func() time.Time
+	GraceInterval          time.Duration
+	HousekeepingInterval   time.Duration
+	ReconciliationInterval time.Duration
+	UnsoldSweepDryRun      bool
+	Logger                 *slog.Logger
 
 	mu                 sync.Mutex
 	lastGraceRun       time.Time
 	lastHousekeepingAt time.Time
+	lastReconAt        time.Time
 }
 
 func NewScheduler(pools *db.Pools, billingSvc *billing.Service, logger *slog.Logger) *Scheduler {
@@ -56,13 +63,14 @@ func NewScheduler(pools *db.Pools, billingSvc *billing.Service, logger *slog.Log
 		logger = slog.Default()
 	}
 	return &Scheduler{
-		Pools:                pools,
-		Billing:              billingSvc,
-		Now:                  time.Now,
-		GraceInterval:        1 * time.Hour,
-		HousekeepingInterval: 15 * time.Minute,
-		UnsoldSweepDryRun:    true,
-		Logger:               logger,
+		Pools:                  pools,
+		Billing:                billingSvc,
+		Now:                    time.Now,
+		GraceInterval:          1 * time.Hour,
+		HousekeepingInterval:   15 * time.Minute,
+		ReconciliationInterval: 1 * time.Hour,
+		UnsoldSweepDryRun:      true,
+		Logger:                 logger,
 	}
 }
 
@@ -240,6 +248,41 @@ func (s *Scheduler) RunHousekeeping(ctx context.Context) (HousekeepingSummary, e
 	return out, err
 }
 
+// RunPaymentReconciliationSweep runs hourly payment-to-ledger reconciliation under an advisory lock.
+func (s *Scheduler) RunPaymentReconciliationSweep(ctx context.Context) (bool, int, int, error) {
+	if s.Pools == nil || s.Pools.Platform == nil || s.Payments == nil {
+		return false, 0, 0, nil
+	}
+	var checked, discrepancies int
+	acquired, err := RunWithAdvisoryLock(ctx, s.Pools.Platform, lockKeyPaymentRecon, func(lockCtx context.Context) error {
+		summaries, totalDisc, err := s.Payments.ReconcileAllTenants(lockCtx)
+		if err != nil {
+			return err
+		}
+		checked = len(summaries)
+		discrepancies = totalDisc
+		if s.Metrics != nil {
+			s.Metrics.SetReconciliationDiscrepancies(int64(totalDisc))
+		}
+		if totalDisc > 0 {
+			for _, sum := range summaries {
+				if sum.TotalDiscrepancies > 0 {
+					s.Logger.Error("ALERT_PAYMENT_RECONCILIATION_DISCREPANCY",
+						"tenantId", sum.TenantID,
+						"runId", sum.RunID,
+						"amountMismatches", sum.AmountMismatches,
+						"receiptsWithoutIntent", sum.ReceiptsWithoutIntent,
+						"capturedWithoutJournal", sum.CapturedWithoutJournal,
+						"journalsWithoutSource", sum.JournalsWithoutSource,
+					)
+				}
+			}
+		}
+		return nil
+	})
+	return acquired, checked, discrepancies, err
+}
+
 // RunDueJobs checks schedule cadences and executes any periodic jobs that are due.
 // Returns true if any scheduled job ran and mutated/processed state.
 func (s *Scheduler) RunDueJobs(ctx context.Context) (bool, error) {
@@ -247,11 +290,15 @@ func (s *Scheduler) RunDueJobs(ctx context.Context) (bool, error) {
 	s.mu.Lock()
 	runGrace := s.GraceInterval > 0 && (s.lastGraceRun.IsZero() || now.Sub(s.lastGraceRun) >= s.GraceInterval)
 	runHousekeep := s.HousekeepingInterval > 0 && (s.lastHousekeepingAt.IsZero() || now.Sub(s.lastHousekeepingAt) >= s.HousekeepingInterval)
+	runRecon := s.ReconciliationInterval > 0 && s.Payments != nil && (s.lastReconAt.IsZero() || now.Sub(s.lastReconAt) >= s.ReconciliationInterval)
 	if runGrace {
 		s.lastGraceRun = now
 	}
 	if runHousekeep {
 		s.lastHousekeepingAt = now
+	}
+	if runRecon {
+		s.lastReconAt = now
 	}
 	s.mu.Unlock()
 
@@ -284,6 +331,19 @@ func (s *Scheduler) RunDueJobs(ctx context.Context) (bool, error) {
 				"expiredIdempotency", sum.ExpiredIdempotency,
 				"expiredRateLimits", sum.ExpiredRateLimits,
 				"carriedOverUnsoldLots", sum.CarriedOverUnsoldLots,
+			)
+		}
+	}
+
+	if runRecon {
+		acq, checked, disc, err := s.RunPaymentReconciliationSweep(ctx)
+		if err != nil && firstErr == nil {
+			firstErr = err
+		} else if err == nil && acq {
+			didWork = true
+			s.Logger.Info("worker_payment_reconciliation_complete",
+				"tenantsChecked", checked,
+				"totalDiscrepancies", disc,
 			)
 		}
 	}

@@ -13,6 +13,7 @@ import (
 	"github.com/harbouros/backend/internal/db"
 	"github.com/harbouros/backend/internal/domain/gst"
 	"github.com/harbouros/backend/internal/modules/common"
+	"github.com/harbouros/backend/internal/rbac"
 )
 
 type Service struct {
@@ -337,23 +338,27 @@ func ensureGSTDocumentInTx(ctx context.Context, tx pgx.Tx, p createDocParams) (G
 	}, nil
 }
 
-func (s *Service) RenderDocumentPDF(ctx context.Context, tenantID, documentID string) (filename string, pdfBytes []byte, err error) {
-	err = s.Pools.WithTenant(ctx, tenantID, true, func(tx pgx.Tx) error {
+func (s *Service) RenderDocumentPDF(ctx context.Context, claims auth.SessionClaims, documentID string) (filename string, pdfBytes []byte, err error) {
+	role := rbac.Role(claims.Role)
+	if rbac.IsEntityBoundRole(role) && claims.EntityRefID == "" {
+		return "", nil, common.ErrForbidden("ENTITY_REF_REQUIRED", "Missing entity binding for GST document access")
+	}
+	err = s.Pools.WithTenant(ctx, claims.TenantID, true, func(tx pgx.Tx) error {
 		var d gst.PDFDocumentInput
 		var docType, scope string
-		var supG, recG *string
+		var supG, recG, recEntityID *string
 		var desc string
 		if err := tx.QueryRow(ctx, `
 			SELECT g.doc_type, g.document_number, g.business_date, g.supplier_name, g.supplier_gstin,
-			       g.recipient_name, g.recipient_gstin, g.place_of_supply_state_code, g.supply_scope,
+			       g.recipient_entity_id, g.recipient_name, g.recipient_gstin, g.place_of_supply_state_code, g.supply_scope,
 			       g.hsn_sac_code, g.gst_rate_bps, g.taxable_value_paise, g.cgst_paise, g.sgst_paise,
 			       g.igst_paise, g.total_tax_paise, g.total_invoice_paise,
 			       COALESCE((SELECT description FROM ledger.gst_document_lines WHERE document_id = g.document_id ORDER BY line_no ASC LIMIT 1), 'Harbour Service')
 			FROM ledger.gst_documents g
 			WHERE g.document_id = $1 AND g.tenant_id = $2
-		`, documentID, tenantID).Scan(
+		`, documentID, claims.TenantID).Scan(
 			&docType, &d.DocumentNumber, &d.BusinessDate, &d.SupplierName, &supG,
-			&d.RecipientName, &recG, &d.PlaceOfSupplyCode, &scope,
+			&recEntityID, &d.RecipientName, &recG, &d.PlaceOfSupplyCode, &scope,
 			&d.HSNSACCode, &d.Split.GSTRateBps, &d.Split.TaxableValuePaise, &d.Split.CGSTPaise,
 			&d.Split.SGSTPaise, &d.Split.IGSTPaise, &d.Split.TotalTaxPaise, &d.Split.TotalInvoicePaise, &desc,
 		); err != nil {
@@ -361,6 +366,15 @@ func (s *Service) RenderDocumentPDF(ctx context.Context, tenantID, documentID st
 				return common.ErrNotFound("DOCUMENT_NOT_FOUND", "GST document not found")
 			}
 			return err
+		}
+		if rbac.IsEntityBoundRole(role) {
+			recID := ""
+			if recEntityID != nil {
+				recID = *recEntityID
+			}
+			if !rbac.RequireEntityRef(role, claims.EntityRefID, recID) {
+				return common.ErrForbidden("FORBIDDEN", "Cannot download GST document belonging to another party")
+			}
 		}
 		d.DocType = gst.DocType(docType)
 		d.Split.SupplyScope = gst.SupplyScope(scope)
@@ -658,13 +672,23 @@ func (s *Service) EnforceGracePeriod(ctx context.Context, targetTenantID string)
 			return err
 		}
 		if today > graceUntil {
-			_, _ = tx.Exec(ctx, `UPDATE ledger.saas_invoices SET payment_status = 'OVERDUE', updated_at = $1 WHERE saas_invoice_id = $2`, nowISO, invID)
-			_, _ = tx.Exec(ctx, `UPDATE core.saas_subscriptions SET status = 'SUSPENDED', updated_at = $1 WHERE tenant_id = $2`, nowISO, targetTenantID)
-			_, _ = tx.Exec(ctx, `UPDATE core.tenants SET status = 'SUSPENDED', suspended_at = $1, suspension_reason = 'SaaS invoice overdue past grace period' WHERE tenant_id = $2 AND status = 'ACTIVE'`, nowISO, targetTenantID)
+			if _, err := tx.Exec(ctx, `UPDATE ledger.saas_invoices SET payment_status = 'OVERDUE', updated_at = $1 WHERE saas_invoice_id = $2`, nowISO, invID); err != nil {
+				return fmt.Errorf("mark saas invoice overdue: %w", err)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE core.saas_subscriptions SET status = 'SUSPENDED', updated_at = $1 WHERE tenant_id = $2`, nowISO, targetTenantID); err != nil {
+				return fmt.Errorf("suspend saas subscription: %w", err)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE core.tenants SET status = 'SUSPENDED', suspended_at = $1, suspension_reason = 'SaaS invoice overdue past grace period' WHERE tenant_id = $2 AND status = 'ACTIVE'`, nowISO, targetTenantID); err != nil {
+				return fmt.Errorf("suspend overdue tenant: %w", err)
+			}
 			resultingStatus = "SUSPENDED"
 		} else if today > dueDate {
-			_, _ = tx.Exec(ctx, `UPDATE ledger.saas_invoices SET payment_status = 'OVERDUE', updated_at = $1 WHERE saas_invoice_id = $2`, nowISO, invID)
-			_, _ = tx.Exec(ctx, `UPDATE core.saas_subscriptions SET status = 'GRACE_PERIOD', updated_at = $1 WHERE tenant_id = $2`, nowISO, targetTenantID)
+			if _, err := tx.Exec(ctx, `UPDATE ledger.saas_invoices SET payment_status = 'OVERDUE', updated_at = $1 WHERE saas_invoice_id = $2`, nowISO, invID); err != nil {
+				return fmt.Errorf("mark saas invoice overdue: %w", err)
+			}
+			if _, err := tx.Exec(ctx, `UPDATE core.saas_subscriptions SET status = 'GRACE_PERIOD', updated_at = $1 WHERE tenant_id = $2`, nowISO, targetTenantID); err != nil {
+				return fmt.Errorf("transition saas subscription to grace: %w", err)
+			}
 			resultingStatus = "GRACE_PERIOD"
 		}
 		return nil

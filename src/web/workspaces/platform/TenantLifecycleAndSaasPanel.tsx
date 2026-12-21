@@ -96,10 +96,18 @@ export const TenantLifecycleAndSaasPanel: React.FC<{
         setSelectedTenantId(tList[0].tenant_id);
       }
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Request failed';
+      const isForbidden = msg.includes('403') || msg.toLowerCase().includes('forbidden');
+      setTenants([]);
+      setInvoices([]);
       setFeedback({
-        tone: 'danger',
-        title: 'Unable to load tenant lifecycle & billing',
-        msg: err instanceof Error ? err.message : 'Request failed',
+        tone: isForbidden ? 'warn' : 'danger',
+        title: isForbidden
+          ? 'Platform governance restricted'
+          : 'Unable to load tenant lifecycle & billing',
+        msg: isForbidden
+          ? 'Only Platform Super Admins can manage cross-tenant lifecycle and SaaS billing.'
+          : msg,
       });
     } finally {
       setLoading(false);

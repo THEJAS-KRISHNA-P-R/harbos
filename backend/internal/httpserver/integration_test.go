@@ -525,12 +525,12 @@ func TestPhaseG2_FullHarbourDay_ZeroDemo_TwoParallelFloors_And_LedgerIntegrity(t
 	if code != http.StatusOK || ver1["verified"] != true || int(ver1["entryCount"].(float64)) < 10 {
 		t.Fatalf("ledger verify failed: %d %v", code, ver1)
 	}
-	code, rev := doJSON(t, handler, http.MethodPost, "/api/v1/ledger/reversals", harbourAdminTok, map[string]any{
+	code, rev := doJSONWithHeaders(t, handler, http.MethodPost, "/api/v1/ledger/reversals", harbourAdminTok, map[string]any{
 		"originalJournalId":   journal1ID,
 		"secondAuthorizerId":  acctUserID,
 		"secondAuthorizerPin": "445566",
 		"reasonNote":          "Supervisor approved clerical adjustment test",
-	})
+	}, map[string]string{"Idempotency-Key": "int-test-reversal-01"})
 	if code != http.StatusCreated || rev["compensatingJournalId"] == "" {
 		t.Fatalf("dual-key reversal failed: %d %v", code, rev)
 	}
