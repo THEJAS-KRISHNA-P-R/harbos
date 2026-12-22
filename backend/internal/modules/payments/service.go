@@ -171,7 +171,9 @@ func (s *Service) HandleRazorpayWebhook(ctx context.Context, rawBody []byte, sig
 	var out WebhookResult
 	amountMismatched := false
 
-	err := s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
+	err := db.RetryTx(ctx, db.DefaultRetryMaxAttempts, func() error {
+		amountMismatched = false
+		return s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
 		var intentID, tenantID, buyerID, status string
 		var intentAmt int64
 		var existingReceipt, existingJrn *string
@@ -282,6 +284,7 @@ func (s *Service) HandleRazorpayWebhook(ctx context.Context, rawBody []byte, sig
 		}
 		out = WebhookResult{EventID: whID, Status: "PROCESSED", IntentID: intentID, ReceiptID: receiptID, JournalID: journalID}
 		return nil
+		})
 	})
 	if err == nil && amountMismatched && s.OnAmountMismatch != nil {
 		s.OnAmountMismatch()
@@ -354,7 +357,8 @@ func (s *Service) HandleBankNodalWebhook(ctx context.Context, rawBody []byte, si
 	payloadHash := common.SHA256Hex(string(rawBody))
 	var out WebhookResult
 
-	err := s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
+	err := db.RetryTx(ctx, db.DefaultRetryMaxAttempts, func() error {
+		return s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
 		whID := common.NewID("whe")
 		tag, err := tx.Exec(ctx, `
 			INSERT INTO payments.webhook_events (
@@ -390,6 +394,7 @@ func (s *Service) HandleBankNodalWebhook(ctx context.Context, rawBody []byte, si
 		}
 		out = WebhookResult{EventID: whID, Status: "PROCESSED", ReceiptID: receiptID, JournalID: journalID}
 		return nil
+		})
 	})
 	return out, err
 }
@@ -419,7 +424,8 @@ func (s *Service) RecordManualBuyerReceipt(ctx context.Context, claims auth.Sess
 	reqHash := common.SHA256Hex(fmt.Sprintf("%s|%d|%s", buyerID, amountPaise, utr))
 	var out ManualReceiptResult
 
-	err := s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
+	err := db.RetryTx(ctx, db.DefaultRetryMaxAttempts, func() error {
+		return s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
 		tr, err := common.LoadTenantRuntime(ctx, tx, claims.TenantID)
 		if err != nil {
 			return err
@@ -457,6 +463,7 @@ func (s *Service) RecordManualBuyerReceipt(ctx context.Context, claims auth.Sess
 			AmountPaise: amountPaise, BankUTR: utr, RecordedBy: claims.Sub,
 		}
 		return common.CompleteIdempotent(ctx, tx, claims.TenantID, "buyer_receipt", idempKey, 200, out)
+		})
 	})
 	return out, err
 }

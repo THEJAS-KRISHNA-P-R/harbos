@@ -195,7 +195,8 @@ func (s *Service) ApproveRelease(ctx context.Context, claims auth.SessionClaims,
 	nowISO := common.NowUTCISO(now)
 	var out BonusReleaseView
 
-	err := s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
+	err := db.RetryTx(ctx, db.DefaultRetryMaxAttempts, func() error {
+		return s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
 		tr, err := common.LoadTenantRuntime(ctx, tx, claims.TenantID)
 		if err != nil {
 			return err
@@ -276,6 +277,7 @@ func (s *Service) ApproveRelease(ctx context.Context, claims auth.SessionClaims,
 			return err
 		}
 		return loadReleaseInTx(ctx, tx, claims.TenantID, releaseID, &out)
+		})
 	})
 	return out, err
 }

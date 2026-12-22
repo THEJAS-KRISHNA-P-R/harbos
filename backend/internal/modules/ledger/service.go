@@ -457,7 +457,8 @@ func (s *Service) ExecuteDualKeyReversal(ctx context.Context, claims auth.Sessio
 	now := s.now().UTC()
 	var compJournalID string
 
-	err = s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
+	err = db.RetryTx(ctx, db.DefaultRetryMaxAttempts, func() error {
+		return s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
 		tr, err := common.LoadTenantRuntime(ctx, tx, claims.TenantID)
 		if err != nil {
 			return err
@@ -560,6 +561,7 @@ func (s *Service) ExecuteDualKeyReversal(ctx context.Context, claims auth.Sessio
 		return common.CompleteIdempotent(ctx, tx, claims.TenantID, "ledger_reversal", key, 200, map[string]any{
 			"journalId":         compJournalID,
 			"reversesJournalId": originalJournalID,
+		})
 		})
 	})
 	return compJournalID, err

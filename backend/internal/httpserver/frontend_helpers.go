@@ -398,35 +398,43 @@ func (s *Server) buildLiveAuctionFloorView(ctx context.Context, tenantID, floorI
 	}, nil
 }
 
-func (s *Server) enrichDutchStopResponse(ctx context.Context, tenantID string, res auction.StopDutchResult) map[string]any {
-	floorView, _ := s.buildLiveAuctionFloorView(ctx, tenantID, res.FloorID)
+func (s *Server) enrichDutchStopResponse(ctx context.Context, tenantID string, res auction.StopDutchResult) (map[string]any, error) {
+	floorView, fErr := s.buildLiveAuctionFloorView(ctx, tenantID, res.FloorID)
+	if fErr != nil {
+		return nil, fErr
+	}
 	var winningBid map[string]any
 	var buyerHolds int64
-	_ = s.Pools.WithTenant(ctx, tenantID, true, func(tx pgx.Tx) error {
+	if err := s.Pools.WithTenant(ctx, tenantID, true, func(tx pgx.Tx) error {
 		var buyerName, submittedBy, createdAt, status string
 		var paddleNo, boxesReq int
 		var pricePaise, holdPaise int64
 		if err := tx.QueryRow(ctx, `
 			SELECT paddle_no, buyer_name, boxes_requested, price_per_kg_paise, hold_paise, status, submitted_by_name, created_at::text
 			FROM auction.live_floor_bids WHERE tenant_id = $1 AND bid_id = $2
-		`, tenantID, res.BidID).Scan(&paddleNo, &buyerName, &boxesReq, &pricePaise, &holdPaise, &status, &submittedBy, &createdAt); err == nil {
-			winningBid = map[string]any{
-				"bidId":           res.BidID,
-				"lotId":           res.LotID,
-				"buyerId":         res.BuyerID,
-				"paddleNo":        paddleNo,
-				"buyerName":       buyerName,
-				"boxesRequested":  boxesReq,
-				"pricePerKgPaise": strconv.FormatInt(pricePaise, 10),
-				"holdPaise":       strconv.FormatInt(holdPaise, 10),
-				"status":          status,
-				"submittedByName": submittedBy,
-				"createdAtIso":    createdAt,
-			}
+		`, tenantID, res.BidID).Scan(&paddleNo, &buyerName, &boxesReq, &pricePaise, &holdPaise, &status, &submittedBy, &createdAt); err != nil {
+			return err
 		}
-		_ = tx.QueryRow(ctx, `SELECT active_holds_paise FROM harbour.buyers WHERE tenant_id = $1 AND buyer_id = $2`, tenantID, res.BuyerID).Scan(&buyerHolds)
+		winningBid = map[string]any{
+			"bidId":           res.BidID,
+			"lotId":           res.LotID,
+			"buyerId":         res.BuyerID,
+			"paddleNo":        paddleNo,
+			"buyerName":       buyerName,
+			"boxesRequested":  boxesReq,
+			"pricePerKgPaise": strconv.FormatInt(pricePaise, 10),
+			"holdPaise":       strconv.FormatInt(holdPaise, 10),
+			"status":          status,
+			"submittedByName": submittedBy,
+			"createdAtIso":    createdAt,
+		}
+		if err := tx.QueryRow(ctx, `SELECT active_holds_paise FROM harbour.buyers WHERE tenant_id = $1 AND buyer_id = $2`, tenantID, res.BuyerID).Scan(&buyerHolds); err != nil {
+			return err
+		}
 		return nil
-	})
+	}); err != nil {
+		return nil, err
+	}
 	return map[string]any{
 		"bidId":                    res.BidID,
 		"floorId":                  res.FloorID,
@@ -443,7 +451,7 @@ func (s *Server) enrichDutchStopResponse(ctx context.Context, tenantID string, r
 		"floor":                    floorView,
 		"serverNowUtcIso":          res.ServerNowUTCIso,
 		"serverTimeIso":            res.ServerNowUTCIso,
-	}
+	}, nil
 }
 
 func (s *Server) buildStatutoryReport(ctx context.Context, claims auth.SessionClaims, reportType string) (map[string]any, []string, []map[string]any, error) {
@@ -826,6 +834,14 @@ func (s *Server) buildSignedAuditArchive(ctx context.Context, claims auth.Sessio
 	bodyForSeal["verified"] = ver.Verified
 	bodyForSeal["headHash"] = ver.HeadHash
 	bodyForSeal["entryCount"] = ver.EntryCount
+	if aErr := s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
+		return common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "DATA_EXPORTED", "AUDIT_ARCHIVE", claims.TenantID, map[string]any{
+			"schemaVersion": "harbouros-audit-archive-v1",
+			"sha256Digest":  shaDigest,
+		}, s.Now().UTC())
+	}); aErr != nil {
+		return nil, aErr
+	}
 	return bodyForSeal, nil
 }
 
@@ -982,8 +998,50 @@ func (s *Server) handleMasterdataCSVImport(ctx context.Context, claims auth.Sess
 					committed++
 				}
 			}
+		case "licences":
+			userID := cell(row, "auctioneerUserId")
+			licNo := cell(row, "licenceNo")
+			vFrom := cell(row, "validFrom")
+			vUntil := cell(row, "validUntil")
+			if userID == "" || licNo == "" {
+				errs = append(errs, map[string]any{"row": rowNum, "field": "licences", "message": "auctioneerUserId and licenceNo are required"})
+				continue
+			}
+			if vFrom != "" {
+				fromDate, fErr := time.Parse("2006-01-02", vFrom)
+				if fErr != nil {
+					errs = append(errs, map[string]any{"row": rowNum, "field": "validFrom", "message": "validFrom must be YYYY-MM-DD"})
+					continue
+				}
+				if vUntil != "" {
+					untilDate, uErr := time.Parse("2006-01-02", vUntil)
+					if uErr != nil {
+						errs = append(errs, map[string]any{"row": rowNum, "field": "validUntil", "message": "validUntil must be YYYY-MM-DD"})
+						continue
+					}
+					if untilDate.Before(fromDate) || untilDate.Sub(fromDate) > 366*24*time.Hour {
+						errs = append(errs, map[string]any{"row": rowNum, "field": "validUntil", "message": "Act 16 s.5 licence validity cannot exceed 1 year"})
+						continue
+					}
+				}
+			}
+			validRows++
+			if !dryRun {
+				if _, cErr := s.Masterdata.CreateAuctioneerLicence(ctx, claims.TenantID, claims.Sub, claims.Role, masterdata.CreateLicenceInput{
+					AuctioneerUserID:   userID,
+					AuctioneerName:     cell(row, "auctioneerName"),
+					LicenceNo:          licNo,
+					ValidFrom:          vFrom,
+					ValidUntil:         vUntil,
+					DeputedBySocietyID: cell(row, "deputedBySocietyId"),
+				}); cErr != nil {
+					errs = append(errs, map[string]any{"row": rowNum, "field": "licences", "message": cErr.Error()})
+				} else {
+					committed++
+				}
+			}
 		default:
-			return nil, common.ErrBadRequest("UNKNOWN_ENTITY_TYPE", "Supported import types: species, fishermen, vessels, buyers")
+			return nil, common.ErrBadRequest("UNKNOWN_ENTITY_TYPE", "Supported import types: species, fishermen, vessels, buyers, licences")
 		}
 	}
 

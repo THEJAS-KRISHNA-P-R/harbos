@@ -54,6 +54,7 @@ import type { CentreType, CommercialMode } from '@shared/ids.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 import type { SystemObservabilityMetrics } from './PerformanceDashboard.tsx';
 import { TenantLifecycleAndSaasPanel } from './TenantLifecycleAndSaasPanel.tsx';
+import { OperatorAccessRequestCard } from './OperatorAccessRequestCard.tsx';
 
 const getTenantRowId = (r: TenantRow): string => r.tenant_id;
 const getBenchmarkRowId = (r: CrossHarbourBenchmarkRow): string => r.tenantId;
@@ -741,6 +742,16 @@ export const PlatformWorkspace: React.FC<{
             }
           }}
           onClearSelection={benchmarkSelection.clearSelection}
+        />
+      )}
+
+      {data.tenant?.tenant_id && (
+        <OperatorAccessRequestCard
+          token={token}
+          currentTenantId={data.tenant.tenant_id}
+          tenants={data.allTenants}
+          operatorAccessRequired={Boolean(data.operatorAccessRequired)}
+          onRefresh={onRefresh}
         />
       )}
 

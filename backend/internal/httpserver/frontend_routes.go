@@ -98,6 +98,65 @@ func (s *Server) buildFullBootstrap(ctx context.Context, claims auth.SessionClai
 	return resp, err
 }
 
+// buildShellBootstrapForSuperAdmin returns only platform metadata & tenant switcher list
+// when a SUPER_ADMIN does not hold an active DATA_READ grant for claims.TenantID.
+func (s *Server) buildShellBootstrapForSuperAdmin(ctx context.Context, claims auth.SessionClaims) (map[string]any, error) {
+	nowUTC := s.Now().UTC()
+	allTenants := make([]any, 0)
+	var currentTenant any
+	if s.Pools != nil && s.Pools.Platform != nil {
+		_ = s.Pools.WithPlatform(ctx, true, func(tx pgx.Tx) error {
+			rows, err := s.queryJSONArray(ctx, tx, `
+				SELECT row_to_json(t) FROM (
+					SELECT tenant_id, slug, name_en, name_ml, centre_type, floor_enforcement, active_policy_id
+					FROM core.tenants ORDER BY created_at ASC
+				) t
+			`)
+			if err != nil {
+				return err
+			}
+			for _, raw := range rows {
+				var obj map[string]any
+				if json.Unmarshal(raw, &obj) == nil {
+					allTenants = append(allTenants, obj)
+					if tid, ok := obj["tenant_id"].(string); ok && tid == claims.TenantID {
+						currentTenant = obj
+					}
+				}
+			}
+			return nil
+		})
+	}
+	return map[string]any{
+		"tenant":                 currentTenant,
+		"allTenants":             allTenants,
+		"operatorAccessRequired": true,
+		"demoMode":               false,
+		"businessDate":           nowUTC.Format("2006-01-02"),
+		"timezone":               "Asia/Kolkata",
+		"snapshotGeneratedAt":    common.NowUTCISO(nowUTC),
+		"policies":               []any{},
+		"species":                []any{},
+		"fishermen":              []any{},
+		"vessels":                []any{},
+		"licences":               []any{},
+		"buyers":                 []any{},
+		"lots":                   []any{},
+		"openLots":               []any{},
+		"floors":                 []any{},
+		"sessions":               []any{},
+		"allocations":            []any{},
+		"accounts":               []any{},
+		"users":                  []any{},
+		"journals":               []any{},
+		"entries":                []any{},
+		"reversals":              []any{},
+		"payoutBatches":          []any{},
+		"outboxEvents":           []any{},
+		"auditLogs":              []any{},
+	}, nil
+}
+
 func (s *Server) buildFullBootstrapWithSeed(ctx context.Context, claims auth.SessionClaims) (map[string]any, string, error) {
 	nowUTC := s.Now().UTC()
 	nowISO := common.NowUTCISO(nowUTC)
@@ -2207,25 +2266,37 @@ func (s *Server) registerFrontendRoutes() {
 			return innerErr
 		})
 		if err == nil {
-			_ = s.Pools.WithTenant(r.Context(), claims.TenantID, true, func(tx pgx.Tx) error {
-				var innerErr error
-				balAudit, innerErr = s.queryJSONArray(r.Context(), tx, `
-					SELECT row_to_json(jb) FROM (
-						SELECT j.journal_id, j.reference_type,
-						       COUNT(e.entry_seq)::text AS entry_count,
-						       COALESCE(SUM(CASE WHEN e.direction='D' THEN e.amount_paise ELSE 0 END), 0)::text AS sum_debit_paise,
-						       COALESCE(SUM(CASE WHEN e.direction='C' THEN e.amount_paise ELSE 0 END), 0)::text AS sum_credit_paise,
-						       (COALESCE(SUM(CASE WHEN e.direction='D' THEN e.amount_paise ELSE 0 END), 0) =
-						        COALESCE(SUM(CASE WHEN e.direction='C' THEN e.amount_paise ELSE 0 END), 0)) AS is_balanced
-						FROM ledger.journals j
-						LEFT JOIN ledger.entries e ON e.journal_id = j.journal_id AND e.tenant_id = j.tenant_id
-						WHERE j.tenant_id = $1
-						GROUP BY j.journal_id, j.reference_type, j.created_at
-						ORDER BY j.created_at DESC LIMIT 50
-					) jb
-				`, claims.TenantID)
-				return innerErr
-			})
+			allowBalanceAudit := rbac.Role(claims.Role) != rbac.RoleSuperAdmin
+			balCtx := r.Context()
+			if !allowBalanceAudit && s.Grants != nil {
+				if gid, gErr := s.Grants.CheckActiveGrant(r.Context(), claims.TenantID, claims.Sub, rbac.GrantDataRead); gErr == nil {
+					allowBalanceAudit = true
+					balCtx = common.WithGrantContext(r.Context(), common.GrantContext{
+						GrantID: gid, ActorID: claims.Sub, ActorRole: claims.Role,
+					})
+				}
+			}
+			if allowBalanceAudit {
+				_ = s.Pools.WithTenant(balCtx, claims.TenantID, true, func(tx pgx.Tx) error {
+					var innerErr error
+					balAudit, innerErr = s.queryJSONArray(balCtx, tx, `
+						SELECT row_to_json(jb) FROM (
+							SELECT j.journal_id, j.reference_type,
+							       COUNT(e.entry_seq)::text AS entry_count,
+							       COALESCE(SUM(CASE WHEN e.direction='D' THEN e.amount_paise ELSE 0 END), 0)::text AS sum_debit_paise,
+							       COALESCE(SUM(CASE WHEN e.direction='C' THEN e.amount_paise ELSE 0 END), 0)::text AS sum_credit_paise,
+							       (COALESCE(SUM(CASE WHEN e.direction='D' THEN e.amount_paise ELSE 0 END), 0) =
+							        COALESCE(SUM(CASE WHEN e.direction='C' THEN e.amount_paise ELSE 0 END), 0)) AS is_balanced
+							FROM ledger.journals j
+							LEFT JOIN ledger.entries e ON e.journal_id = j.journal_id AND e.tenant_id = j.tenant_id
+							WHERE j.tenant_id = $1
+							GROUP BY j.journal_id, j.reference_type, j.created_at
+							ORDER BY j.created_at DESC LIMIT 50
+						) jb
+					`, claims.TenantID)
+					return innerErr
+				})
+			}
 		}
 		if migs == nil {
 			migs = make([]json.RawMessage, 0)
@@ -2569,4 +2640,7 @@ func (s *Server) registerFrontendRoutes() {
 		}
 		s.respond(w, r, status, respPayload, err)
 	}))
+
+	// --- Time-Boxed Tenant-Approved Operator Access Grants (No Break-Glass) ---
+	s.registerAccessGrantRoutes()
 }

@@ -486,6 +486,7 @@ export interface BootstrapData {
   outboxEvents: ReadonlyArray<OutboxEventRow>;
   auditLogs?: ReadonlyArray<AuditLogRow>;
   demoMode?: boolean;
+  operatorAccessRequired?: boolean;
   masterdataVersion?: string;
   snapshotGeneratedAt?: string;
   ledgerVerification: {

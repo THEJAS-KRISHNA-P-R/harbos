@@ -742,7 +742,8 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 	var out AllocationResult
 	var floorID string
 
-	err := s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
+	err := db.RetryTx(ctx, db.DefaultRetryMaxAttempts, func() error {
+		return s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
 		tr, err := common.LoadTenantRuntime(ctx, tx, claims.TenantID)
 		if err != nil {
 			return err
@@ -1111,6 +1112,7 @@ func (s *Service) AllocateLot(ctx context.Context, claims auth.SessionClaims, lo
 			FloorWarningTriggered: floorWarn, RemainingBoxes: nextBoxes, ServerLatencyMs: latencyMs,
 		}
 		return nil
+		})
 	})
 	if err == nil && !out.IdempotentReplay {
 		s.publish(claims.TenantID, floorID, "SALE_ALLOCATED", map[string]any{

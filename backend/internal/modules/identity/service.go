@@ -306,12 +306,16 @@ func (s *Service) VerifyOTP(ctx context.Context, phoneE164, challengeID, otpCode
 	var otpErr error
 
 	err := s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
+		// Serialize verification attempts per phone (even across multiple challenges) before counting failures.
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('otp-verify:' || $1))`, phone); err != nil {
+			return err
+		}
 		// Enforce phone-level 30m lock after >= 10 failed verifications in the past hour.
 		var recentFailures int
 		if err := tx.QueryRow(ctx, `
 			SELECT COUNT(*) FROM core.otp_verify_failures
 			WHERE phone_e164 = $1 AND failed_at > $2
-		`, phone, now.Add(-otpPhoneFailLockDur)).Scan(&recentFailures); err != nil {
+		`, phone, now.Add(-1*time.Hour)).Scan(&recentFailures); err != nil {
 			return err
 		}
 		if recentFailures >= otpPhoneFailLockLimit {
@@ -430,6 +434,75 @@ func (s *Service) VerifyOTP(ctx context.Context, phoneE164, challengeID, otpCode
 		return TokenPair{}, otpErr
 	}
 	return out, nil
+}
+
+// VerifyStepUpOTP validates and atomically consumes a fresh step-up OTP challenge (created within maxAge, e.g. 5 minutes).
+// Failed attempt increments commit atomically before returning an error.
+func (s *Service) VerifyStepUpOTP(ctx context.Context, phoneE164, challengeID, otpCode string, maxAge time.Duration) error {
+	phone := strings.TrimSpace(phoneE164)
+	chID := strings.TrimSpace(challengeID)
+	otpCode = strings.TrimSpace(otpCode)
+	if phone == "" || chID == "" || otpCode == "" {
+		return common.ErrBadRequest("STEP_UP_OTP_REQUIRED", "Fresh OTP challengeId and code are required")
+	}
+	now := s.now().UTC()
+	var stepErr error
+	err := s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('otp-verify:' || $1))`, phone); err != nil {
+			return err
+		}
+		var codeHash, salt string
+		var createdAt, expiresAt time.Time
+		var attempts, maxAttempts int
+		var lockedUntil, consumedAt *time.Time
+		err := tx.QueryRow(ctx, `
+			SELECT code_hash, salt, created_at, expires_at, attempts, max_attempts, locked_until, consumed_at
+			FROM core.otp_challenges
+			WHERE challenge_id = $1 AND phone_e164 = $2
+			FOR UPDATE
+		`, chID, phone).Scan(&codeHash, &salt, &createdAt, &expiresAt, &attempts, &maxAttempts, &lockedUntil, &consumedAt)
+		if err != nil {
+			if errors.Is(err, pgx.ErrNoRows) {
+				stepErr = common.ErrUnauthorized("STEP_UP_OTP_NOT_FOUND", "Step-up OTP challenge not found")
+				return nil
+			}
+			return err
+		}
+		if lockedUntil != nil && lockedUntil.After(now) {
+			stepErr = common.ErrTooMany("OTP_LOCKED", "OTP temporarily locked due to repeated failed attempts")
+			return nil
+		}
+		if consumedAt != nil {
+			stepErr = common.ErrUnauthorized("STEP_UP_OTP_USED", "Step-up OTP challenge already consumed")
+			return nil
+		}
+		if now.After(expiresAt) || now.Sub(createdAt) > maxAge {
+			stepErr = common.ErrUnauthorized("STEP_UP_OTP_EXPIRED", "Step-up OTP must be less than 5 minutes old")
+			return nil
+		}
+		if !auth.VerifyOTPChallenge(otpCode, salt, codeHash) {
+			nextAttempts := attempts + 1
+			var newLock *time.Time
+			if nextAttempts >= maxAttempts {
+				t := now.Add(otpLockDuration)
+				newLock = &t
+			}
+			if _, err := tx.Exec(ctx, `
+				UPDATE core.otp_challenges SET attempts = $1, locked_until = COALESCE($2, locked_until)
+				WHERE challenge_id = $3
+			`, nextAttempts, newLock, chID); err != nil {
+				return err
+			}
+			stepErr = common.ErrUnauthorized("STEP_UP_OTP_INVALID", "Invalid step-up OTP code")
+			return nil
+		}
+		_, err = tx.Exec(ctx, `UPDATE core.otp_challenges SET consumed_at = $1 WHERE challenge_id = $2`, now, chID)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	return stepErr
 }
 
 func (s *Service) issueTokensInTx(ctx context.Context, tx pgx.Tx, u AuthenticatedUser, familyID string, now time.Time) (TokenPair, error) {

@@ -14,6 +14,8 @@ import (
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/harbouros/backend/internal/modules/common"
 )
 
 const migrationAdvisoryLockID int64 = 7821042021
@@ -186,7 +188,19 @@ func (p *Pools) WithTenant(ctx context.Context, tenantID string, readOnly bool, 
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	if _, err := tx.Exec(ctx, `SELECT set_config('app.tenant_id', $1, true), set_config('app.platform', '', true)`, tenantID); err != nil {
+	var grantID, actorID, actorRole string
+	if gc, ok := common.GrantContextFrom(ctx); ok {
+		grantID = gc.GrantID
+		actorID = gc.ActorID
+		actorRole = gc.ActorRole
+	}
+	if _, err := tx.Exec(ctx, `
+		SELECT set_config('app.tenant_id', $1, true),
+		       set_config('app.platform', '', true),
+		       set_config('app.grant_id', $2, true),
+		       set_config('app.actor_id', $3, true),
+		       set_config('app.actor_role', $4, true)
+	`, tenantID, grantID, actorID, actorRole); err != nil {
 		return fmt.Errorf("bind tenant RLS context: %w", err)
 	}
 	if err := fn(tx); err != nil {

@@ -81,10 +81,36 @@ func SHA256Hex(s string) string {
 	return hex.EncodeToString(h[:])
 }
 
+type grantCtxKey struct{}
+
+// GrantContext captures the active operator access grant and actor propagated into WithTenant and WriteAudit.
+type GrantContext struct {
+	GrantID   string
+	ActorID   string
+	ActorRole string
+}
+
+// WithGrantContext attaches grant and actor metadata to ctx for DB RLS backstop and audit correlation.
+func WithGrantContext(ctx context.Context, gc GrantContext) context.Context {
+	return context.WithValue(ctx, grantCtxKey{}, gc)
+}
+
+// GrantContextFrom extracts GrantContext from ctx, if present.
+func GrantContextFrom(ctx context.Context) (GrantContext, bool) {
+	gc, ok := ctx.Value(grantCtxKey{}).(GrantContext)
+	return gc, ok
+}
+
 // WriteAudit appends an immutable audit log entry inside the current transaction.
+// When an operator access grant is active in ctx (or app.grant_id GUC), grant_id is persisted automatically.
 func WriteAudit(ctx context.Context, tx pgx.Tx, tenantID, actorUserID, actorRole, actionCode, targetType, targetID string, details map[string]any, now time.Time) error {
 	if details == nil {
 		details = map[string]any{}
+	}
+	var grantIDPtr *string
+	if gc, ok := GrantContextFrom(ctx); ok && strings.TrimSpace(gc.GrantID) != "" {
+		g := strings.TrimSpace(gc.GrantID)
+		grantIDPtr = &g
 	}
 	raw, err := json.Marshal(details)
 	if err != nil {
@@ -93,9 +119,9 @@ func WriteAudit(ctx context.Context, tx pgx.Tx, tenantID, actorUserID, actorRole
 	_, err = tx.Exec(ctx, `
 		INSERT INTO core.audit_logs (
 			audit_id, tenant_id, actor_user_id, actor_role, action_code,
-			target_type, target_id, details_json, created_at
-		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)
-	`, NewID("aud"), tenantID, actorUserID, actorRole, actionCode, targetType, targetID, string(raw), NowUTCISO(now))
+			target_type, target_id, details_json, grant_id, created_at
+		) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, COALESCE($9, NULLIF(current_setting('app.grant_id', true), '')), $10)
+	`, NewID("aud"), tenantID, actorUserID, actorRole, actionCode, targetType, targetID, string(raw), grantIDPtr, NowUTCISO(now))
 	return err
 }
 

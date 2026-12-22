@@ -76,6 +76,7 @@ import { BeneficiaryBankAccountsPanel } from './BeneficiaryBankAccountsPanel.tsx
 import { BonusEscrowReleasePanel } from './BonusEscrowReleasePanel.tsx';
 import { PayoutBatchLifecycleModal } from './PayoutBatchLifecycleModal.tsx';
 import { OperatorManagementPanel } from './OperatorManagementPanel.tsx';
+import { OperatorAccessPanel } from './OperatorAccessPanel.tsx';
 import { NotificationTemplatesPanel } from './NotificationTemplatesPanel.tsx';
 import { GstDocumentsPanel } from './GstDocumentsPanel.tsx';
 
@@ -2008,6 +2009,7 @@ export const HarbourWorkspace: React.FC<{
 
       {activeTab === 'audit' && (
         <div key="tab-audit" className="flex flex-col gap-5 animate-tab-panel-in">
+          <OperatorAccessPanel token={token} onRefresh={onRefresh} />
           <OperatorManagementPanel token={token} onRefresh={onRefresh} />
           <Disclosure
             open={sessionHistoryOpen}

@@ -638,7 +638,9 @@ func (s *Service) MarkSaaSInvoicePaid(ctx context.Context, actorUserID, saasInvo
 			}
 			return err
 		}
-		_, _ = tx.Exec(ctx, `UPDATE core.saas_subscriptions SET status = 'ACTIVE', updated_at = $1 WHERE tenant_id = $2 AND status = 'GRACE_PERIOD'`, nowISO, tenantID)
+		if _, err := tx.Exec(ctx, `UPDATE core.saas_subscriptions SET status = 'ACTIVE', updated_at = $1 WHERE tenant_id = $2 AND status = 'GRACE_PERIOD'`, nowISO, tenantID); err != nil {
+			return fmt.Errorf("reactivate saas subscription: %w", err)
+		}
 		return common.WriteAudit(ctx, tx, tenantID, actorUserID, "SUPER_ADMIN", "SAAS_INVOICE_PAID", "SAAS_INVOICE", saasInvoiceID, map[string]any{"paymentRef": paymentRef}, now)
 	})
 	return tenantID, err

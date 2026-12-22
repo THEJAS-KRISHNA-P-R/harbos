@@ -773,6 +773,9 @@ func (s *Service) CreateOperator(ctx context.Context, actorTenantID, actorUserID
 		return nil
 	}
 	if actorRole == rbac.RoleSuperAdmin {
+		if gc, ok := common.GrantContextFrom(ctx); ok && gc.GrantID != "" {
+			return view, s.Pools.WithTenant(ctx, targetTenantID, false, run)
+		}
 		return view, s.Pools.WithPlatform(ctx, false, run)
 	}
 	return view, s.Pools.WithTenant(ctx, targetTenantID, false, run)
@@ -902,7 +905,7 @@ func (s *Service) UpdateOperator(ctx context.Context, tenantID, actorUserID stri
 
 func (s *Service) RevokeOperatorSessions(ctx context.Context, tenantID, actorUserID string, actorRole rbac.Role, targetUserID string) error {
 	now := s.now().UTC()
-	return s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
+	run := func(tx pgx.Tx) error {
 		var targetRole string
 		if err := tx.QueryRow(ctx, `SELECT role FROM core.users WHERE user_id = $1 AND tenant_id = $2`, targetUserID, tenantID).Scan(&targetRole); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -923,12 +926,16 @@ func (s *Service) RevokeOperatorSessions(ctx context.Context, tenantID, actorUse
 			return err
 		}
 		return common.WriteAudit(ctx, tx, tenantID, actorUserID, string(actorRole), "OPERATOR_SESSIONS_REVOKED", "USER", targetUserID, nil, now)
-	})
+	}
+	if gc, ok := common.GrantContextFrom(ctx); ok && gc.GrantID != "" {
+		return s.Pools.WithTenant(ctx, tenantID, false, run)
+	}
+	return s.Pools.WithPlatform(ctx, false, run)
 }
 
 func (s *Service) ClearOTPLockout(ctx context.Context, tenantID, actorUserID string, actorRole rbac.Role, targetUserID string) error {
 	now := s.now().UTC()
-	return s.Pools.WithPlatform(ctx, false, func(tx pgx.Tx) error {
+	run := func(tx pgx.Tx) error {
 		var phone, targetRole string
 		if err := tx.QueryRow(ctx, `SELECT phone_e164, role FROM core.users WHERE user_id = $1 AND tenant_id = $2`, targetUserID, tenantID).Scan(&phone, &targetRole); err != nil {
 			if errors.Is(err, pgx.ErrNoRows) {
@@ -943,7 +950,11 @@ func (s *Service) ClearOTPLockout(ctx context.Context, tenantID, actorUserID str
 			return err
 		}
 		return common.WriteAudit(ctx, tx, tenantID, actorUserID, string(actorRole), "OPERATOR_OTP_LOCKOUT_CLEARED", "USER", targetUserID, map[string]any{"phoneE164": phone}, now)
-	})
+	}
+	if gc, ok := common.GrantContextFrom(ctx); ok && gc.GrantID != "" {
+		return s.Pools.WithTenant(ctx, tenantID, false, run)
+	}
+	return s.Pools.WithPlatform(ctx, false, run)
 }
 
 func (s *Service) SetSupervisorPIN(ctx context.Context, tenantID, actorUserID string, actorRole rbac.Role, targetUserID, newPIN string) error {

@@ -21,7 +21,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		log.Fatalf("usage: harbourctl <check-config|healthcheck|migrate|admin-bootstrap|verify-ledger|anchor-ledger|export-data> [flags]")
+		log.Fatalf("usage: harbourctl <check-config|healthcheck|migrate|admin-bootstrap|demo-seed|verify-ledger|anchor-ledger|export-data> [flags]")
 	}
 	cmd := os.Args[1]
 	args := os.Args[2:]
@@ -189,6 +189,14 @@ func main() {
 			log.Fatalf("export-data failed: %v", err)
 		}
 		enc, _ := json.MarshalIndent(archive, "", "  ")
+		fmt.Println(string(enc))
+
+	case "demo-seed":
+		summary, err := runDemoSeed(ctx, cfg, pools)
+		if err != nil {
+			log.Fatalf("demo-seed failed: %v", err)
+		}
+		enc, _ := json.MarshalIndent(summary, "", "  ")
 		fmt.Println(string(enc))
 
 	default:

@@ -23,6 +23,7 @@ import (
 	"github.com/harbouros/backend/internal/modules/billing"
 	"github.com/harbouros/backend/internal/modules/bonuses"
 	"github.com/harbouros/backend/internal/modules/common"
+	"github.com/harbouros/backend/internal/modules/grants"
 	"github.com/harbouros/backend/internal/modules/identity"
 	"github.com/harbouros/backend/internal/modules/ledger"
 	"github.com/harbouros/backend/internal/modules/lots"
@@ -57,6 +58,7 @@ type Server struct {
 	Notifications *notifications.Service
 	Billing       *billing.Service
 	Reports       *reports.Service
+	Grants        *grants.Service
 	Now           func() time.Time
 	mux           *http.ServeMux
 	cache         *ttlSingleflightCache
@@ -96,6 +98,7 @@ func New(cfg config.Config, pools *db.Pools, reporter observability.ErrorReporte
 		authLimiter:   newIPRateLimiter(120, 60, time.Now),
 		startedAt:     time.Now().UTC(),
 	}
+	s.Grants = grants.NewService(pools, s.Identity, s.Notifications)
 	s.Payments.OnAmountMismatch = s.Metrics.IncWebhookAmountMismatch
 	s.Identity.OnSMSQuota = s.Metrics.SetSMSQuota
 	hub.SetRemoteCacheInvalidator(s.cache.InvalidatePrefix)
@@ -118,6 +121,9 @@ func (s *Server) SetClock(fn func() time.Time) {
 	s.Notifications.Now = fn
 	s.Billing.Now = fn
 	s.Reports.Now = fn
+	if s.Grants != nil {
+		s.Grants.Now = fn
+	}
 	if s.cache != nil {
 		s.cache.now = fn
 	}
@@ -267,6 +273,35 @@ func (s *Server) registerRoutes() {
 
 	// --- Bootstrap, Metrics & SSE ---
 	s.mux.HandleFunc("GET /api/v1/bootstrap", s.guarded("GET", "/api/v1/bootstrap", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		if rbac.Role(claims.Role) == rbac.RoleSuperAdmin {
+			// Never cache SUPER_ADMIN bootstrap: access grants are checked live on every request
+			// so revocation takes effect on the very next HTTP call.
+			grantID := ""
+			if s.Grants != nil && s.Pools != nil && s.Pools.Platform != nil {
+				if gid, gErr := s.Grants.CheckActiveGrant(r.Context(), claims.TenantID, claims.Sub, rbac.GrantDataRead); gErr == nil {
+					grantID = gid
+				}
+			}
+			if grantID == "" {
+				shell, err := s.buildShellBootstrapForSuperAdmin(r.Context(), *claims)
+				w.Header().Set("Cache-Control", "no-store")
+				s.respond(w, r, http.StatusOK, shell, err)
+				return
+			}
+			gCtx := common.WithGrantContext(r.Context(), common.GrantContext{
+				GrantID:   grantID,
+				ActorID:   claims.Sub,
+				ActorRole: claims.Role,
+			})
+			snap, err := s.buildFullBootstrapCached(gCtx, *claims)
+			if err != nil {
+				s.respond(w, r, http.StatusOK, nil, err)
+				return
+			}
+			w.Header().Set("Cache-Control", "no-store")
+			writeRawJSON(w, http.StatusOK, snap.JSONBytes)
+			return
+		}
 		cacheKey := "tenant:" + claims.TenantID + ":boot:" + claims.Role + ":" + claims.EntityRefID
 		val, err := s.cache.GetOrLoad(r.Context(), cacheKey, 2*time.Second, func(ctx context.Context) (any, error) {
 			return s.buildFullBootstrapCached(ctx, *claims)
@@ -344,8 +379,18 @@ func (s *Server) registerRoutes() {
 		res, err := s.Tenancy.OffboardTenant(r.Context(), claims.Sub, r.PathValue("tenantId"), body.Reason)
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
-	s.mux.HandleFunc("GET /api/v1/tenants/{tenantId}/export", s.guarded("GET", "/api/v1/tenants/{tenantId}/export", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
-		res, err := s.Tenancy.ExportTenantData(r.Context(), r.PathValue("tenantId"))
+	s.mux.HandleFunc("GET /api/v1/tenants/{tenantId}/export", s.guarded("GET", "/api/v1/tenants/{tenantId}/export", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
+		targetTenantID := r.PathValue("tenantId")
+		res, err := s.Tenancy.ExportTenantData(r.Context(), targetTenantID)
+		if err == nil && s.Pools != nil && s.Pools.Platform != nil {
+			if aErr := s.Pools.WithPlatform(r.Context(), false, func(tx pgx.Tx) error {
+				return common.WriteAudit(r.Context(), tx, targetTenantID, claims.Sub, claims.Role, "DATA_EXPORTED", "TENANT_EXPORT", targetTenantID, map[string]any{
+					"scope": "FULL_TENANT_EXPORT",
+				}, s.Now().UTC())
+			}); aErr != nil {
+				slog.Warn("audit_tenant_export_failed", "tenantId", targetTenantID, "error", aErr)
+			}
+		}
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/tenants/{tenantId}/users", s.guarded("POST", "/api/v1/tenants/{tenantId}/users", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -608,7 +653,8 @@ func (s *Server) registerRoutes() {
 			return
 		}
 		s.invalidateTenantCache(claims.TenantID)
-		s.respond(w, r, http.StatusCreated, s.enrichDutchStopResponse(r.Context(), claims.TenantID, res), nil)
+		enriched, eErr := s.enrichDutchStopResponse(r.Context(), claims.TenantID, res)
+		s.respond(w, r, http.StatusCreated, enriched, eErr)
 	}))
 	s.mux.HandleFunc("POST /api/v1/lots/{lotId}/allocate", s.guarded("POST", "/api/v1/lots/{lotId}/allocate", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var body struct {
@@ -701,10 +747,21 @@ func (s *Server) registerRoutes() {
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/payout-batches/{batchId}/file", s.guarded("GET", "/api/v1/payout-batches/{batchId}/file", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		filename, ct, body, err := s.Payouts.ExportPayoutFile(r.Context(), *claims, r.PathValue("batchId"), r.URL.Query().Get("format"))
+		batchID := r.PathValue("batchId")
+		format := r.URL.Query().Get("format")
+		filename, ct, body, err := s.Payouts.ExportPayoutFile(r.Context(), *claims, batchID, format)
 		if err != nil {
 			s.respond(w, r, http.StatusOK, nil, err)
 			return
+		}
+		if s.Pools != nil && s.Pools.App != nil {
+			if aErr := s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
+				return common.WriteAudit(r.Context(), tx, claims.TenantID, claims.Sub, claims.Role, "DATA_EXPORTED", "PAYOUT_FILE", batchID, map[string]any{
+					"format": format, "filename": filename,
+				}, s.Now().UTC())
+			}); aErr != nil {
+				slog.Warn("audit_payout_file_export_failed", "tenantId", claims.TenantID, "error", aErr)
+			}
 		}
 		w.Header().Set("Content-Type", ct)
 		w.Header().Set("Content-Disposition", `attachment; filename="`+filename+`"`)
@@ -842,7 +899,15 @@ func (s *Server) registerRoutes() {
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/bonus-releases/{releaseId}/report", s.guarded("GET", "/api/v1/bonus-releases/{releaseId}/report", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		res, err := s.Bonuses.GetStatutoryReport(r.Context(), claims.TenantID, r.PathValue("releaseId"))
+		releaseID := r.PathValue("releaseId")
+		res, err := s.Bonuses.GetStatutoryReport(r.Context(), claims.TenantID, releaseID)
+		if err == nil && s.Pools != nil && s.Pools.App != nil {
+			if aErr := s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
+				return common.WriteAudit(r.Context(), tx, claims.TenantID, claims.Sub, claims.Role, "DATA_EXPORTED", "BONUS_RELEASE_REPORT", releaseID, map[string]any{}, s.Now().UTC())
+			}); aErr != nil {
+				slog.Warn("audit_bonus_report_export_failed", "tenantId", claims.TenantID, "error", aErr)
+			}
+		}
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 
@@ -887,6 +952,15 @@ func (s *Server) registerRoutes() {
 		if err != nil {
 			s.respond(w, r, http.StatusOK, nil, err)
 			return
+		}
+		if s.Pools != nil && s.Pools.App != nil {
+			if aErr := s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
+				return common.WriteAudit(r.Context(), tx, claims.TenantID, claims.Sub, claims.Role, "DATA_EXPORTED", "GSTR1_CSV", month, map[string]any{
+					"billingMonth": month,
+				}, s.Now().UTC())
+			}); aErr != nil {
+				slog.Warn("audit_gstr1_export_failed", "tenantId", claims.TenantID, "error", aErr)
+			}
 		}
 		w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 		w.Header().Set("Content-Disposition", `attachment; filename="GSTR1_`+month+`.csv"`)
@@ -1106,7 +1180,29 @@ func (s *Server) guarded(method, pattern string, next func(http.ResponseWriter, 
 			}
 		}
 
-		next(w, r, claims)
+		// Time-boxed, tenant-approved operator access grant enforcement (no break-glass).
+		// Checks live PostgreSQL state on every request; never cached or stored in JWTs.
+		req := r
+		if authenticated && claims != nil {
+			gc := common.GrantContext{ActorID: claims.Sub, ActorRole: claims.Role}
+			if role == rbac.RoleSuperAdmin {
+				if policy, ok := s.Matrix.PolicyFor(method, pattern); ok && policy.GrantScope != rbac.GrantNone {
+					targetTenantID := strings.TrimSpace(r.PathValue("tenantId"))
+					if targetTenantID == "" {
+						targetTenantID = claims.TenantID
+					}
+					grantID, okErr := s.requireGrantForSuperAdmin(r.Context(), pattern, targetTenantID, claims.Sub, policy.GrantScope)
+					if okErr != nil {
+						s.respond(w, r, http.StatusForbidden, nil, okErr)
+						return
+					}
+					gc.GrantID = grantID
+				}
+			}
+			req = r.WithContext(common.WithGrantContext(r.Context(), gc))
+		}
+
+		next(w, req, claims)
 		// Airtight cache coherency: any mutating API call automatically invalidates tenant/platform read caches.
 		if method != http.MethodGet && method != http.MethodHead {
 			if claims != nil && claims.TenantID != "" {

@@ -555,10 +555,21 @@ export const PitWorkspace: React.FC<{
       });
       await Promise.all([onRefresh(), refreshFloor()]);
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Allocation failed';
+      const lower = msg.toLowerCase();
+      if (
+        lower.includes('lease_expired') ||
+        lower.includes('stale_fencing_token') ||
+        lower.includes('lease expired') ||
+        lower.includes('fencing token')
+      ) {
+        setLeaseLost(true);
+        setLeaseLostReason(msg);
+      }
       setFeedback({
         tone: 'danger',
         title: 'Sale could not be recorded',
-        msg: err instanceof Error ? err.message : 'Allocation failed',
+        msg,
       });
     } finally {
       setSubmitting(false);

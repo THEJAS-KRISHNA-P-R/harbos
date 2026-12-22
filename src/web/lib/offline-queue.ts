@@ -149,6 +149,15 @@ export function removeOfflineActionById(
 
 export function classifyReplayErrorStatus(errorMessage: string): 'retry' | 'drop' {
   const lower = errorMessage.toLowerCase();
+  // Expired or superseded auction leases must never retry silently; surface rejection to user immediately.
+  if (
+    lower.includes('lease_expired') ||
+    lower.includes('stale_fencing_token') ||
+    lower.includes('missing_fencing_token') ||
+    lower.includes('lease expired')
+  ) {
+    return 'drop';
+  }
   // Transient connectivity or server 5xx errors should be kept for retry
   if (
     lower.includes('failed to fetch') ||

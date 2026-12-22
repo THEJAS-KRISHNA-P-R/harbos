@@ -301,7 +301,8 @@ func (s *Service) GeneratePayoutBatch(ctx context.Context, claims auth.SessionCl
 	nowISO := common.NowUTCISO(now)
 	var out PayoutBatchView
 
-	err = s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
+	err = db.RetryTx(ctx, db.DefaultRetryMaxAttempts, func() error {
+		return s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
 		tr, err := common.LoadTenantRuntime(ctx, tx, claims.TenantID)
 		if err != nil {
 			return err
@@ -446,6 +447,7 @@ func (s *Service) GeneratePayoutBatch(ctx context.Context, claims auth.SessionCl
 			LifecycleState: "GENERATED", Status: "GENERATED", Items: items,
 		}
 		return common.CompleteIdempotent(ctx, tx, claims.TenantID, "payout_batch", key, 200, out)
+		})
 	})
 	return out, err
 }
@@ -581,7 +583,8 @@ func (s *Service) ReconcileItems(ctx context.Context, claims auth.SessionClaims,
 	nowISO := common.NowUTCISO(now)
 	var out PayoutBatchView
 
-	err := s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
+	err := db.RetryTx(ctx, db.DefaultRetryMaxAttempts, func() error {
+		return s.Pools.WithTenant(ctx, claims.TenantID, false, func(tx pgx.Tx) error {
 		tr, err := common.LoadTenantRuntime(ctx, tx, claims.TenantID)
 		if err != nil {
 			return err
@@ -727,6 +730,7 @@ func (s *Service) ReconcileItems(ctx context.Context, claims auth.SessionClaims,
 		}
 
 		return loadBatchInTx(ctx, tx, claims.TenantID, batchID, &out)
+		})
 	})
 	return out, err
 }

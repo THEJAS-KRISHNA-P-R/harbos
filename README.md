@@ -1,132 +1,89 @@
 # HarbourOS
 
-**Multi-tenant statutory fisheries auction, dockside weighing, and double-entry clearing house engineered for the Kerala Fish Auctioning, Marketing and Maintenance of Quality Act, 2021 (Act 16 of 2021).**
+Multi-tenant statutory auction clearing and settlement ledger for Kerala marine fishing harbours, landing centres, and fish markets (Kerala Act 16 of 2021).
 
-HarbourOS runs as a **statically linked Go 1.24 backend** (`harbouros-api`, `harbouros-worker`, `harbourctl`) shipped in a **non-root distroless container** (`gcr.io/distroless/static-debian12:nonroot`) alongside a **React 19 + Vite offline-first PWA** and **PostgreSQL 16** with strict dual-role Row-Level Security (`FORCE RLS`).
+> **Evaluation Status:** See [`PILOT_READINESS.md`](./PILOT_READINESS.md) for what is verified, unverified in this sandbox, and pending external/legal sign-off.
 
 ---
 
-## Go System Architecture
+## Architecture (2-Minute Overview)
 
-```mermaid
-flowchart LR
-  subgraph Client["React 19 + Vite PWA (7 Role Workspaces · EN / മലയാളം)"]
-    W1["Dockside Weighing\nWeb Serial / BLE Scale\nESC/POS Thermal Print"]
-    W2["Auction Pit & TV Board\nMulti-Floor SSE · Dutch Clock\nLeader Lease Fencing"]
-    W3["QC · Buyer · Fisher\nHarbour Admin · Platform"]
-    IDB["IndexedDB Offline Queue\n& Versioned Masterdata Cache\nStaleness Banner + SW Reload"]
-  end
-
-  subgraph GoAPI["Go 1.24 API Binary (/usr/local/bin/harbouros-api · Distroless)"]
-    AUTH["OTP + scrypt PIN + HS256 JWT\nLive Session Revocation · Default-Deny RBAC"]
-    SVC["12 Domain Modules (pgx/v5)\nInteger-Paise BigInt Math · AES-256-GCM Bank Vault\nGST PDF/GSTR-1 · Mode A SaaS Billing"]
-    SSE["Per-Floor SSE Hub\n/api/v1/events/stream (15s Heartbeat + Last-Event-ID)"]
-    OBS["Prometheus /api/v1/metrics\nOpt-in Sentry Envelope v7 Reporter"]
-    SPA["Static SPA File Server (/app/dist)\nStrict CSP · JSON 404 on /api/*"]
-  end
-
-  subgraph DB["PostgreSQL 16 (20 Immutable Migrations · Dual-Role Pools)"]
-    APP["harbour_app (NOBYPASSRLS)\nTenant Tables · FORCE RLS · PgBouncer Tx-Mode"]
-    PLAT["harbour_platform (Owner / BYPASSRLS)\nPre-Auth · Worker · Cross-Tenant Governance"]
-    TRG["Append-Only Ledger Triggers\nSHA-256 Hash Chain · Fencing Guard"]
-  end
-
-  subgraph GoWorker["Go 1.24 Worker (/usr/local/bin/harbouros-worker)"]
-    DSP["5s Outbox Dispatcher\nMSG91 OTP vs DLT Flow (Dead-Letter Unknown)\nPayment Intent Expiry + /metrics"]
-  end
-
-  subgraph CLI["Go Ops CLI (/usr/local/bin/harbourctl)"]
-    CTL["check-config · healthcheck · migrate\napply-owner-rls · admin-bootstrap\nverify-ledger · export-data"]
-  end
-
-  W1 & W2 & W3 --> AUTH --> SVC
-  IDB -.-> SVC
-  SSE --> W2 & W3
-  SVC --> APP --> TRG
-  AUTH --> PLAT
-  DSP --> PLAT
-  CTL --> PLAT
+```text
+  [Dockside PWA (React/Vite, EN/ML)]
+                  │ HTTPS + Bearer JWT + SSE
+                  ▼
+  ┌────────────────────────────────────────────┐
+  │  harbouros-api (single Go binary, :8080)   │
+  │  - RBAC default-deny (164 routes)          │
+  │  - Operator Access Grants (no break-glass) │
+  │  - Serves compiled SPA static assets       │
+  └──────────┬──────────────────────┬──────────┘
+             │ harbour_app          │ harbour_platform
+             │ (NOBYPASSRLS)        │ (non-owner, no ledger DDL/UPD/DEL)
+             ▼                      ▼
+  ┌────────────────────────────────────────────┐     ┌─────────────────────────┐
+  │  PostgreSQL 16 (6 schemas, FORCE RLS)      │◄────│ harbourctl migrate      │
+  │  - Integer-paise double-entry ledger       │     │ (harbour_owner ONLY)    │
+  │  - Append-only SHA-256 hash chain          │     └─────────────────────────┘
+  └──────────────────────┬─────────────────────┘
+                         │ hourly
+                         ▼
+  ┌────────────────────────────────────────────┐
+  │ harbourctl anchor-ledger (Ed25519 signed)  │──► Retention-locked bucket
+  │ harbourctl verify-ledger (nightly check)   │
+  └────────────────────────────────────────────┘
 ```
 
----
+*(During local development only, `server.ts` provides a Vite dev gateway; production images run the single Go binary with no Node.js runtime.)*
 
-## Binaries & Package Layout (`backend/`)
+## Key Guarantees & Documentation
 
-| Binary / Package | Purpose |
+- **Operator Access (No Break-Glass):** Time-boxed (`<= 60m`), step-up OTP tenant-approved grants with immediate revocation and persistent UI banner — [`docs/OPERATOR_ACCESS.md`](./docs/OPERATOR_ACCESS.md)
+- **2-Minute Evaluation Demo & Section 22 Sample Export:** [`docs/DEMO.md`](./docs/DEMO.md)
+- **Authorization Matrix (164 routes + Grant Scopes):** [`docs/AUTHZ.md`](./docs/AUTHZ.md)
+- **Database Roles & RLS:** [`docs/DB.md`](./docs/DB.md)
+- **Statutory Compliance & `OPEN-01`–`OPEN-20`:** [`docs/LEGAL_REVIEW.md`](./docs/LEGAL_REVIEW.md)
+- **Harbour Onboarding Runbook:** [`docs/ONBOARDING.md`](./docs/ONBOARDING.md)
+- **Operations, Alerts & Incident Runbooks:** [`docs/OPERATIONS.md`](./docs/OPERATIONS.md)
+- **Security Overview & Vulnerability Policy:** [`docs/SECURITY_OVERVIEW.md`](./docs/SECURITY_OVERVIEW.md) | [`SECURITY.md`](./SECURITY.md)
+
+## Quick Start (Local Demo)
+
+```bash
+# 1. Run static checks & frontend unit tests
+npm run check:fast
+
+# 2. Migrate & seed a synthetic harbour (requires Go + PG16; refuses production/staging)
+harbourctl migrate
+harbourctl demo-seed
+
+# 3. Run full verification suite (requires Go, PG16, Docker, Playwright)
+bash scripts/verify-all.sh
+```
+
+## Not in v1.0
+
+- **Emergency break-glass / vendor override:** Deliberately excluded (`docs/OPERATOR_ACCESS.md`).
+- **Dynamic policy creation API:** `POST /api/v1/policies` is currently a stub (`backend/internal/httpserver/frontend_routes.go:2368`); commission policy changes happen via governed DB migration.
+- **Automated `APP_ENCRYPTION_KEY` re-encryption CLI:** Manual offline re-keying required on key rotation.
+- **Automated Razorpay Settlements API pull:** Reconciliation checks DB webhooks vs ledger (`backend/internal/modules/payments/reconcile.go`), not upstream settlement reports.
+- **CSV import for `coop-societies`:** Supported for `species`, `fishermen`, `vessels`, `buyers`, and `licences`.
+- **Harbour-scoped anonymized benchmarking for `HARBOUR_ADMIN`:** Tracked in `docs/BACKLOG.md`.
+- **Multi-currency export ledger:** Core ledger is strictly integer `INR` paise (`OPEN-11`).
+- **Commercial Modes B & C enabled by default:** Locked behind `legal_signoff_ref` and `legal_signoff_date` (`OPEN-02` / `OPEN-18`).
+
+## Claims-Audit Table
+
+Every factual claim in this README maps directly to a file or test in the repository:
+
+| Claim | Backing File / Test |
 | :--- | :--- |
-| `backend/cmd/harbouros-api` | Single production HTTP server serving all `/api/v1/*` routes, per-floor SSE streams, `/healthz`, `/readyz`, `/api/v1/metrics`, and the static Vite SPA (`STATIC_DIR`). |
-| `backend/cmd/harbouros-worker` | Background outbox dispatcher (MSG91 OTP vs DLT Flow routing with strict unknown-template dead-lettering), expired payment intent reconciler, and Prometheus `/metrics` listener. |
-| `backend/cmd/harbourctl` | Production operations CLI: `check-config`, `healthcheck` (distroless `HEALTHCHECK`), `migrate`, `apply-owner-rls`, `admin-bootstrap`, `verify-ledger`, and `export-data`. |
-| `backend/internal/domain/*` | Pure, race-tested statutory math (`money`, `businessday` IST boundary logic, `ledgerhash` SHA-256 chain parity, `dutch` server-clock pricing, `gst` CGST/SGST/IGST + PDF 1.4 + GSTR-1 CSV). |
-| `backend/internal/modules/*` | 12 PostgreSQL `pgx/v5` modules (`identity`, `tenancy`, `masterdata`, `lots`, `ledger`, `auction`, `payouts`, `payments`, `bonuses`, `notifications`, `billing`, `reports`). |
-| `backend/internal/crypto/envelope` | AES-256-GCM envelope encryption with tenant+entity AAD for beneficiary bank account numbers at rest. |
-| `backend/internal/rbac` | Default-deny route authorization matrix, anti-privilege-escalation checks, and strict `404` demo route gating when `DEMO_MODE=false`. |
-| `backend/internal/testdb` | Real PostgreSQL 16 integration harness (uses `DATABASE_URL_TEST` when provided, or embedded PGlite wire bridge locally). |
-
----
-
-## Statutory Clearing Formula (Kerala Act 16 of 2021)
-
-All currency math runs in exact integer paise (`int64` / `BigInt`) with zero floating-point rounding drift (`backend/internal/domain/money/money.go`):
-
-| Statutory Component | Act 16 Basis | Allocation | Ledger Account |
-| :--- | :--- | :--- | :--- |
-| **Fisherman Net Settlement** | §16(1) | **95.0%** of Gross Hammer | `2010-FSH-*` (`FISHERMAN_PAYABLE`) |
-| **Fisher Annual Bonus Escrow** | §16(3)(c) | **40%** of 5% commission (**2.0%** gross) | `2300-FSH-*` (`FISHERMAN_BONUS_ESCROW`) |
-| **Licensed Auctioneer Fee** | §16(3)(a) | **20%** of 5% commission (**1.0%** gross) | `2150-LIC-*` (`AUCTIONEER_PAYABLE`) |
-| **Harbour Management Society** | §16(3)(b) | **20%** of 5% commission (**1.0%** gross) | `2100-HMS` (`HMS_FUND`) |
-| **Primary Co-op Society Pool** | §16(3)(d) | **20%** of 5% commission (**1.0%** gross) | `2200-COOP` (`COOP_SOCIETY_FUND`) |
-
-Additional invariants enforced in Go and PostgreSQL:
-- **IST Business Day (`Asia/Kolkata`):** Per-tenant timezone (`businessday.For`) governs licence validity, trawl bans, payout batch codes, policy effective dates, ledger anchors, and `<= 92`-day reports.
-- **Multi-Floor Auctions:** Multiple concurrent `auction.floors` per harbour, server-computed Dutch descending clock with atomic first-stop winner, configurable minimum increments, floor-price `WARN`/`BLOCK` enforcement, leader lease fencing, and audited auctioneer hammer overrides.
-- **Lot Lifecycle:** Two-person audited `VOIDED` (with void tag reprint), `WITHDRAWN`, `UNSOLD` at session close (carry-over or return-to-fisher per tenant policy), and audited weight corrections blocked after any allocation.
-- **Money Paths & GST:** Two-person KYC before payouts, server-side NEFT/NACH payout file export, per-item failure compensating `PAYOUT_REVERSAL` journals, constant-time HMAC Razorpay & Bank Nodal webhooks with replay deduplication, gap-free per-FY GST Tax Invoices & Bills of Supply (PDF + GSTR-1 CSV), and Mode A SaaS billing with legal sign-off gate and grace-period suspension.
-
----
-
-## Building, Testing & Running
-
-### 1. Go Backend Verification (Real PostgreSQL 16 + Race Detector)
-```bash
-go -C backend vet ./...
-go -C backend build ./...
-go -C backend test -race -v -count=1 ./...
-```
-Point at an external PostgreSQL 16 or PgBouncer instance by exporting `DATABASE_URL_TEST`:
-```bash
-DATABASE_URL_TEST="postgresql://harbour_app:<pass>@127.0.0.1:6432/harbouros_test" \
-  go -C backend test -race -count=1 ./...
-```
-
-### 2. Frontend, Deploy Manifest & Supply-Chain Gates
-```bash
-npm run check:actions   # 40-char SHA-pinned GitHub Actions
-npm run check:deploy    # Distroless Go Dockerfile + Cloud Run manifests + real Go harbourctl check-config
-npm run check:fast      # Lockfile, tsc --noEmit, EN/ML i18n parity, boundaries, WCAG contrast, unit tests
-npm run test:e2e        # Playwright browser E2E suite (uses real Postgres 16 when DATABASE_URL is set)
-npm run build           # Production Vite SPA bundle (dist/)
-```
-
-### 3. Production Distroless Container
-```bash
-docker build -t harbouros:latest .
-```
-The final stage (`gcr.io/distroless/static-debian12:nonroot`) contains **only** the 3 statically compiled Go binaries, `/app/dist`, and `/app/db/migrations` — zero Node.js, zero npm, zero shell, running as `nonroot:nonroot` with `HEALTHCHECK CMD ["/usr/local/bin/harbourctl", "healthcheck"]`.
-
-### 4. Local Preview Dev Server
-```bash
-npm install
-npm run dev
-```
-
----
-
-## Operations & Readiness Documentation
-
-- **[Production Architecture & Privilege Matrix (`docs/ARCHITECTURE.md`)](docs/ARCHITECTURE.md):** Distroless Go runtime diagram, credential ownership, `Pools.Platform` justification, and per-role SQL privilege matrix.
-- **[Clean-VM Deployment Guide (`docs/DEPLOY.md`)](docs/DEPLOY.md):** Step-by-step Docker Compose, TLS reverse proxy (`TRUST_PROXY`), one-shot migrations, and refuse-to-boot checklist.
-- **[Operations & Restore Runbook (`docs/RUNBOOK.md`)](docs/RUNBOOK.md):** Fresh deploy, migrations, `admin-bootstrap`, MSG91 DLT / Razorpay / Bank Nodal setup, failed payout reconciliation, end-of-day close, and Cloud SQL PITR restore drill.
-- **[Final Production Readiness Checklist (`docs/RELEASE_CHECKLIST.md`)](docs/RELEASE_CHECKLIST.md):** Three-column audit (`Done in code` / `Verified by test` / `Requires human`).
-- **[Malayalam i18n Native Review List (`docs/I18N_MALAYALAM_REVIEW.md`)](docs/I18N_MALAYALAM_REVIEW.md):** Strings queued for native Malayalam harbour-domain sign-off.
-- **[Prometheus Alert Rules (`deploy/prometheus-alerts.yaml`)](deploy/prometheus-alerts.yaml):** Production alert thresholds for outbox lag, dead-letter events, ledger verification failures, 5xx ratio, SSE saturation, and DB pool saturation.
+| Production runs a single Go binary serving API & SPA | `Dockerfile`, `backend/cmd/api`, `backend/internal/httpserver/server.go` |
+| 164 default-deny RBAC routes with `GrantScope` | `backend/internal/rbac/rbac.go`, `docs/AUTHZ.md`, `backend/internal/rbac/authz_drift_test.go` |
+| Time-boxed operator access grants (`<= 60m`), no break-glass | `db/migrations/028_operator_access_grants.sql`, `backend/internal/modules/grants/service.go`, `backend/internal/httpserver/operator_access_test.go` |
+| Persistent active-grant banner & EN/ML UI | `src/web/app/components/ActiveGrantBanner.tsx`, `src/web/i18n/en.json`, `src/web/i18n/ml.json`, `tests/unit/operator-access.test.ts` |
+| 3-role DB split (`harbour_owner`, `harbour_platform`, `harbour_app`) | `db/migrations/022_*`–`028_*`, `docs/DB.md`, `scripts/check-migrations.ts` |
+| Append-only SHA-256 ledger + Ed25519 external anchoring | `backend/internal/anchoring/`, `backend/cmd/harbourctl/main.go`, `deploy/prometheus-alerts.yaml` |
+| Synthetic demo seeder refusing `production`/`staging` and non-empty DB | `backend/cmd/harbourctl/demoseed.go` |
+| `licences` CSV dry-run validation (Act 16 s.5 1-year rule) | `backend/internal/httpserver/frontend_helpers.go`, `backend/internal/httpserver/operator_access_test.go` |
+| Full verification script with named steps | `scripts/verify-all.sh` |

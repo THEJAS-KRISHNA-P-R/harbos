@@ -38,6 +38,7 @@ import {
   type OperatorRow,
   type SessionUser,
 } from '@web/lib/api.ts';
+import { ActiveGrantBanner } from '@web/app/components/ActiveGrantBanner.tsx';
 import type {
   CommandPaletteFilterScope,
   WorkspaceGroup,
@@ -1759,6 +1760,7 @@ export const App: React.FC = () => {
             }
           >
             <div key={activeWorkspace} className="animate-workspace-enter min-w-0 flex flex-col gap-5">
+              <ActiveGrantBanner token={token} tenantId={activeTenantId} />
               <WorkflowGuideStrip
                 bootstrap={bootstrap}
                 activeWorkspace={activeWorkspace}
