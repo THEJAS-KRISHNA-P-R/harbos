@@ -26,9 +26,21 @@
     />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
+    <style>
+      @keyframes hos-boot-spin{to{transform:rotate(360deg)}}
+      @media (prefers-reduced-motion:reduce){.hos-boot-ring{animation:none!important}}
+    </style>
   </head>
   <body class="antialiased">
-    <div id="root"></div>
+    <div id="root">
+      <div role="status" aria-label="Loading HarbourOS" style="min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;background:#F7F8FA;font-family:system-ui,-apple-system,sans-serif;color:#0F1F3D">
+        <svg viewBox="0 0 44 44" width="42" height="42" fill="none" aria-hidden="true" class="hos-boot-ring" style="animation:hos-boot-spin 820ms linear infinite">
+          <circle cx="22" cy="22" r="17" stroke="#C5D0E3" stroke-width="3"/>
+          <path d="M22 5a17 17 0 0 1 17 17" stroke="#1F3866" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+        <span style="font-size:13px;font-weight:600;letter-spacing:-0.01em">HarbourOS</span>
+      </div>
+    </div>
     <script type="module" src="/src/web/main.tsx"></script>
   </body>
 </html>

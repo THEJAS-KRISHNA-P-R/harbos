@@ -14,6 +14,7 @@ import {
   Toast,
   EmptyState,
   ErrorBoundary,
+  HarbourLoader,
   WorkspaceSkeleton,
   DockScaleIcon,
   AuctionGavelBellIcon,
@@ -80,6 +81,11 @@ import {
 } from '@web/lib/session-storage.ts';
 import { WORKSPACES, type Role, type WorkspaceId } from '@shared/contracts/rbac.ts';
 import type { GoldenVectorRow } from '@web/app/components/LedgerInspectorDrawer.tsx';
+import {
+  OTP_RESEND_COOLDOWN_MS,
+  resolveWorkspaceTransitionDirection,
+  type LoginNoticeReason,
+} from '@web/lib/auth-flow.ts';
 import { LoginPortalScreen } from '@web/app/components/LoginPortalScreen.tsx';
 import { WorkflowGuideStrip } from '@web/app/components/WorkflowGuideStrip.tsx';
 import { WorkspaceBreadcrumbs } from '@web/app/components/WorkspaceBreadcrumbs.tsx';
@@ -247,6 +253,15 @@ export const App: React.FC = () => {
   const [devEchoOtp, setDevEchoOtp] = useState<string | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [authSuccess, setAuthSuccess] = useState<string | null>(null);
+  const [authBusy, setAuthBusy] = useState(false);
+  const [otpResendAvailableAt, setOtpResendAvailableAt] = useState<number | null>(null);
+  const [loginNotice, setLoginNotice] = useState<LoginNoticeReason>(null);
+  const [initialAuthChecking, setInitialAuthChecking] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    if (window.location.pathname === '/login') return false;
+    return Boolean(readStoredJwt(getBrowserLocalStorage()));
+  });
+  const prevWorkspaceRef = useRef<WorkspaceId>(activeWorkspace);
 
   // Drawers & Modals: Ledger Inspector, Operator Profile, Command Palette (⌘K)
   const [ledgerDrawerOpen, setLedgerDrawerOpen] = useState(false);
@@ -877,13 +892,18 @@ export const App: React.FC = () => {
               return;
             }
           }
+          if (isAuthRejectionError(err)) {
+            setLoginNotice('session_expired');
+          }
           clearStoredSession(storage, { clearWorkspace: false });
           setInMemoryAccessToken(null);
         } finally {
           setBootstrapRefreshing(false);
+          setInitialAuthChecking(false);
         }
       }
 
+      setInitialAuthChecking(false);
       setScreenMode((prev) => (prev === 'gallery' ? 'gallery' : 'login'));
     };
 
@@ -965,10 +985,15 @@ export const App: React.FC = () => {
     commitActiveWorkspace,
   ]);
 
-  const handleRequestOtp = async (e: React.FormEvent): Promise<void> => {
-    e.preventDefault();
+  const handleRequestOtp = async (
+    e?: React.FormEvent,
+    overridePhone?: string
+  ): Promise<void> => {
+    e?.preventDefault();
+    const targetPhone = (overridePhone ?? phoneInput).trim();
     setAuthError(null);
     setAuthSuccess(null);
+    setAuthBusy(true);
     try {
       const res = await apiRequest<{
         status?: string;
@@ -977,34 +1002,47 @@ export const App: React.FC = () => {
         devOtpEcho?: string;
       }>('/api/v1/auth/otp/request', {
         method: 'POST',
-        body: { phoneE164: phoneInput },
+        body: { phoneE164: targetPhone },
       });
       const echoCode = res.devOtp ?? res.devOtpEcho;
       if (echoCode) {
         setDevEchoOtp(echoCode);
         setOtpInput(echoCode);
       }
+      setOtpResendAvailableAt(Date.now() + OTP_RESEND_COOLDOWN_MS);
       setAuthSuccess(res.message || 'If this phone number is registered, a 6-digit OTP has been dispatched.');
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'OTP request failed');
+    } finally {
+      setAuthBusy(false);
     }
   };
 
-  const handleVerifyOtp = async (e: React.FormEvent): Promise<void> => {
+  const handleVerifyOtp = async (
+    e: React.FormEvent,
+    overrideOtp?: string
+  ): Promise<void> => {
     e.preventDefault();
+    const targetOtp = overrideOtp ?? otpInput;
     setAuthError(null);
+    setAuthBusy(true);
     try {
       const res = await apiRequest<{ accessToken: string; user: SessionUser }>(
         '/api/v1/auth/otp/verify',
         {
           method: 'POST',
-          body: { phoneE164: phoneInput, otpCode: otpInput },
+          body: { phoneE164: phoneInput, otpCode: targetOtp },
         }
       );
       commitAccessToken(res.accessToken);
       setUser(res.user);
       setEditFullName(res.user.fullName);
       setEditPhoneE164(res.user.phoneE164);
+      setAuthSuccess(null);
+      setDevEchoOtp(null);
+      setOtpInput('');
+      setOtpResendAvailableAt(null);
+      setLoginNotice(null);
       const nextWs = resolveRehydratedWorkspace({
         pathname: typeof window !== 'undefined' ? window.location.pathname : '/',
         storedWorkspace: readStoredWorkspace(getBrowserLocalStorage()),
@@ -1022,6 +1060,8 @@ export const App: React.FC = () => {
       ]);
     } catch (err) {
       setAuthError(err instanceof Error ? err.message : 'OTP verification failed');
+    } finally {
+      setAuthBusy(false);
     }
   };
 
@@ -1521,6 +1561,32 @@ export const App: React.FC = () => {
     [bootstrap]
   );
 
+  const workspaceDirectionClass = useMemo(() => {
+    const dir = resolveWorkspaceTransitionDirection(
+      prevWorkspaceRef.current,
+      activeWorkspace,
+      allowedWorkspaces.map((w) => w.id)
+    );
+    if (dir === 'forward') return 'animate-workspace-enter-fwd';
+    if (dir === 'backward') return 'animate-workspace-enter-bwd';
+    return 'animate-workspace-enter';
+  }, [activeWorkspace, allowedWorkspaces]);
+
+  useEffect(() => {
+    prevWorkspaceRef.current = activeWorkspace;
+  }, [activeWorkspace]);
+
+  if (initialAuthChecking) {
+    return (
+      <HarbourLoader
+        variant="fullscreen"
+        label={t('loader.restoringSession')}
+        sublabel={t('loader.preparingWorkspace')}
+        testId="app-boot-loader"
+      />
+    );
+  }
+
   if (screenMode === 'login') {
     return (
       <>
@@ -1535,6 +1601,11 @@ export const App: React.FC = () => {
           onDismissAuthError={() => setAuthError(null)}
           authSuccess={authSuccess}
           onDismissAuthSuccess={() => setAuthSuccess(null)}
+          authBusy={authBusy}
+          otpResendAvailableAt={otpResendAvailableAt}
+          loginNotice={loginNotice}
+          onDismissLoginNotice={() => setLoginNotice(null)}
+          isOnline={isOnline}
           onRequestOtp={handleRequestOtp}
           onVerifyOtp={handleVerifyOtp}
           onBackToWorkspace={() => setScreenMode('workspace')}
@@ -1759,7 +1830,7 @@ export const App: React.FC = () => {
               <WorkspaceSkeleton workspace={activeWorkspace} label={t('workspaces.loadingWorkspace')} />
             }
           >
-            <div key={activeWorkspace} className="animate-workspace-enter min-w-0 flex flex-col gap-5">
+            <div key={activeWorkspace} className={`${workspaceDirectionClass} min-w-0 flex flex-col gap-5`}>
               <ActiveGrantBanner token={token} tenantId={activeTenantId} />
               <WorkflowGuideStrip
                 bootstrap={bootstrap}
@@ -1895,6 +1966,12 @@ export const App: React.FC = () => {
               setSnapshotMeta({ versionStamp: null, cachedAtIso: null, fromCache: false });
               setProfileData(null);
               setProfileDrawerOpen(false);
+              setAuthError(null);
+              setAuthSuccess(null);
+              setDevEchoOtp(null);
+              setOtpInput('');
+              setOtpResendAvailableAt(null);
+              setLoginNotice('signed_out');
               setScreenMode('login');
               if (typeof window !== 'undefined') {
                 window.history.replaceState({}, '', '/login');

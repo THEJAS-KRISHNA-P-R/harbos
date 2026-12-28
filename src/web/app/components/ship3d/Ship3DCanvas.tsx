@@ -322,6 +322,10 @@ export const Ship3DCanvas: React.FC = () => {
 
     let projDirty = true;
     let tabHidden = typeof document !== 'undefined' ? document.hidden : false;
+    let slowFrameStreak = 0;
+    let ambientPausedForPerf = isSoftwareGl;
+    let loopRunning = false;
+    let ready = false;
     const dpr = isSoftwareGl ? 1 : Math.min(window.devicePixelRatio || 1, 2);
     const syncSize = () => {
       const cssW = Math.max(1, host.clientWidth);
@@ -348,6 +352,7 @@ export const Ship3DCanvas: React.FC = () => {
         framing.shiftY
       );
       projDirty = true;
+      if (ready) wakeLoop();
     };
     syncSize();
     const ro = new ResizeObserver(syncSize);
@@ -370,6 +375,7 @@ export const Ship3DCanvas: React.FC = () => {
         lastY = e.clientY;
       }
       canvas.setPointerCapture?.(e.pointerId);
+      wakeLoop();
     };
     const onPointerMove = (e: PointerEvent) => {
       if (activePointers.has(e.pointerId)) {
@@ -383,6 +389,7 @@ export const Ship3DCanvas: React.FC = () => {
             framing.minDist,
             Math.min(framing.maxDist, targetDist * (lastPinchDist / pd))
           );
+          wakeLoop();
         }
         lastPinchDist = pd;
         return;
@@ -395,7 +402,8 @@ export const Ship3DCanvas: React.FC = () => {
         if (Math.abs(dx) + Math.abs(dy) > 1) hasOrbited = true;
         targetYaw -= dx * 0.008;
         targetPitch = Math.max(-0.85, Math.min(1.15, targetPitch + dy * 0.006));
-      } else if (e.pointerType === 'mouse' && !reducedMotion && !hasOrbited) {
+        wakeLoop();
+      } else if (e.pointerType === 'mouse' && !reducedMotion && !hasOrbited && !ambientPausedForPerf) {
         const rect = canvas.getBoundingClientRect();
         const nx = (e.clientX - rect.left) / rect.width - 0.5;
         const ny = (e.clientY - rect.top) / rect.height - 0.5;
@@ -421,11 +429,13 @@ export const Ship3DCanvas: React.FC = () => {
       targetYaw = 0.66;
       targetPitch = 0.24;
       targetDist = framing.dist;
+      wakeLoop();
     };
     const onWheel = (e: WheelEvent) => {
       e.preventDefault();
       hasZoomed = true;
       targetDist = Math.max(framing.minDist, Math.min(framing.maxDist, targetDist + e.deltaY * 0.009));
+      wakeLoop();
     };
     const onContextLost = (e: Event) => {
       e.preventDefault();
@@ -433,15 +443,15 @@ export const Ship3DCanvas: React.FC = () => {
     };
     const onContextRestored = () => {
       contextLost = false;
-      scheduleNext();
+      drawFrame(performance.now());
+      wakeLoop();
     };
 
     const onVisibilityChange = () => {
       tabHidden = document.hidden;
       if (!tabHidden && !disposed && !contextLost && !reducedMotion) {
         lastTs = performance.now();
-        cancelAnimationFrame(frameId);
-        scheduleNext();
+        wakeLoop();
       }
     };
 
@@ -534,20 +544,68 @@ export const Ship3DCanvas: React.FC = () => {
       gl.depthMask(true);
     };
 
-    const scheduleNext = () => {
-      if (disposed || reducedMotion || tabHidden) return;
-      frameId = requestAnimationFrame((ts) => {
-        if (tabHidden || disposed) return;
-        if (!isSoftwareGl || ts - lastDrawTs >= 50) {
-          lastDrawTs = ts;
-          drawFrame(ts);
-        }
+    const needsCameraStep = () =>
+      dragging ||
+      Math.abs(targetYaw - yaw) > 0.002 ||
+      Math.abs(targetPitch - pitch) > 0.002 ||
+      Math.abs(targetDist - dist) > 0.02;
+
+    const wakeLoop = () => {
+      if (disposed || tabHidden || contextLost) return;
+      if (reducedMotion || ambientPausedForPerf) {
+        if (!needsCameraStep() && !projDirty) return;
+      }
+      if (!loopRunning) {
+        loopRunning = true;
+        lastTs = performance.now();
         scheduleNext();
+      }
+    };
+
+    const scheduleNext = () => {
+      if (disposed || tabHidden || contextLost) {
+        loopRunning = false;
+        return;
+      }
+      frameId = requestAnimationFrame((ts) => {
+        loopRunning = false;
+        if (tabHidden || disposed || contextLost) return;
+
+        const cameraActive = needsCameraStep() || projDirty;
+        if ((reducedMotion || ambientPausedForPerf) && !cameraActive) {
+          return;
+        }
+
+        const minIntervalMs = ambientPausedForPerf ? 33 : 0;
+        if (ts - lastDrawTs >= minIntervalMs) {
+          lastDrawTs = ts;
+          const drawStart = performance.now();
+          drawFrame(ts);
+          const drawCostMs = performance.now() - drawStart;
+          if (!dragging && !isSoftwareGl && drawCostMs > 20) {
+            slowFrameStreak += 1;
+            if (slowFrameStreak >= 6) {
+              ambientPausedForPerf = true;
+            }
+          } else {
+            slowFrameStreak = 0;
+          }
+        }
+
+        if (!reducedMotion && !ambientPausedForPerf) {
+          loopRunning = true;
+          scheduleNext();
+        } else if (needsCameraStep() || projDirty) {
+          loopRunning = true;
+          scheduleNext();
+        }
       });
     };
 
+    ready = true;
     drawFrame(startTs);
-    if (!reducedMotion && !tabHidden) {
+    if (!reducedMotion && !tabHidden && !ambientPausedForPerf) {
+      loopRunning = true;
       scheduleNext();
     }
 

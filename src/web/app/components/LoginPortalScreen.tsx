@@ -1,8 +1,19 @@
-import React, { useEffect, useState } from 'react';
-import { ArrowLeft } from 'lucide-react';
-import { MaritimeCrestSvgEmblem, Toast } from '@web/ui/index.tsx';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { ArrowLeft, Languages, Lock, Phone, RotateCw, WifiOff } from 'lucide-react';
+import { HarbourLoader, MaritimeCrestSvgEmblem, Toast } from '@web/ui/index.tsx';
 import { useI18n } from '@web/i18n/index.tsx';
 import { apiRequest, type SessionUser } from '@web/lib/api.ts';
+import {
+  classifyAuthError,
+  computeResendSecondsLeft,
+  resolveStepDirection,
+  validateOtpCode,
+  validatePhoneE164,
+  type LoginNoticeReason,
+  type LoginViewStep,
+  type OtpValidationErrorKey,
+  type PhoneValidationErrorKey,
+} from '@web/lib/auth-flow.ts';
 import {
   FluidOceanBackdrop,
   Harbour3DStage,
@@ -10,6 +21,7 @@ import {
   TactileButton3D,
   TactileInput3D,
 } from './Portal3DPrimitives.tsx';
+import { LoginSetupForm } from './LoginSetupForm.tsx';
 
 export interface FirstRunCompletePayload {
   accessToken: string;
@@ -29,8 +41,13 @@ export interface LoginPortalScreenProps {
   onDismissAuthError: () => void;
   authSuccess: string | null;
   onDismissAuthSuccess: () => void;
-  onRequestOtp: (e: React.FormEvent) => Promise<void>;
-  onVerifyOtp: (e: React.FormEvent) => Promise<void>;
+  authBusy?: boolean | undefined;
+  otpResendAvailableAt?: number | null | undefined;
+  loginNotice?: LoginNoticeReason | undefined;
+  onDismissLoginNotice?: (() => void) | undefined;
+  isOnline?: boolean | undefined;
+  onRequestOtp: (e?: React.FormEvent, overridePhone?: string) => Promise<void>;
+  onVerifyOtp: (e: React.FormEvent, overrideOtp?: string) => Promise<void>;
   onBackToWorkspace: () => void;
   onOpenOnboarding?: () => void;
   onFirstRunComplete?: (payload: FirstRunCompletePayload) => Promise<void>;
@@ -47,25 +64,47 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
   onDismissAuthError,
   authSuccess,
   onDismissAuthSuccess,
+  authBusy = false,
+  otpResendAvailableAt = null,
+  loginNotice = null,
+  onDismissLoginNotice,
+  isOnline = true,
   onRequestOtp,
   onVerifyOtp,
   onBackToWorkspace,
   onFirstRunComplete,
 }) => {
   const isDevSandbox = !import.meta.env.PROD;
-  const { t } = useI18n();
+  const { locale, setLocale, t } = useI18n();
   const [editingNumber, setEditingNumber] = useState(false);
-  const otpStep = (Boolean(authSuccess) || Boolean(devEchoOtp)) && !editingNumber;
-
   const [setupStatus, setSetupStatus] = useState<'checking' | 'needs_setup' | 'initialized'>('checking');
-  const [harbourNameEn, setHarbourNameEn] = useState('');
-  const [shortCode, setShortCode] = useState('');
-  const [adminFullName, setAdminFullName] = useState('');
-  const [adminPhoneE164, setAdminPhoneE164] = useState('+91');
-  const [supervisorPin, setSupervisorPin] = useState('');
-  const [setupBusy, setSetupBusy] = useState(false);
-  const [setupError, setSetupError] = useState<string | null>(null);
-  const [alreadyInitializedNotice, setAlreadyInitializedNotice] = useState<string | null>(null);
+  const [alreadyInitializedNotice, setAlreadyInitializedNotice] = useState(false);
+  const [phoneErrorKey, setPhoneErrorKey] = useState<PhoneValidationErrorKey | null>(null);
+  const [otpErrorKey, setOtpErrorKey] = useState<OtpValidationErrorKey | null>(null);
+  const [shakeKey, setShakeKey] = useState(0);
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const otpStep = (Boolean(authSuccess) || Boolean(devEchoOtp)) && !editingNumber;
+  const currentStep: LoginViewStep =
+    setupStatus === 'checking'
+      ? 'checking'
+      : setupStatus === 'needs_setup'
+        ? 'setup'
+        : otpStep
+          ? 'otp'
+          : 'phone';
+
+  const prevStepRef = useRef<LoginViewStep>(currentStep);
+  const transitionClass = useMemo(() => {
+    const dir = resolveStepDirection(prevStepRef.current, currentStep);
+    if (dir === 'forward') return 'animate-step-forward';
+    if (dir === 'backward') return 'animate-step-backward';
+    return 'animate-page-enter';
+  }, [currentStep]);
+
+  useEffect(() => {
+    prevStepRef.current = currentStep;
+  }, [currentStep]);
 
   useEffect(() => {
     let active = true;
@@ -84,80 +123,97 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
     };
   }, []);
 
-  const handleFirstRunSubmit = async (e: React.FormEvent): Promise<void> => {
+  useEffect(() => {
+    if (otpResendAvailableAt !== null) {
+      setNowMs(Date.now());
+    }
+  }, [otpResendAvailableAt]);
+
+  const resendSecondsLeft = computeResendSecondsLeft(otpResendAvailableAt, nowMs);
+  useEffect(() => {
+    if (!otpStep || resendSecondsLeft <= 0) return;
+    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, [otpStep, resendSecondsLeft]);
+
+  useEffect(() => {
+    if (authError && otpStep) {
+      setShakeKey((k) => k + 1);
+    }
+  }, [authError, otpStep]);
+
+  const errorMeta = useMemo(() => {
+    if (!authError) return null;
+    const kind = classifyAuthError(authError);
+    if (kind === 'locked') {
+      return {
+        tone: 'danger' as const,
+        title: t('login.lockedTitle'),
+        message: t('login.lockedHint'),
+      };
+    }
+    if (kind === 'rate_limited') {
+      return {
+        tone: 'warn' as const,
+        title: t('login.rateLimitTitle'),
+        message: t('login.rateLimitHint'),
+      };
+    }
+    if (kind === 'network') {
+      return {
+        tone: 'warn' as const,
+        title: t('login.signInFailed'),
+        message: t('login.networkErrorHint'),
+      };
+    }
+    return {
+      tone: 'danger' as const,
+      title: t('login.signInFailed'),
+      message: authError,
+    };
+  }, [authError, t]);
+
+  const handlePhoneSubmit = async (e: React.FormEvent): Promise<void> => {
     e.preventDefault();
-    setSetupError(null);
-    const trimmedName = harbourNameEn.trim();
-    const normalizedCode = shortCode.trim().toUpperCase();
-    const trimmedAdmin = adminFullName.trim();
-    const normalizedPhone = adminPhoneE164.replace(/\s+/g, '');
-    const trimmedPin = supervisorPin.trim();
+    setPhoneErrorKey(null);
+    const check = validatePhoneE164(phoneInput);
+    if (!check.ok) {
+      setPhoneErrorKey(check.errorKey ?? 'phoneInvalid');
+      return;
+    }
+    if (check.normalized !== phoneInput) {
+      onChangePhoneInput(check.normalized);
+    }
+    setEditingNumber(false);
+    setOtpErrorKey(null);
+    onDismissLoginNotice?.();
+    await onRequestOtp(e, check.normalized);
+  };
 
-    if (trimmedName.length < 2) {
-      setSetupError('Enter a harbour name.');
+  const handleOtpSubmit = async (e: React.FormEvent): Promise<void> => {
+    e.preventDefault();
+    setOtpErrorKey(null);
+    const check = validateOtpCode(otpInput);
+    if (!check.ok) {
+      setOtpErrorKey(check.errorKey ?? 'otpIncomplete');
+      setShakeKey((k) => k + 1);
       return;
     }
-    if (!/^[A-Z0-9]{2,6}$/.test(normalizedCode)) {
-      setSetupError('Short code must be 2–6 letters or digits (e.g. KCH).');
-      return;
-    }
-    if (trimmedAdmin.length < 2) {
-      setSetupError('Enter the admin name.');
-      return;
-    }
-    if (!/^\+[1-9][0-9]{7,14}$/.test(normalizedPhone)) {
-      setSetupError('Enter a valid E.164 mobile number (e.g. +919847000001).');
-      return;
-    }
-    if (trimmedPin.length < 4) {
-      setSetupError('Supervisor PIN must be at least 4 characters.');
-      return;
-    }
+    await onVerifyOtp(e, check.digits);
+  };
 
-    setSetupBusy(true);
-    try {
-      const res = await apiRequest<{
-        accessToken: string;
-        user: SessionUser;
-        tenant: { tenantId: string; tenantName: string; shortCode: string };
-      }>('/api/v1/setup/bootstrap', {
-        method: 'POST',
-        body: {
-          harbourNameEn: trimmedName,
-          shortCode: normalizedCode,
-          adminFullName: trimmedAdmin,
-          adminPhoneE164: normalizedPhone,
-          supervisorPin: trimmedPin,
-        },
-      });
-      setSetupStatus('initialized');
-      if (onFirstRunComplete) {
-        await onFirstRunComplete({
-          accessToken: res.accessToken,
-          user: res.user,
-          tenantId: res.tenant.tenantId,
-          tenantName: res.tenant.tenantName,
-        });
-      }
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Unable to create harbour.';
-      if (/already initialized|ALREADY_INITIALIZED/i.test(msg)) {
-        setSetupError(null);
-        setSetupStatus('initialized');
-        setAlreadyInitializedNotice('Harbour already set up. Sign in with OTP.');
-        if (/^\+[1-9][0-9]{7,14}$/.test(normalizedPhone)) {
-          onChangePhoneInput(normalizedPhone);
-        }
-      } else {
-        setSetupError(msg);
-      }
-    } finally {
-      setSetupBusy(false);
-    }
+  const handleResendOtp = async (): Promise<void> => {
+    if (authBusy || resendSecondsLeft > 0) return;
+    const check = validatePhoneE164(phoneInput);
+    if (!check.ok) return;
+    setOtpErrorKey(null);
+    onChangeOtpInput('');
+    await onRequestOtp(undefined, check.normalized);
+    setNowMs(Date.now());
   };
 
   return (
-    <div className="portal-fluid-canvas relative min-h-screen min-h-[100dvh] flex flex-col text-[var(--text-primary)] overflow-x-clip">
+    <div className="portal-fluid-canvas relative min-h-screen min-h-[100dvh] flex flex-col text-[var(--text-primary)] overflow-x-clip animate-page-enter">
       <FluidOceanBackdrop />
       <Harbour3DStage />
 
@@ -166,18 +222,32 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
         <div className="flex items-center gap-2.5">
           <MaritimeCrestSvgEmblem size={32} />
           <span className="text-base font-bold tracking-tight text-[var(--text-primary)] whitespace-nowrap">
-            HarbourOS
+            {t('login.harbour')}
           </span>
         </div>
-        {user && (
+
+        <div className="flex items-center gap-2 pointer-events-auto">
           <button
             type="button"
-            onClick={onBackToWorkspace}
-            className="harbour-press pointer-events-auto min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-white/75 cursor-pointer"
+            data-testid="login-locale-toggle"
+            onClick={() => setLocale(locale === 'en' ? 'ml' : 'en')}
+            aria-label={locale === 'en' ? 'Switch to Malayalam' : 'Switch to English'}
+            className="harbour-press min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] bg-[var(--bg-surface)]/80 border border-[var(--border-hair)] hover:border-[var(--navy-300)] cursor-pointer whitespace-nowrap"
           >
-            <ArrowLeft className="w-3.5 h-3.5" /> {t('login.backToWorkspace')}
+            <Languages className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+            <span>{locale === 'en' ? t('login.switchToMalayalam') : t('login.switchToEnglish')}</span>
           </button>
-        )}
+
+          {user && (
+            <button
+              type="button"
+              onClick={onBackToWorkspace}
+              className="harbour-press min-h-[40px] inline-flex items-center gap-1.5 px-3 rounded-xl text-xs font-semibold text-[var(--text-secondary)] hover:text-[var(--text-primary)] hover:bg-[var(--bg-surface)]/80 cursor-pointer whitespace-nowrap"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" /> {t('login.backToWorkspace')}
+            </button>
+          )}
+        </div>
       </header>
 
       {/* Main Split / Tablet-Stacked Stage */}
@@ -191,164 +261,101 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
 
           <div aria-hidden="true" className="portal-stage-spacer" />
 
-          <div className="portal-stage-card flex flex-col gap-3 animate-workspace-enter pointer-events-auto">
-            {setupStatus === 'checking' ? (
-              <div
-                aria-busy="true"
-                aria-label="Checking harbour status"
-                className="portal-3d-card sm:rounded-2xl p-0 sm:p-5 lg:p-7 min-h-[240px] flex flex-col justify-center gap-4"
-              >
-                <div className="h-7 w-40 rounded-lg bg-[var(--bg-sunken)] animate-pulse" />
-                <div className="h-11 w-full rounded-xl bg-[var(--bg-sunken)] animate-pulse mt-2" />
-                <div className="h-11 w-full rounded-xl bg-[var(--bg-sunken)] animate-pulse" />
+          <div className="portal-stage-card flex flex-col gap-3 pointer-events-auto">
+            {currentStep === 'checking' ? (
+              <div className="portal-3d-card sm:rounded-2xl p-0 sm:p-5 lg:p-7 min-h-[248px] flex items-center justify-center animate-page-enter">
+                <HarbourLoader
+                  variant="panel"
+                  label={t('login.checkingStatus')}
+                  testId="login-checking-loader"
+                />
               </div>
-            ) : setupStatus === 'needs_setup' ? (
-              <section
-                aria-labelledby="setup-title"
-                className="portal-3d-card sm:rounded-2xl p-0 sm:p-5 lg:p-7 flex flex-col gap-3.5 lg:gap-4"
-              >
-                <div className="portal-setup-card-head">
-                  <h1
-                    id="setup-title"
-                    className="text-2xl font-bold tracking-tight text-[var(--text-primary)] text-balance-heading"
-                  >
-                    Set up your harbour
-                  </h1>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSetupError(null);
-                      setSetupStatus('initialized');
-                    }}
-                    className="portal-setup-alt-inline min-h-[36px] px-1 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer whitespace-nowrap"
-                  >
-                    Already set up? Sign in →
-                  </button>
-                </div>
-
-                {setupError && (
-                  <Toast
-                    tone="danger"
-                    title="Check details"
-                    message={setupError}
-                    onDismiss={() => setSetupError(null)}
-                  />
-                )}
-
-                <form onSubmit={(e) => void handleFirstRunSubmit(e)} className="portal-setup-form">
-                  <div className="portal-setup-r1">
-                    <div className="portal-setup-harbour">
-                      <TactileInput3D
-                        label="Harbour name"
-                        placeholder="Cochin Fisheries Harbour"
-                        value={harbourNameEn}
-                        onChange={(e) => setHarbourNameEn(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div className="portal-setup-code">
-                      <TactileInput3D
-                        label="Code"
-                        mono
-                        maxLength={6}
-                        placeholder="KCH"
-                        value={shortCode}
-                        onChange={(e) => setShortCode(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div className="portal-setup-admin">
-                    <TactileInput3D
-                      label="Admin name"
-                      placeholder="Full name"
-                      value={adminFullName}
-                      onChange={(e) => setAdminFullName(e.target.value)}
-                      required
-                    />
-                  </div>
-                  <div className="portal-setup-r2">
-                    <div className="portal-setup-phone">
-                      <TactileInput3D
-                        label="Mobile number"
-                        mono
-                        type="tel"
-                        inputMode="tel"
-                        placeholder="+919847000001"
-                        value={adminPhoneE164}
-                        onChange={(e) => setAdminPhoneE164(e.target.value)}
-                        required
-                      />
-                    </div>
-                    <div className="portal-setup-pin">
-                      <TactileInput3D
-                        label="Supervisor PIN"
-                        mono
-                        type="password"
-                        inputMode="numeric"
-                        minLength={4}
-                        placeholder="4+ digits"
-                        value={supervisorPin}
-                        onChange={(e) => setSupervisorPin(e.target.value)}
-                        required
-                      />
-                    </div>
-                  </div>
-                  <div className="portal-setup-submit">
-                    <TactileButton3D
-                      type="submit"
-                      loading={setupBusy}
-                      disabled={setupBusy}
-                    >
-                      {setupBusy ? 'Creating harbour…' : 'Create harbour'}
-                    </TactileButton3D>
-                  </div>
-                </form>
-
-                <div className="portal-setup-alt-footer pt-3 border-t border-[var(--border-hair)]">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSetupError(null);
-                      setSetupStatus('initialized');
-                    }}
-                    className="min-h-[40px] px-2 text-xs font-semibold text-[var(--brand)] hover:underline cursor-pointer whitespace-nowrap"
-                  >
-                    Already set up? Sign in →
-                  </button>
-                </div>
-              </section>
+            ) : currentStep === 'setup' ? (
+              <div key="setup-view" className={transitionClass}>
+                <LoginSetupForm
+                  onSwitchToSignIn={(prefillPhone, alreadyInit) => {
+                    setSetupStatus('initialized');
+                    if (alreadyInit) {
+                      setAlreadyInitializedNotice(true);
+                    }
+                    if (prefillPhone) {
+                      onChangePhoneInput(prefillPhone);
+                    }
+                  }}
+                  onFirstRunComplete={
+                    onFirstRunComplete
+                      ? async (payload) => {
+                          setSetupStatus('initialized');
+                          await onFirstRunComplete(payload);
+                        }
+                      : undefined
+                  }
+                />
+              </div>
             ) : (
               <section
                 aria-labelledby="login-title"
-                className="portal-3d-card sm:rounded-2xl p-0 sm:p-5 lg:p-7 flex flex-col gap-4 sm:gap-5"
+                className="portal-3d-card sm:rounded-2xl p-0 sm:p-5 lg:p-7 flex flex-col gap-4 sm:gap-5 animate-page-enter"
               >
-                <div>
-                  <h1
-                    id="login-title"
-                    className="text-2xl font-bold tracking-tight text-[var(--text-primary)] text-balance-heading"
-                  >
-                    {t('login.welcome')}
-                  </h1>
-                  <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
-                    {t('login.subtitle')}
-                  </p>
+                <div className="flex items-start justify-between gap-3">
+                  <div>
+                    <h1
+                      id="login-title"
+                      className="text-2xl font-bold tracking-tight text-[var(--text-primary)] text-balance-heading"
+                    >
+                      {t('login.welcome')}
+                    </h1>
+                    <p className="mt-1.5 text-sm text-[var(--text-secondary)]">
+                      {otpStep ? t('login.otpHint') : t('login.subtitle')}
+                    </p>
+                  </div>
+                  <span className="shrink-0 pt-1 text-[11px] font-semibold tabular-nums text-[var(--text-muted)] whitespace-nowrap">
+                    {otpStep ? t('login.stepOtp') : t('login.stepPhone')}
+                  </span>
                 </div>
 
-                {alreadyInitializedNotice && !authError && (
+                {!isOnline && (
+                  <div
+                    role="status"
+                    data-testid="login-offline-banner"
+                    className="flex items-center gap-2 rounded-xl border border-[var(--warning)]/40 bg-[var(--warning-bg)] px-3.5 py-2.5 text-xs font-medium text-[var(--warning)]"
+                  >
+                    <WifiOff className="w-4 h-4 shrink-0" aria-hidden="true" />
+                    <span>{t('login.offlineBanner')}</span>
+                  </div>
+                )}
+
+                {loginNotice && !errorMeta && (
                   <Toast
-                    tone="warn"
-                    title="Already initialized"
-                    message={alreadyInitializedNotice}
-                    onDismiss={() => setAlreadyInitializedNotice(null)}
+                    tone={loginNotice === 'session_expired' ? 'warn' : 'info'}
+                    title={
+                      loginNotice === 'session_expired'
+                        ? t('login.sessionExpiredTitle')
+                        : t('login.signedOutTitle')
+                    }
+                    message={
+                      loginNotice === 'session_expired'
+                        ? t('login.sessionExpiredMessage')
+                        : t('login.signedOutMessage')
+                    }
+                    {...(onDismissLoginNotice ? { onDismiss: onDismissLoginNotice } : {})}
                   />
                 )}
 
-                {authError && (
+                {alreadyInitializedNotice && !errorMeta && (
                   <Toast
-                    tone="danger"
-                    title="Sign-in failed"
-                    message={authError}
+                    tone="warn"
+                    title={t('login.setupAlreadyInitTitle')}
+                    message={t('login.setupAlreadyInitMessage')}
+                    onDismiss={() => setAlreadyInitializedNotice(false)}
+                  />
+                )}
+
+                {errorMeta && (
+                  <Toast
+                    tone={errorMeta.tone}
+                    title={errorMeta.title}
+                    message={errorMeta.message}
                     onDismiss={onDismissAuthError}
                   />
                 )}
@@ -356,53 +363,73 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                 {!otpStep ? (
                   <form
                     key="phone-step"
-                    onSubmit={(e) => {
-                      setEditingNumber(false);
-                      void onRequestOtp(e);
-                    }}
-                    className="portal-login-form animate-tab-panel-in"
+                    onSubmit={(e) => void handlePhoneSubmit(e)}
+                    noValidate
+                    className={`flex flex-col gap-4 ${transitionClass}`}
                   >
-                    <div className="portal-login-phone">
-                      <TactileInput3D
-                        label={t('login.phoneLabel')}
-                        mono
-                        type="tel"
-                        inputMode="tel"
-                        autoComplete="tel"
-                        placeholder="+91 98765 43210"
-                        value={phoneInput}
-                        onChange={(e) => onChangePhoneInput(e.target.value)}
-                      />
+                    <div className="portal-login-form">
+                      <div className="portal-login-phone">
+                        <TactileInput3D
+                          label={t('login.phoneLabel')}
+                          hint={t('login.phoneHint')}
+                          error={phoneErrorKey ? t(`login.${phoneErrorKey}`) : undefined}
+                          mono
+                          type="tel"
+                          inputMode="tel"
+                          autoComplete="tel"
+                          autoFocus
+                          placeholder="+91 98765 43210"
+                          leadingIcon={<Phone className="w-4 h-4" />}
+                          value={phoneInput}
+                          disabled={authBusy}
+                          onChange={(e) => {
+                            if (phoneErrorKey) setPhoneErrorKey(null);
+                            onChangePhoneInput(e.target.value);
+                          }}
+                        />
+                      </div>
+                      <div className="portal-login-submit">
+                        <TactileButton3D
+                          type="submit"
+                          loading={authBusy}
+                          disabled={authBusy || !isOnline}
+                        >
+                          {authBusy ? t('login.sendingCode') : t('login.sendCode')}
+                        </TactileButton3D>
+                      </div>
                     </div>
-                    <div className="portal-login-submit">
-                      <TactileButton3D type="submit">
-                        {t('login.sendCode')}
-                      </TactileButton3D>
-                    </div>
+
+                    <p className="text-xs text-[var(--text-muted)] leading-relaxed pt-1 border-t border-[var(--border-hair)]">
+                      {t('login.help')}
+                    </p>
                   </form>
                 ) : (
                   <form
                     key="otp-step"
-                    onSubmit={(e) => void onVerifyOtp(e)}
-                    className="flex flex-col gap-4 animate-tab-panel-in"
+                    onSubmit={(e) => void handleOtpSubmit(e)}
+                    noValidate
+                    className={`flex flex-col gap-4 ${transitionClass}`}
                   >
                     <div className="flex items-center justify-between gap-3 rounded-xl bg-[var(--bg-tint)] border border-[var(--border-hair)] px-3.5 py-2.5">
                       <div className="min-w-0">
                         <div className="text-[11px] text-[var(--text-secondary)]">
                           {t('login.codeSentTo')}
                         </div>
-                        <div className="font-mono-code text-sm font-bold text-[var(--text-primary)] truncate">
+                        <div className="font-mono-code text-sm font-bold text-[var(--text-primary)] truncate tabular-nums">
                           {phoneInput}
                         </div>
                       </div>
                       <button
                         type="button"
+                        disabled={authBusy}
                         onClick={() => {
                           setEditingNumber(true);
+                          setOtpErrorKey(null);
+                          onDismissAuthError();
                           onDismissAuthSuccess();
                           onChangeOtpInput('');
                         }}
-                        className="harbour-press shrink-0 min-h-[38px] px-2.5 rounded-lg text-xs font-semibold text-[var(--brand)] hover:bg-[var(--brand-soft)] cursor-pointer"
+                        className="harbour-press shrink-0 min-h-[38px] px-2.5 rounded-lg text-xs font-semibold text-[var(--brand)] hover:bg-[var(--brand-soft)] cursor-pointer disabled:opacity-50"
                       >
                         {t('login.changeNumber')}
                       </button>
@@ -411,18 +438,48 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
                     <OtpKeycapSlots
                       label={t('login.otpLabel')}
                       value={otpInput}
-                      onChange={onChangeOtpInput}
+                      error={otpErrorKey ? t(`login.${otpErrorKey}`) : undefined}
+                      shakeKey={shakeKey}
+                      disabled={authBusy}
+                      autoFocus
+                      onChange={(digits) => {
+                        if (otpErrorKey) setOtpErrorKey(null);
+                        onChangeOtpInput(digits);
+                      }}
                     />
 
-                    {devEchoOtp && (isDevSandbox || devEchoOtp.length > 0) && (
+                    {devEchoOtp && isDevSandbox && (
                       <p className="text-xs rounded-xl bg-[var(--info-bg)] text-[var(--info)] px-3.5 py-2">
-                        OTP: <span className="font-mono-code font-bold">{devEchoOtp}</span>
+                        {t('login.devCodeLabel')}:{' '}
+                        <span className="font-mono-code font-bold tabular-nums">{devEchoOtp}</span>
                       </p>
                     )}
 
-                    <TactileButton3D type="submit">
-                      {t('login.verify')}
+                    <TactileButton3D
+                      type="submit"
+                      loading={authBusy}
+                      disabled={authBusy || !isOnline}
+                      icon={<Lock className="w-4 h-4" />}
+                    >
+                      {authBusy ? t('login.verifying') : t('login.verify')}
                     </TactileButton3D>
+
+                    <div className="flex items-center justify-between gap-2 pt-1 border-t border-[var(--border-hair)]">
+                      <span className="text-[11.5px] text-[var(--text-muted)]">
+                        {resendSecondsLeft > 0
+                          ? `${t('login.resendIn')} ${resendSecondsLeft}s`
+                          : ''}
+                      </span>
+                      <button
+                        type="button"
+                        disabled={authBusy || resendSecondsLeft > 0 || !isOnline}
+                        onClick={() => void handleResendOtp()}
+                        className="harbour-press min-h-[36px] inline-flex items-center gap-1.5 px-2.5 rounded-lg text-xs font-semibold text-[var(--brand)] hover:bg-[var(--brand-soft)] cursor-pointer disabled:text-[var(--text-muted)] disabled:cursor-not-allowed disabled:hover:bg-transparent"
+                      >
+                        <RotateCw className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                        <span>{t('login.resendCode')}</span>
+                      </button>
+                    </div>
                   </form>
                 )}
               </section>

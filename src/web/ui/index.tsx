@@ -7,7 +7,6 @@ import {
   Info,
   X,
   Inbox,
-  Loader2,
   Wifi,
   WifiOff,
   Delete,
@@ -79,6 +78,11 @@ import {
   type TopProgressBarProps,
 } from './TopProgressBar.tsx';
 import {
+  HarbourLoader,
+  type HarbourLoaderProps,
+  type HarbourLoaderVariant,
+} from './HarbourLoader.tsx';
+import {
   ErrorBoundary,
   type ErrorBoundaryFallbackProps,
   type ErrorBoundaryProps,
@@ -89,6 +93,9 @@ export {
   humanizeCode,
   TopProgressBar,
   type TopProgressBarProps,
+  HarbourLoader,
+  type HarbourLoaderProps,
+  type HarbourLoaderVariant,
   ErrorBoundary,
   type ErrorBoundaryProps,
   type ErrorBoundaryFallbackProps,
@@ -179,7 +186,7 @@ export const Button: React.FC<ButtonProps> = ({
       className={`harbour-press inline-flex items-center justify-center gap-1.5 font-semibold tracking-[-0.01em] whitespace-nowrap cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${sizeClasses[size]} ${variantClasses[variant]} ${className}`}
       {...rest}
     >
-      {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" aria-hidden="true" /> : icon}
+      {loading ? <HarbourLoader variant="inline" label="Loading" className="w-3.5 h-3.5" /> : icon}
       <span>{children}</span>
     </button>
   );
