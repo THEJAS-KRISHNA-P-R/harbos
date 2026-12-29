@@ -264,11 +264,28 @@ function sendNotFound(res: ServerResponse): void {
 }
 
 function serveStaticDist(req: IncomingMessage, res: ServerResponse): void {
-  const distDir = path.join(ROOT_DIR, 'dist');
-  const reqPath = (req.url ?? '/').split('?')[0] ?? '/';
-  const safeRel = path.posix.normalize(reqPath).replace(/^(\.\.(\/|\\|$))+/, '');
-  let filePath = path.join(distDir, safeRel === '/' ? 'index.html' : safeRel);
-  if (!existsSync(filePath) || statSync(filePath).isDirectory()) {
+  const distDir = path.resolve(ROOT_DIR, 'dist');
+  const rawReqPath = (req.url ?? '/').split('?')[0] ?? '/';
+  let decodedPath: string;
+  try {
+    decodedPath = decodeURIComponent(rawReqPath);
+  } catch {
+    sendNotFound(res);
+    return;
+  }
+  if (decodedPath.includes('\0')) {
+    sendNotFound(res);
+    return;
+  }
+  const safeRel = decodedPath.replace(/\\/g, '/').replace(/^\/+/, '');
+  const candidate = path.resolve(distDir, safeRel === '' ? 'index.html' : safeRel);
+  const insideDist = candidate.startsWith(distDir + path.sep);
+  let filePath = insideDist ? candidate : path.join(distDir, 'index.html');
+  try {
+    if (!insideDist || !existsSync(filePath) || statSync(filePath).isDirectory()) {
+      filePath = path.join(distDir, 'index.html');
+    }
+  } catch {
     filePath = path.join(distDir, 'index.html');
   }
   if (!existsSync(filePath)) {

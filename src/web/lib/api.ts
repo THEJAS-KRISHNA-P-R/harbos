@@ -729,12 +729,24 @@ export async function apiDownloadText(
     const content = await res.text();
     const disposition = res.headers.get('content-disposition') ?? '';
     const match = disposition.match(/filename="?([^";]+)"?/i);
-    const filename = match?.[1] ?? options.fallbackFilename ?? 'harbouros-export.csv';
+    const filename = sanitizeDownloadFilename(
+      match?.[1] ?? options.fallbackFilename ?? 'harbouros-export.csv'
+    );
     const rawCount = res.headers.get('x-payout-row-count');
     const rowCount = rawCount ? Number(rawCount) : null;
     return { filename, content, rowCount };
   };
   return execute(effectiveToken);
+}
+
+function sanitizeDownloadFilename(raw: string): string {
+  const base = raw.split(/[\\/]/).pop() ?? '';
+  const cleaned = base
+    .replace(/[\u0000-\u001F\u007F<>:"|?*]/g, '')
+    .replace(/^\.+/, '')
+    .trim()
+    .slice(0, 128);
+  return cleaned || 'harbouros-export.csv';
 }
 
 export function downloadTextFile(
@@ -750,7 +762,7 @@ export function downloadBlobFile(filename: string, blob: Blob): void {
   const url = URL.createObjectURL(blob);
   const link = document.createElement('a');
   link.href = url;
-  link.download = filename;
+  link.download = sanitizeDownloadFilename(filename);
   document.body.appendChild(link);
   link.click();
   document.body.removeChild(link);
