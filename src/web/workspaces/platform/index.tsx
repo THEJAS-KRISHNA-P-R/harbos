@@ -1015,7 +1015,7 @@ export const PlatformWorkspace: React.FC<{
       {activeTab === 'governance' && (
         <div key="tab-governance" className="flex flex-col gap-5 animate-tab-panel-in">
           {showQuickProvision && (
-            <div className="animate-tab-panel-in">
+            <div>
             <Card
               title="Quick Bare Tenant Provision"
               subtitle="Creates an isolated tenant record with a default statutory policy — use Guided Onboarding for full operators and starter species"

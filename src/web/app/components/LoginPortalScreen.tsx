@@ -213,7 +213,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
   };
 
   return (
-    <div className="portal-fluid-canvas relative min-h-screen min-h-[100dvh] flex flex-col text-[var(--text-primary)] overflow-x-clip animate-page-enter">
+    <div className="portal-fluid-canvas relative min-h-screen min-h-[100dvh] flex flex-col text-[var(--text-primary)] overflow-x-clip">
       <FluidOceanBackdrop />
       <Harbour3DStage />
 
@@ -295,7 +295,7 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
             ) : (
               <section
                 aria-labelledby="login-title"
-                className="portal-3d-card sm:rounded-2xl p-0 sm:p-5 lg:p-7 flex flex-col gap-4 sm:gap-5 animate-page-enter"
+                className="portal-3d-card sm:rounded-2xl p-0 sm:p-5 lg:p-7 flex flex-col gap-4 sm:gap-5"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
