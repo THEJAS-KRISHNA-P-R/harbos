@@ -907,6 +907,10 @@ table th {
 .portal-setup-r2{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:.625rem;align-items:end}
 .portal-setup-phone{grid-column:span 3/span 3}
 .portal-setup-pin{grid-column:span 2/span 2}
+@media (max-width:440px){
+  .portal-setup-r1,.portal-setup-r2{grid-template-columns:minmax(0,1fr)}
+  .portal-setup-harbour,.portal-setup-code,.portal-setup-phone,.portal-setup-pin{grid-column:auto}
+}
 @media (min-width:640px){
   .portal-stage-grid{align-items:stretch;justify-content:space-between;gap:.5rem}
   .portal-stage-tagline{display:flex;justify-content:flex-start;text-align:left;padding-top:.25rem}

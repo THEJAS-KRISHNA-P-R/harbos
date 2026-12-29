@@ -210,7 +210,7 @@ export const LoginSetupForm: React.FC<LoginSetupFormProps> = ({
                   type="button"
                   onClick={() => setShowPin((prev) => !prev)}
                   aria-label={showPin ? t('login.setupHidePin') : t('login.setupShowPin')}
-                  className="p-1.5 rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
+                  className="min-w-[40px] min-h-[40px] -mr-2 inline-flex items-center justify-center rounded-lg text-[var(--text-muted)] hover:text-[var(--text-primary)] cursor-pointer"
                 >
                   {showPin ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
                 </button>

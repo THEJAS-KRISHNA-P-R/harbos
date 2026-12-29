@@ -4,7 +4,6 @@ import {
   ArrowRight,
   Building2,
   CheckCircle2,
-  Loader2,
   Plus,
   Rocket,
   Trash2,
@@ -12,7 +11,7 @@ import {
   Layers,
   AlertCircle,
 } from 'lucide-react';
-import { Button, Input, Select, Modal, Toast } from '@web/ui/index.tsx';
+import { Button, HarbourLoader, Input, Select, Modal, Toast } from '@web/ui/index.tsx';
 import { apiRequest, formatInrFromPaise, type SessionUser, type TenantRow } from '@web/lib/api.ts';
 import {
   STARTER_COASTAL_SPECIES,
@@ -786,7 +785,7 @@ export const TenantOnboardingWizard: React.FC<TenantOnboardingWizardProps> = ({
                   >
                     <span className="flex items-center gap-2.5 min-w-0">
                       {st.state === 'running' ? (
-                        <Loader2 className="w-4 h-4 animate-spin text-[var(--brand)] shrink-0" />
+                        <HarbourLoader variant="inline" label={st.label} className="text-[var(--brand)] shrink-0" />
                       ) : st.state === 'done' ? (
                         <CheckCircle2 className="w-4 h-4 text-[var(--brand)] shrink-0" />
                       ) : st.state === 'error' ? (

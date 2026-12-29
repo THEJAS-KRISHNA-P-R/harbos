@@ -5,6 +5,7 @@ import {
   normalizeRenderError,
   type NormalizedRenderError,
 } from './error-boundary-utils.ts';
+import { HarbourLoader } from './HarbourLoader.tsx';
 
 export interface ErrorBoundaryFallbackProps {
   error: Error;
@@ -217,10 +218,11 @@ export class ErrorBoundary extends React.Component<ErrorBoundaryProps, ErrorBoun
               onClick={this.handleReset}
               className="h-10 px-4 rounded-[var(--radius-control)] bg-[var(--brand)] text-[var(--brand-fg)] border border-[var(--brand)] hover:bg-[var(--brand-hover)] hover:border-[var(--brand-hover)] text-sm font-semibold inline-flex items-center justify-center gap-2 whitespace-nowrap transition-colors cursor-pointer disabled:opacity-60 disabled:cursor-wait"
             >
-              <RotateCcw
-                className={`w-4 h-4 shrink-0 ${resetting ? 'animate-spin' : ''}`}
-                aria-hidden="true"
-              />
+              {resetting ? (
+                <HarbourLoader variant="inline" label={retryLabel} />
+              ) : (
+                <RotateCcw className="w-4 h-4 shrink-0" aria-hidden="true" />
+              )}
               <span>{retryLabel}</span>
             </button>
 
