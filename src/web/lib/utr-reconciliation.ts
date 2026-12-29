@@ -285,12 +285,23 @@ export function generateInvalidSampleBankUtrCsv(
   return [headers.join(','), ...lines].join('\n');
 }
 
+const CSV_FORMULA_PREFIX_RE = /^[=+\-@\t\r]/;
+const CSV_NEGATIVE_NUMBER_RE = /^-\d+(?:\.\d+)?$/;
+
 export function escapeCsvCell(value: string | number | null | undefined): string {
-  const str = value === null || value === undefined ? '' : String(value);
-  if (str.includes(',') || str.includes('"') || str.includes('\n') || str.includes('\r')) {
-    return `"${str.replace(/"/g, '""')}"`;
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'number') {
+    return Number.isFinite(value) ? String(value) : '';
   }
-  return str;
+  const str = String(value);
+  const safe =
+    CSV_FORMULA_PREFIX_RE.test(str) && !CSV_NEGATIVE_NUMBER_RE.test(str)
+      ? `'${str}`
+      : str;
+  if (safe.includes(',') || safe.includes('"') || safe.includes('\n') || safe.includes('\r')) {
+    return `"${safe.replace(/"/g, '""')}"`;
+  }
+  return safe;
 }
 
 export function formatLedgerInspectorCsv(options: {

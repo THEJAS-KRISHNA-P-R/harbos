@@ -16,6 +16,7 @@ import {
   apiRequest,
   downloadBlobFile,
   downloadTextFile,
+  escapeCsvCell,
   formatInrFromPaise,
   formatKgFromGrams,
   type BootstrapData,
@@ -205,11 +206,13 @@ export const FisherWorkspace: React.FC<{
         formatInrFromPaise(a.bonus_escrow_paise),
         formatInrFromPaise(a.fisherman_net_paise),
         a.created_at,
-      ].join(',');
+      ]
+        .map((cell) => escapeCsvCell(cell))
+        .join(',');
     });
     downloadTextFile(
       `HarbourOS-Fisherman-Passbook-${fisherman?.fisherman_id ?? 'FSH-01'}.csv`,
-      [headers.join(','), ...rows].join('\n')
+      [headers.map((h) => escapeCsvCell(h)).join(','), ...rows].join('\r\n')
     );
   };
 

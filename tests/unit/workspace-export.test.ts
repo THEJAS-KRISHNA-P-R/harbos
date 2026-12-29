@@ -7,6 +7,7 @@ import {
   serializeDatasetToCsv,
   serializeDatasetToPdfBytes,
 } from '../../src/web/lib/workspace-export.ts';
+import { escapeCsvCell } from '../../src/web/lib/utr-reconciliation.ts';
 
 function makeMockBootstrap(): BootstrapData {
   return {
@@ -193,6 +194,52 @@ test('serializeDatasetToCsv emits UTF-8 BOM and RFC-4180 escaped fields', () => 
     'Comma-containing buyer name must be double-quoted'
   );
   assert.ok(csv.includes('32AAACK1234A1Z5'));
+});
+
+test('serializeDatasetToCsv neutralizes spreadsheet formula prefixes without altering numbers', () => {
+  const csv = serializeDatasetToCsv({
+    filenameBase: 'formula-safety',
+    title: 'Formula Safety',
+    subtitle: 'Check',
+    tenantName: 'Munambam HMS',
+    workspaceId: 'buyer',
+    workspaceLabel: 'Buyer Clearing',
+    generatedAtIso: '2026-12-29T00:00:00.000Z',
+    summaryItems: [],
+    headers: ['Value'],
+    rows: [
+      ['=SUM(A1:A2)'],
+      ["+cmd|' /C calc'!A0"],
+      ['@SUM(1+1)'],
+      ['-2+3'],
+      ['\t=1+1'],
+      ['\r=1+1'],
+      ['+919847000001'],
+      ['-500.25'],
+      ['Normal, "quoted"'],
+    ],
+  });
+
+  const lines = csv.replace(/^\uFEFF/, '').split('\r\n').filter((line) => line.length > 0);
+  assert.deepEqual(lines, [
+    'Value',
+    "'=SUM(A1:A2)",
+    "'+cmd|' /C calc'!A0",
+    "'@SUM(1+1)",
+    "'-2+3",
+    "'\t=1+1",
+    '"\'\r=1+1"',
+    "'+919847000001",
+    '-500.25',
+    '"Normal, ""quoted"""',
+  ]);
+
+  assert.equal(escapeCsvCell(-1250), '-1250');
+  assert.equal(escapeCsvCell(0), '0');
+  assert.equal(escapeCsvCell(NaN), '');
+  assert.equal(escapeCsvCell(Infinity), '');
+  assert.equal(escapeCsvCell(null), '');
+  assert.equal(escapeCsvCell(undefined), '');
 });
 
 test('serializeDatasetToPdfBytes creates valid multi-page PDF 1.4 with sanitized currency', () => {

@@ -27,6 +27,7 @@ export {
   type SanitizedBulkValidItem,
   type SanitizedBulkReconcilePayload,
 } from '@shared/domain/utr-validation.ts';
+import { escapeCsvCell } from '@web/lib/utr-reconciliation.ts';
 export {
   parseCsvLine,
   parseAndMapBankUtrCsv,
@@ -828,13 +829,6 @@ export interface ExportableLogEntry {
   message: string;
   durationMs?: number;
   traceId: string;
-}
-
-function escapeCsvCell(val: string): string {
-  if (val.includes(',') || val.includes('"') || val.includes('\n')) {
-    return `"${val.replace(/"/g, '""')}"`;
-  }
-  return val;
 }
 
 export function formatCentralizedLogsCsv(
