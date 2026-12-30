@@ -11,6 +11,7 @@ import {
   type AccessGrantView,
   type OperatorGrantScope,
 } from '@web/lib/operator-access.ts';
+import { useVisibilityClock } from '@web/lib/useVisibilityClock.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 
 export const OperatorAccessRequestCard: React.FC<{
@@ -27,8 +28,9 @@ export const OperatorAccessRequestCard: React.FC<{
   const [ticketRef, setTicketRef] = useState('');
   const [myGrants, setMyGrants] = useState<AccessGrantView[]>([]);
   const [submitting, setSubmitting] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'danger'; title: string; msg: string } | null>(null);
+  const hasActiveGrant = myGrants.some((g) => g.status === 'ACTIVE');
+  const nowMs = useVisibilityClock(hasActiveGrant, 1_000);
 
   useEffect(() => {
     setTargetTenantId(currentTenantId);
@@ -52,8 +54,6 @@ export const OperatorAccessRequestCard: React.FC<{
 
   useEffect(() => {
     void loadMine();
-    const tickId = window.setInterval(() => setNowMs(Date.now()), 1_000);
-    return () => window.clearInterval(tickId);
   }, [loadMine]);
 
   const handleSubmit = async (e: React.FormEvent): Promise<void> => {

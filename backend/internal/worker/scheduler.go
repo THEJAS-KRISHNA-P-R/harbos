@@ -167,16 +167,16 @@ func (s *Scheduler) RunHousekeeping(ctx context.Context) (HousekeepingSummary, e
 
 	acquired, err := RunWithAdvisoryLock(ctx, s.Pools.Platform, lockKeyHousekeeping, func(lockCtx context.Context) error {
 		return s.Pools.WithPlatform(lockCtx, false, func(tx pgx.Tx) error {
-			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.otp_challenges WHERE expires_at < $1`, authCutoff); err == nil {
+			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.otp_challenges WHERE ctid IN (SELECT ctid FROM core.otp_challenges WHERE expires_at < $1 LIMIT 5000)`, authCutoff); err == nil {
 				out.ExpiredChallenges = tag.RowsAffected()
 			}
-			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.refresh_tokens WHERE expires_at < $1 OR (revoked_at IS NOT NULL AND revoked_at < $1)`, authCutoff); err == nil {
+			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.refresh_tokens WHERE ctid IN (SELECT ctid FROM core.refresh_tokens WHERE expires_at < $1 OR (revoked_at IS NOT NULL AND revoked_at < $1) LIMIT 5000)`, authCutoff); err == nil {
 				out.ExpiredRefreshTokens = tag.RowsAffected()
 			}
-			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.idempotency_keys WHERE expires_at < $1`, now); err == nil {
+			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.idempotency_keys WHERE ctid IN (SELECT ctid FROM core.idempotency_keys WHERE expires_at < $1 LIMIT 5000)`, now); err == nil {
 				out.ExpiredIdempotency = tag.RowsAffected()
 			}
-			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.auth_rate_limits WHERE expires_at < $1`, now); err == nil {
+			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.auth_rate_limits WHERE ctid IN (SELECT ctid FROM core.auth_rate_limits WHERE expires_at < $1 LIMIT 5000)`, now); err == nil {
 				out.ExpiredRateLimits = tag.RowsAffected()
 			}
 

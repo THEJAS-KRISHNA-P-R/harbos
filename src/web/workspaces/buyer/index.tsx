@@ -28,6 +28,7 @@ import { useI18n } from '@web/i18n/index.tsx';
 import { BulkActionToolbar } from '@web/app/components/BulkActionToolbar.tsx';
 import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import { DocksidePrintSlip } from '@web/shared/DocksidePrintSlip.tsx';
+import { useVisibilityClock } from '@web/lib/useVisibilityClock.ts';
 import { extractManglishName } from '@web/lib/ui-formatters.ts';
 import { useAuctionFloor } from '@web/lib/useAuctionFloor.ts';
 import type { WorkspaceId } from '@shared/contracts/rbac.ts';
@@ -105,18 +106,16 @@ export const BuyerWorkspace: React.FC<{
   const [gatePassAlloc, setGatePassAlloc] = useState<AllocationRow | null>(null);
   const [slipFormat, setSlipFormat] = useState<'80mm' | 'A4'>('80mm');
   const [upiManualOpen, setUpiManualOpen] = useState<boolean | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [feedback, setFeedback] = useState<{
     tone: 'ok' | 'warn' | 'danger' | 'info';
     title: string;
     msg: string;
   } | null>(null);
-
-  useEffect(() => {
-    if (floor?.auctionMode !== 'DUTCH_CLOCK' || !floor.dutchStartedAtIso) return;
-    const timer = setInterval(() => setNowMs(Date.now()), 500);
-    return () => clearInterval(timer);
-  }, [floor?.auctionMode, floor?.dutchStartedAtIso]);
+  const isDutchClockRunning =
+    floor?.auctionMode === 'DUTCH_CLOCK' &&
+    Boolean(floor.dutchStartedAtIso) &&
+    !floor.dutchStoppedAtIso;
+  const nowMs = useVisibilityClock(isDutchClockRunning, 500);
 
   const tenantScope = data.tenant?.tenant_id ?? 'TEN-MUN';
   const purchaseSelection = useBulkSelection({

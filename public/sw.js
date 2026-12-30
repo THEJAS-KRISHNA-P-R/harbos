@@ -1,12 +1,52 @@
-const SHELL_CACHE = 'harbouros-shell-v2';
-const ASSET_CACHE = 'harbouros-assets-v2';
+const SHELL_CACHE = 'harbouros-shell-v3';
+const ASSET_CACHE = 'harbouros-assets-v3';
+const MAX_ASSET_CACHE_ENTRIES = 120;
 const SHELL_URLS = ['/', '/manifest.webmanifest', '/favicon.svg', '/pwa-192x192.png'];
+
+function logCacheMiss() {
+  return undefined;
+}
+
+async function trimCache(cacheName, maxEntries) {
+  try {
+    const cache = await caches.open(cacheName);
+    const keys = await cache.keys();
+    if (keys.length <= maxEntries) return;
+    const overflow = keys.length - maxEntries;
+    await Promise.all(keys.slice(0, overflow).map((req) => cache.delete(req)));
+  } catch {
+    return undefined;
+  }
+}
+
+function isImmutableBuiltAsset(pathname) {
+  return pathname.startsWith('/assets/');
+}
+
+function isStaticShellAsset(pathname) {
+  return (
+    pathname.endsWith('.png') ||
+    pathname.endsWith('.svg') ||
+    pathname.endsWith('.woff2') ||
+    pathname.endsWith('.webmanifest')
+  );
+}
+
+function isScriptOrStyleModule(pathname) {
+  return (
+    pathname.endsWith('.js') ||
+    pathname.endsWith('.mjs') ||
+    pathname.endsWith('.css') ||
+    pathname.endsWith('.ts') ||
+    pathname.endsWith('.tsx')
+  );
+}
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(SHELL_CACHE)
-      .then((cache) => cache.addAll(SHELL_URLS).catch(() => undefined))
+      .then((cache) => cache.addAll(SHELL_URLS).catch(logCacheMiss))
       .then(() => self.skipWaiting())
   );
 });
@@ -42,41 +82,58 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Navigation requests: network-first with cached route + root shell fallback for offline reload
+  // Navigation requests: network-first, updating only the canonical root SPA shell
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
         .then((res) => {
           if (res.ok) {
             const copyRoot = res.clone();
-            const copyPath = res.clone();
             event.waitUntil(
               caches
                 .open(SHELL_CACHE)
-                .then((c) => Promise.all([c.put('/', copyRoot), c.put(url.pathname, copyPath)]))
-                .catch(() => undefined)
+                .then((c) => c.put('/', copyRoot))
+                .catch(logCacheMiss)
             );
           }
           return res;
         })
         .catch(() =>
           caches
-            .match(url.pathname)
-            .then((byPath) => byPath || caches.match('/'))
+            .match('/')
             .then((cached) => cached || Response.error())
         )
     );
     return;
   }
 
-  // Immutable built assets: stale-while-revalidate
-  if (
-    url.pathname.startsWith('/assets/') ||
-    url.pathname.endsWith('.png') ||
-    url.pathname.endsWith('.svg') ||
-    url.pathname.endsWith('.woff2') ||
-    url.pathname.endsWith('.webmanifest')
-  ) {
+  // Content-hashed Vite assets: cache-first (no redundant background revalidation fetch)
+  if (isImmutableBuiltAsset(url.pathname)) {
+    event.respondWith(
+      caches.match(req).then((cached) => {
+        if (cached) return cached;
+        return fetch(req)
+          .then((res) => {
+            if (res.ok) {
+              const copy = res.clone();
+              event.waitUntil(
+                caches
+                  .open(ASSET_CACHE)
+                  .then((c) => c.put(req, copy))
+                  .then(() => trimCache(ASSET_CACHE, MAX_ASSET_CACHE_ENTRIES))
+                  .catch(logCacheMiss)
+              );
+            }
+            return res;
+          })
+          .catch(() => Response.error());
+      })
+    );
+    return;
+  }
+
+  // Unhashed icons/fonts/manifest: stale-while-revalidate with bounded cache
+  if (isStaticShellAsset(url.pathname)) {
     event.respondWith(
       caches.match(req).then((cached) => {
         const networkFetch = fetch(req)
@@ -84,7 +141,11 @@ self.addEventListener('fetch', (event) => {
             if (res.ok) {
               const copy = res.clone();
               event.waitUntil(
-                caches.open(ASSET_CACHE).then((c) => c.put(req, copy)).catch(() => undefined)
+                caches
+                  .open(ASSET_CACHE)
+                  .then((c) => c.put(req, copy))
+                  .then(() => trimCache(ASSET_CACHE, MAX_ASSET_CACHE_ENTRIES))
+                  .catch(logCacheMiss)
               );
             }
             return res;
@@ -96,18 +157,24 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Same-origin JS/CSS/TS module fetches (supports offline reload in both dev and prod shells)
-  event.respondWith(
-    fetch(req)
-      .then((res) => {
-        if (res.ok) {
-          const copy = res.clone();
-          event.waitUntil(
-            caches.open(ASSET_CACHE).then((c) => c.put(req, copy)).catch(() => undefined)
-          );
-        }
-        return res;
-      })
-      .catch(() => caches.match(req).then((cached) => cached || Response.error()))
-  );
+  // Same-origin JS/CSS/TS module fetches (supports offline reload in dev shells)
+  if (isScriptOrStyleModule(url.pathname)) {
+    event.respondWith(
+      fetch(req)
+        .then((res) => {
+          if (res.ok) {
+            const copy = res.clone();
+            event.waitUntil(
+              caches
+                .open(ASSET_CACHE)
+                .then((c) => c.put(req, copy))
+                .then(() => trimCache(ASSET_CACHE, MAX_ASSET_CACHE_ENTRIES))
+                .catch(logCacheMiss)
+            );
+          }
+          return res;
+        })
+        .catch(() => caches.match(req).then((cached) => cached || Response.error()))
+    );
+  }
 });

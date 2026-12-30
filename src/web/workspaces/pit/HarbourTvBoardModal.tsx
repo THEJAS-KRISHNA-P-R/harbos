@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { Monitor, Radio, X, Timer, Gavel, TrendingUp } from 'lucide-react';
 import {
   formatInrFromPaise,
@@ -12,6 +12,7 @@ import {
 } from '@web/lib/market-intelligence.ts';
 import { extractManglishName } from '@web/lib/ui-formatters.ts';
 import { SpeciesGlyph, humanizeCode } from '@web/ui/index.tsx';
+import { useVisibilityClock } from '@web/lib/useVisibilityClock.ts';
 
 export interface HarbourTvBoardModalProps {
   readonly open: boolean;
@@ -28,17 +29,15 @@ export const HarbourTvBoardModal: React.FC<HarbourTvBoardModalProps> = ({
   floor,
   fallbackLotId,
 }) => {
-  const [nowMs, setNowMs] = useState(() => Date.now());
+  const nowMs = useVisibilityClock(open, 500);
 
   useEffect(() => {
     if (!open) return;
-    const interval = setInterval(() => setNowMs(Date.now()), 500);
     const onKeyDown = (e: KeyboardEvent): void => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', onKeyDown);
     return () => {
-      clearInterval(interval);
       window.removeEventListener('keydown', onKeyDown);
     };
   }, [open, onClose]);

@@ -130,11 +130,35 @@ export const LoginPortalScreen: React.FC<LoginPortalScreenProps> = ({
   }, [otpResendAvailableAt]);
 
   const resendSecondsLeft = computeResendSecondsLeft(otpResendAvailableAt, nowMs);
+  const resendActive = otpStep && resendSecondsLeft > 0;
   useEffect(() => {
-    if (!otpStep || resendSecondsLeft <= 0) return;
-    const timer = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [otpStep, resendSecondsLeft]);
+    if (!resendActive) return;
+    let timerId: number | null = null;
+    const start = (): void => {
+      if (timerId !== null || document.hidden) return;
+      timerId = window.setInterval(() => setNowMs(Date.now()), 1000);
+    };
+    const stop = (): void => {
+      if (timerId !== null) {
+        window.clearInterval(timerId);
+        timerId = null;
+      }
+    };
+    const onVisibility = (): void => {
+      if (document.hidden) {
+        stop();
+      } else {
+        setNowMs(Date.now());
+        start();
+      }
+    };
+    start();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      stop();
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [resendActive]);
 
   useEffect(() => {
     if (authError && otpStep) {

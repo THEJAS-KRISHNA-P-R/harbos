@@ -1090,6 +1090,8 @@ func (s *Server) serveStaticSPA(w http.ResponseWriter, r *http.Request) {
 					w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 				} else if cleaned == "/sw.js" || cleaned == "/manifest.webmanifest" {
 					w.Header().Set("Cache-Control", "no-cache")
+				} else if strings.HasSuffix(cleaned, ".png") || strings.HasSuffix(cleaned, ".svg") || strings.HasSuffix(cleaned, ".ico") || strings.HasSuffix(cleaned, ".webp") {
+					w.Header().Set("Cache-Control", "public, max-age=86400")
 				}
 				http.ServeFile(w, r, candidate)
 				return

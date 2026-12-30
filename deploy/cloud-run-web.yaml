@@ -38,6 +38,10 @@ spec:
           env:
             - name: APP_ENV
               value: "production"
+            - name: GOMEMLIMIT
+              value: "1700MiB"
+            - name: GOMAXPROCS
+              value: "2"
             - name: STATIC_DIR
               value: "/app/dist"
             - name: DEMO_MODE

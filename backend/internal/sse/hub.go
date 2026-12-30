@@ -53,8 +53,8 @@ type Hub struct {
 	heartbeat   time.Duration
 	maxHistory  int
 	mu          sync.RWMutex
-	subscribers map[*subscriber]struct{}
-	history     map[string][]Event // keyed by tenantID
+	subscribers map[string]map[*subscriber]struct{} // keyed by tenantID
+	history     map[string][]Event                  // keyed by tenantID
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -82,7 +82,7 @@ func NewHub(heartbeat time.Duration, maxHistory int) *Hub {
 		instanceID:  randomInstanceID(),
 		heartbeat:   heartbeat,
 		maxHistory:  maxHistory,
-		subscribers: make(map[*subscriber]struct{}),
+		subscribers: make(map[string]map[*subscriber]struct{}),
 		history:     make(map[string][]Event),
 		closed:      make(chan struct{}),
 	}
@@ -296,11 +296,9 @@ func (h *Hub) broadcastLocal(tenantID, floorID, eventType, payload string) Event
 	}
 	h.history[tenantID] = hist
 
-	targets := make([]*subscriber, 0, len(h.subscribers))
-	for sub := range h.subscribers {
-		if sub.tenantID != tenantID {
-			continue
-		}
+	tenantSubs := h.subscribers[tenantID]
+	targets := make([]*subscriber, 0, len(tenantSubs))
+	for sub := range tenantSubs {
 		if sub.floorID != "" && floorID != "" && sub.floorID != floorID {
 			continue
 		}
@@ -338,9 +336,11 @@ func (h *Hub) ReplaySince(tenantID, floorID string, lastEventID int64) []Event {
 func (h *Hub) ClientCountsByTenant() map[string]int64 {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	counts := make(map[string]int64)
-	for sub := range h.subscribers {
-		counts[sub.tenantID]++
+	counts := make(map[string]int64, len(h.subscribers))
+	for tenantID, subs := range h.subscribers {
+		if len(subs) > 0 {
+			counts[tenantID] = int64(len(subs))
+		}
 	}
 	return counts
 }
@@ -368,11 +368,21 @@ func (h *Hub) ServeStream(w http.ResponseWriter, r *http.Request, tenantID, floo
 	}
 
 	h.mu.Lock()
-	h.subscribers[sub] = struct{}{}
+	tenantSubs := h.subscribers[tenantID]
+	if tenantSubs == nil {
+		tenantSubs = make(map[*subscriber]struct{})
+		h.subscribers[tenantID] = tenantSubs
+	}
+	tenantSubs[sub] = struct{}{}
 	h.mu.Unlock()
 	defer func() {
 		h.mu.Lock()
-		delete(h.subscribers, sub)
+		if subs := h.subscribers[tenantID]; subs != nil {
+			delete(subs, sub)
+			if len(subs) == 0 {
+				delete(h.subscribers, tenantID)
+			}
+		}
 		h.mu.Unlock()
 	}()
 

@@ -55,6 +55,7 @@ import { useBulkSelection } from '@web/app/components/useBulkSelection.ts';
 import { DocksidePrintSlip } from '@web/shared/DocksidePrintSlip.tsx';
 import { BarcodeScannerModal } from '@web/shared/BarcodeScannerModal.tsx';
 import { useAuctionFloor } from '@web/lib/useAuctionFloor.ts';
+import { useVisibilityClock } from '@web/lib/useVisibilityClock.ts';
 import { HarbourTvBoardModal } from './HarbourTvBoardModal.tsx';
 
 const getAllocationRowId = (r: AllocationRow): string => r.allocation_id;
@@ -225,12 +226,16 @@ export const PitWorkspace: React.FC<{
   const [tvBoardOpen, setTvBoardOpen] = useState(false);
   const [broadcasting, setBroadcasting] = useState(false);
   const [autoNextLot, setAutoNextLot] = useState(true);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [feedback, setFeedback] = useState<{
     tone: 'ok' | 'warn' | 'danger' | 'info';
     title: string;
     msg: string;
   } | null>(null);
+  const isDutchClockRunning =
+    floor?.auctionMode === 'DUTCH_CLOCK' &&
+    Boolean(floor.dutchStartedAtIso) &&
+    !floor.dutchStoppedAtIso;
+  const nowMs = useVisibilityClock(isDutchClockRunning, 500);
 
   useEffect(() => {
     setFencingToken(liveSessionToken);
@@ -320,12 +325,6 @@ export const PitWorkspace: React.FC<{
     }, intervalMs);
     return () => clearInterval(id);
   }, [token, activeSessionId, activeSession?.status, leaseLost, fencingToken, leaseHeartbeatSec, leaseExpiresAt, handleAcquireOrRenewLease]);
-
-  useEffect(() => {
-    if (floor?.auctionMode !== 'DUTCH_CLOCK' || !floor.dutchStartedAtIso) return;
-    const timer = setInterval(() => setNowMs(Date.now()), 500);
-    return () => clearInterval(timer);
-  }, [floor?.auctionMode, floor?.dutchStartedAtIso]);
 
   const currentLot = mergedLots.find((l) => l.lot_id === selectedLotId) ?? mergedLots[0];
   const currentVessel = data.vessels.find((v) => v.vessel_id === currentLot?.vessel_id);

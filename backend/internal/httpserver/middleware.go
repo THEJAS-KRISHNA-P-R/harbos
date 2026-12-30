@@ -108,13 +108,17 @@ func (g *gzipResponseWriter) Close() {
 	}
 }
 
+func isSSEPath(path string) bool {
+	return path == "/api/v1/events/stream"
+}
+
 func isStreamingPath(path string) bool {
-	return path == "/api/v1/events/stream" || strings.HasSuffix(path, ".csv")
+	return isSSEPath(path) || strings.HasSuffix(path, ".csv")
 }
 
 func gzipMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if isStreamingPath(r.URL.Path) || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		if isSSEPath(r.URL.Path) || !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -163,6 +167,16 @@ func (l *ipRateLimiter) Allow(key string) bool {
 		cutoff := now.Add(-5 * time.Minute)
 		for k, b := range l.buckets {
 			if b.lastRefill.Before(cutoff) {
+				delete(l.buckets, k)
+			}
+		}
+		// Hard cap: bound memory even when > maxEntries unique IPs remain active.
+		hardCap := l.maxEntries * 2
+		if len(l.buckets) > hardCap {
+			for k := range l.buckets {
+				if len(l.buckets) <= hardCap {
+					break
+				}
 				delete(l.buckets, k)
 			}
 		}

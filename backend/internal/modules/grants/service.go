@@ -444,25 +444,40 @@ func (s *Service) ListGrantsForTenant(ctx context.Context, tenantID string) ([]A
 		if err := rows.Err(); err != nil {
 			return err
 		}
+		rows.Close()
 
-		// Attach audit_logs actions taken under each grant.
-		for i := range list {
+		// Attach up to 50 recent audit_logs actions per grant in a single batched query (eliminates N+1).
+		if len(list) > 0 {
+			grantIDs := make([]string, len(list))
+			grantIndex := make(map[string]int, len(list))
+			for i := range list {
+				grantIDs[i] = list[i].ID
+				grantIndex[list[i].ID] = i
+			}
 			aRows, aErr := tx.Query(ctx, `
-				SELECT audit_id, action_code, target_type, target_id, actor_user_id, details_json, created_at
-				FROM core.audit_logs
-				WHERE tenant_id = $1 AND grant_id = $2
-				ORDER BY created_at DESC LIMIT 50
-			`, tenantID, list[i].ID)
+				SELECT grant_id, audit_id, action_code, target_type, target_id, actor_user_id, details_json, created_at
+				FROM (
+					SELECT grant_id, audit_id, action_code, target_type, target_id, actor_user_id, details_json, created_at,
+					       ROW_NUMBER() OVER (PARTITION BY grant_id ORDER BY created_at DESC) AS rn
+					FROM core.audit_logs
+					WHERE tenant_id = $1 AND grant_id = ANY($2::text[])
+				) ranked
+				WHERE rn <= 50
+				ORDER BY grant_id, created_at DESC
+			`, tenantID, grantIDs)
 			if aErr != nil {
 				return aErr
 			}
 			for aRows.Next() {
+				var gid string
 				var it GrantAuditItem
-				if err := aRows.Scan(&it.AuditID, &it.ActionCode, &it.TargetType, &it.TargetID, &it.ActorUserID, &it.DetailsJSON, &it.CreatedAt); err != nil {
+				if err := aRows.Scan(&gid, &it.AuditID, &it.ActionCode, &it.TargetType, &it.TargetID, &it.ActorUserID, &it.DetailsJSON, &it.CreatedAt); err != nil {
 					aRows.Close()
 					return err
 				}
-				list[i].Actions = append(list[i].Actions, it)
+				if idx, ok := grantIndex[gid]; ok {
+					list[idx].Actions = append(list[idx].Actions, it)
+				}
 			}
 			aRows.Close()
 			if err := aRows.Err(); err != nil {

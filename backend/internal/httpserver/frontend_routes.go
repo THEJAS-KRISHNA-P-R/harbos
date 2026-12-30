@@ -2,6 +2,8 @@ package httpserver
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -434,7 +436,17 @@ func (s *Server) buildFullBootstrapWithSeed(ctx context.Context, claims auth.Ses
 		"failureReason": head.FailureReason,
 	}
 	// Deterministic ETag seed excludes snapshotGeneratedAt so unchanged snapshots return HTTP 304.
-	etagSeed := string(snapshotRaw) + "|" + head.HeadHash + "|" + strconv.FormatInt(head.LastEntrySeq, 10) + "|" + bDate + "|" + allTenantsSeed.String()
+	h := sha256.New()
+	_, _ = h.Write(snapshotRaw)
+	_, _ = h.Write([]byte("|"))
+	_, _ = h.Write([]byte(head.HeadHash))
+	_, _ = h.Write([]byte("|"))
+	_, _ = h.Write([]byte(strconv.FormatInt(head.LastEntrySeq, 10)))
+	_, _ = h.Write([]byte("|"))
+	_, _ = h.Write([]byte(bDate))
+	_, _ = h.Write([]byte("|"))
+	_, _ = h.Write([]byte(allTenantsSeed.String()))
+	etagSeed := hex.EncodeToString(h.Sum(nil))
 	return resp, etagSeed, nil
 }
 
@@ -1765,20 +1777,37 @@ func (s *Server) registerFrontendRoutes() {
 		auditID := common.NewID("aud")
 		reconciled := make([]map[string]any, 0, len(body.Items))
 		err := s.Pools.WithTenant(r.Context(), claims.TenantID, false, func(tx pgx.Tx) error {
-			for _, it := range body.Items {
-				var batchCode string
-				if err := tx.QueryRow(r.Context(), `
-					UPDATE ledger.payout_batches
-					SET status = 'RECONCILED_UTR', lifecycle_state = 'RECONCILED', bank_utr = $1, reconciled_at = $2
-					WHERE tenant_id = $3 AND batch_id = $4
-					RETURNING batch_code
-				`, strings.TrimSpace(it.BankUTR), now, claims.TenantID, strings.TrimSpace(it.BatchID)).Scan(&batchCode); err == nil {
-					reconciled = append(reconciled, map[string]any{
-						"batchId":   it.BatchID,
-						"batchCode": batchCode,
-						"status":    "RECONCILED_UTR",
-						"bankUtr":   strings.TrimSpace(it.BankUTR),
-					})
+			if len(body.Items) > 0 {
+				batchIDs := make([]string, len(body.Items))
+				bankUTRs := make([]string, len(body.Items))
+				for i, it := range body.Items {
+					batchIDs[i] = strings.TrimSpace(it.BatchID)
+					bankUTRs[i] = strings.TrimSpace(it.BankUTR)
+				}
+				rows, qErr := tx.Query(r.Context(), `
+					UPDATE ledger.payout_batches pb
+					SET status = 'RECONCILED_UTR', lifecycle_state = 'RECONCILED', bank_utr = v.bank_utr, reconciled_at = $2
+					FROM unnest($3::text[], $4::text[]) AS v(batch_id, bank_utr)
+					WHERE pb.tenant_id = $1 AND pb.batch_id = v.batch_id
+					RETURNING pb.batch_id, pb.batch_code, v.bank_utr
+				`, claims.TenantID, now, batchIDs, bankUTRs)
+				if qErr != nil {
+					return qErr
+				}
+				for rows.Next() {
+					var bID, bCode, bUtr string
+					if sErr := rows.Scan(&bID, &bCode, &bUtr); sErr == nil {
+						reconciled = append(reconciled, map[string]any{
+							"batchId":   bID,
+							"batchCode": bCode,
+							"status":    "RECONCILED_UTR",
+							"bankUtr":   bUtr,
+						})
+					}
+				}
+				rows.Close()
+				if rErr := rows.Err(); rErr != nil {
+					return rErr
 				}
 			}
 			return common.WriteAudit(r.Context(), tx, claims.TenantID, claims.Sub, claims.Role, "PAYOUT_BULK_RECONCILE", "PAYOUT_BATCH", auditID, map[string]any{

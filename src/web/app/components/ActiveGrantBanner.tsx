@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import { ShieldAlert, Clock } from 'lucide-react';
 import { apiRequest } from '@web/lib/api.ts';
 import {
@@ -7,11 +7,13 @@ import {
   scopeLabelKey,
   type AccessGrantView,
 } from '@web/lib/operator-access.ts';
+import { useVisibilityClock, useVisibleInterval } from '@web/lib/useVisibilityClock.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 
 /**
  * Persistent high-visibility banner rendered for ALL tenant users whenever a platform operator
- * (SUPER_ADMIN) holds an active, tenant-approved access grant. Polls every 30s with zero client cache.
+ * (SUPER_ADMIN) holds an active, tenant-approved access grant. Polls every 30s while visible
+ * and ticks countdown timers only while at least one grant is active.
  */
 export const ActiveGrantBanner: React.FC<{
   token: string | null;
@@ -19,38 +21,42 @@ export const ActiveGrantBanner: React.FC<{
 }> = ({ token, tenantId }) => {
   const { t } = useI18n();
   const [grants, setGrants] = useState<AccessGrantView[]>([]);
-  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const poll = useCallback(async (): Promise<void> => {
+    if (!token || !tenantId) return;
+    try {
+      const res = await apiRequest<{ activeGrants: AccessGrantView[] }>(
+        '/api/v1/access-grants/active-banner',
+        { method: 'GET', token }
+      );
+      setGrants(res.activeGrants ?? []);
+    } catch {
+      setGrants([]);
+    }
+  }, [token, tenantId]);
 
   useEffect(() => {
     if (!token || !tenantId) {
       setGrants([]);
       return;
     }
-    let cancelled = false;
-    const poll = async (): Promise<void> => {
-      try {
-        const res = await apiRequest<{ activeGrants: AccessGrantView[] }>(
-          '/api/v1/access-grants/active-banner',
-          { method: 'GET', token }
-        );
-        if (!cancelled) {
-          setGrants(res.activeGrants ?? []);
-        }
-      } catch {
-        setGrants([]);
-      }
-    };
     void poll();
-    const pollId = window.setInterval(() => void poll(), 30_000);
-    const tickId = window.setInterval(() => setNowMs(Date.now()), 1_000);
-    return () => {
-      cancelled = true;
-      window.clearInterval(pollId);
-      window.clearInterval(tickId);
-    };
-  }, [token, tenantId]);
+  }, [token, tenantId, poll]);
 
-  const active = grants.filter((g) => computeRemainingSeconds(g.expiresAt, nowMs) > 0);
+  useVisibleInterval(
+    () => {
+      void poll();
+    },
+    30_000,
+    Boolean(token && tenantId)
+  );
+
+  const hasActiveGrants = grants.length > 0;
+  const nowMs = useVisibilityClock(hasActiveGrants, 1_000);
+
+  const active = hasActiveGrants
+    ? grants.filter((g) => computeRemainingSeconds(g.expiresAt, nowMs) > 0)
+    : [];
   if (active.length === 0) {
     return null;
   }

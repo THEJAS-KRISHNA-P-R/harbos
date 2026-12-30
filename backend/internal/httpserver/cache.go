@@ -37,6 +37,8 @@ func newTTLCache(now func() time.Time) *ttlSingleflightCache {
 	}
 }
 
+const maxCacheEntries = 4096
+
 func (c *ttlSingleflightCache) GetOrLoad(ctx context.Context, key string, ttl time.Duration, load func(context.Context) (any, error)) (any, error) {
 	now := c.now()
 	c.mu.RLock()
@@ -71,12 +73,20 @@ func (c *ttlSingleflightCache) GetOrLoad(ctx context.Context, key string, ttl ti
 	fc.err = err
 	delete(c.inflight, key)
 	if err == nil && ttl > 0 {
-		if len(c.entries) > 4096 {
+		if len(c.entries) >= maxCacheEntries {
 			cutoff := c.now()
 			for k, v := range c.entries {
 				if !cutoff.Before(v.expiresAt) {
 					delete(c.entries, k)
 				}
+			}
+			// Hard cap: if all entries are still unexpired, trim back under capacity
+			// so sustained unique-key bursts cannot grow memory without bound.
+			for k := range c.entries {
+				if len(c.entries) < maxCacheEntries {
+					break
+				}
+				delete(c.entries, k)
 			}
 		}
 		c.entries[key] = cacheEntry{val: val, expiresAt: c.now().Add(ttl)}

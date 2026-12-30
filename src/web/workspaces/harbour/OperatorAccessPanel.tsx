@@ -8,6 +8,7 @@ import {
   scopeLabelKey,
   type AccessGrantView,
 } from '@web/lib/operator-access.ts';
+import { useVisibilityClock } from '@web/lib/useVisibilityClock.ts';
 import { useI18n } from '@web/i18n/index.tsx';
 
 export const OperatorAccessPanel: React.FC<{
@@ -22,8 +23,9 @@ export const OperatorAccessPanel: React.FC<{
   const [otpByGrant, setOtpByGrant] = useState<Record<string, string>>({});
   const [durationByGrant, setDurationByGrant] = useState<Record<string, number>>({});
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [feedback, setFeedback] = useState<{ tone: 'ok' | 'danger'; title: string; msg: string } | null>(null);
+  const hasActiveGrant = grants.some((g) => g.status === 'ACTIVE');
+  const nowMs = useVisibilityClock(hasActiveGrant, 1_000);
 
   const loadGrants = useCallback(async (): Promise<void> => {
     setLoading(true);
@@ -48,8 +50,6 @@ export const OperatorAccessPanel: React.FC<{
 
   useEffect(() => {
     void loadGrants();
-    const tickId = window.setInterval(() => setNowMs(Date.now()), 1_000);
-    return () => window.clearInterval(tickId);
   }, [loadGrants]);
 
   const sendStepUpOTP = async (grantId: string): Promise<void> => {

@@ -2334,7 +2334,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
 
       {/* Main Workspace Viewport */}
       <div className="flex-1 flex flex-col min-w-0">
-        <header className="sticky top-0 z-30 h-14 px-4 sm:px-7 bg-white/95 backdrop-blur-md border-b border-[var(--border-hair)] flex items-center justify-between gap-2 sm:gap-4 no-print">
+        <header className="sticky top-0 z-30 h-14 px-4 sm:px-7 bg-white border-b border-[var(--border-hair)] flex items-center justify-between gap-2 sm:gap-4 no-print">
           <div className="flex items-center gap-2.5 min-w-0 flex-1">
             <span className="md:hidden shrink-0" aria-hidden="true">
               <MaritimeCrestSvgEmblem size={28} />
@@ -2357,7 +2357,7 @@ export const AppShell: React.FC<ShellLayoutProps> = ({
           <nav
             aria-label="Mobile Workspace Navigation"
             data-testid="mobile-bottom-nav"
-            className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white/98 backdrop-blur-md border-t border-[var(--border-hair)] shadow-[var(--shadow-overlay)] pb-[env(safe-area-inset-bottom)] no-print"
+            className="md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[var(--border-hair)] shadow-[var(--shadow-overlay)] pb-[env(safe-area-inset-bottom)] no-print"
           >
             <ul className="flex items-stretch justify-around px-1.5 pt-1 pb-1.5 gap-1">
               {(navItems.length > 5 ? navItems.slice(0, 4) : navItems).map((item) => {

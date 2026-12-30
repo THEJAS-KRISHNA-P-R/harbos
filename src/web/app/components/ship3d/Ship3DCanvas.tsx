@@ -250,8 +250,15 @@ export const Ship3DCanvas: React.FC = () => {
     const host = hostRef.current;
     if (!host) return;
 
-    const isSoftwareGl = detectSoftwareGl();
-    const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+    let cancelled = false;
+    let disposeScene: (() => void) | null = null;
+    let idleHandle: number | null = null;
+    let timeoutHandle: number | null = null;
+
+    const initScene = (): void => {
+      if (cancelled) return;
+      const isSoftwareGl = detectSoftwareGl();
+      const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
 
     const canvas = document.createElement('canvas');
     canvas.className = 'w-full h-full block touch-none cursor-grab active:cursor-grabbing';
@@ -609,7 +616,7 @@ export const Ship3DCanvas: React.FC = () => {
       scheduleNext();
     }
 
-    return () => {
+    disposeScene = () => {
       disposed = true;
       cancelAnimationFrame(frameId);
       ro.disconnect();
@@ -624,6 +631,28 @@ export const Ship3DCanvas: React.FC = () => {
       if (canvas.parentNode === host) {
         host.removeChild(canvas);
       }
+    };
+    };
+
+    const winWithIdle = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (handle: number) => void;
+    };
+    if (typeof winWithIdle.requestIdleCallback === 'function') {
+      idleHandle = winWithIdle.requestIdleCallback(initScene, { timeout: 250 });
+    } else {
+      timeoutHandle = window.setTimeout(initScene, 0);
+    }
+
+    return () => {
+      cancelled = true;
+      if (idleHandle !== null && typeof winWithIdle.cancelIdleCallback === 'function') {
+        winWithIdle.cancelIdleCallback(idleHandle);
+      }
+      if (timeoutHandle !== null) {
+        window.clearTimeout(timeoutHandle);
+      }
+      disposeScene?.();
     };
   }, []);
 
