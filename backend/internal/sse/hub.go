@@ -18,8 +18,10 @@ import (
 )
 
 const (
-	pgNotifyChannel  = "harbouros_sse_events"
-	maxNotifyPayload = 7400
+	pgNotifyChannel   = "harbouros_sse_events"
+	maxNotifyPayload  = 7400
+	maxNotifyBatch    = 32
+	maxHistoryTenants = 256
 )
 
 type Event struct {
@@ -186,6 +188,17 @@ func (h *Hub) runNotifier(ctx context.Context, connStr string, notifyCh <-chan s
 		case <-h.closed:
 			return
 		case raw := <-notifyCh:
+			batch := make([]string, 1, maxNotifyBatch)
+			batch[0] = raw
+		drainLoop:
+			for len(batch) < maxNotifyBatch {
+				select {
+				case next := <-notifyCh:
+					batch = append(batch, next)
+				default:
+					break drainLoop
+				}
+			}
 			if conn == nil || conn.IsClosed() {
 				dialCtx, cancel := context.WithTimeout(ctx, 3*time.Second)
 				c, err := pgx.Connect(dialCtx, connStr)
@@ -196,7 +209,13 @@ func (h *Hub) runNotifier(ctx context.Context, connStr string, notifyCh <-chan s
 				conn = c
 			}
 			execCtx, cancel := context.WithTimeout(ctx, 2*time.Second)
-			if _, err := conn.Exec(execCtx, `SELECT pg_notify($1, $2)`, pgNotifyChannel, raw); err != nil {
+			var err error
+			if len(batch) == 1 {
+				_, err = conn.Exec(execCtx, `SELECT pg_notify($1, $2)`, pgNotifyChannel, batch[0])
+			} else {
+				_, err = conn.Exec(execCtx, `SELECT pg_notify($1, m) FROM unnest($2::text[]) AS m`, pgNotifyChannel, batch)
+			}
+			if err != nil {
 				_ = conn.Close(context.Background())
 				conn = nil
 			}
@@ -295,6 +314,16 @@ func (h *Hub) broadcastLocal(tenantID, floorID, eventType, payload string) Event
 		hist = hist[len(hist)-h.maxHistory:]
 	}
 	h.history[tenantID] = hist
+	if len(h.history) > maxHistoryTenants {
+		for tid := range h.history {
+			if len(h.history) <= maxHistoryTenants {
+				break
+			}
+			if tid != tenantID && len(h.subscribers[tid]) == 0 {
+				delete(h.history, tid)
+			}
+		}
+	}
 
 	tenantSubs := h.subscribers[tenantID]
 	targets := make([]*subscriber, 0, len(tenantSubs))

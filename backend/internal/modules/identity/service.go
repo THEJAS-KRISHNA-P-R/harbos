@@ -657,29 +657,26 @@ type LiveSessionState struct {
 
 func (s *Service) CheckLiveSession(ctx context.Context, userID string) (LiveSessionState, error) {
 	var st LiveSessionState
-	err := s.Pools.WithPlatform(ctx, true, func(tx pgx.Tx) error {
-		var isActive bool
-		var erasedAt *time.Time
-		var revokedAtStr, entityRef *string
-		err := tx.QueryRow(ctx, `
-			SELECT u.is_active, u.erased_at, u.sessions_revoked_at, u.role, u.entity_ref_id, t.status
-			FROM core.users u
-			JOIN core.tenants t ON t.tenant_id = u.tenant_id
-			WHERE u.user_id = $1
-		`, userID).Scan(&isActive, &erasedAt, &revokedAtStr, &st.LiveRole, &entityRef, &st.TenantStatus)
-		if err != nil {
-			return err
+	var isActive bool
+	var erasedAt *time.Time
+	var revokedAtStr, entityRef *string
+	err := s.Pools.Platform.QueryRow(ctx, `
+		SELECT u.is_active, u.erased_at, u.sessions_revoked_at, u.role, u.entity_ref_id, t.status
+		FROM core.users u
+		JOIN core.tenants t ON t.tenant_id = u.tenant_id
+		WHERE u.user_id = $1
+	`, userID).Scan(&isActive, &erasedAt, &revokedAtStr, &st.LiveRole, &entityRef, &st.TenantStatus)
+	if err != nil {
+		return st, err
+	}
+	st.Active = isActive && erasedAt == nil
+	if entityRef != nil {
+		st.LiveEntityRefID = *entityRef
+	}
+	if revokedAtStr != nil && strings.TrimSpace(*revokedAtStr) != "" {
+		if parsed, pErr := time.Parse(time.RFC3339Nano, *revokedAtStr); pErr == nil {
+			st.RevokedBefore = &parsed
 		}
-		st.Active = isActive && erasedAt == nil
-		if entityRef != nil {
-			st.LiveEntityRefID = *entityRef
-		}
-		if revokedAtStr != nil && strings.TrimSpace(*revokedAtStr) != "" {
-			if parsed, pErr := time.Parse(time.RFC3339Nano, *revokedAtStr); pErr == nil {
-				st.RevokedBefore = &parsed
-			}
-		}
-		return nil
-	})
-	return st, err
+	}
+	return st, nil
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"regexp"
@@ -52,7 +53,14 @@ func NewErrorReporter(dsn, env, release string, client *http.Client) ErrorReport
 	}
 	pubKey := u.User.Username()
 	if client == nil {
-		client = &http.Client{Timeout: 3 * time.Second}
+		client = &http.Client{
+			Timeout: 3 * time.Second,
+			Transport: &http.Transport{
+				MaxIdleConns:        16,
+				MaxIdleConnsPerHost: 8,
+				IdleConnTimeout:     90 * time.Second,
+			},
+		}
 	}
 	return &SentryErrorReporter{
 		dsn:        trimmed,
@@ -114,6 +122,7 @@ func (s *SentryErrorReporter) CaptureException(ctx context.Context, err error, t
 	if doErr != nil {
 		return
 	}
+	_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
 	_ = resp.Body.Close()
 }
 

@@ -1144,28 +1144,47 @@ func (s *Server) handleRetryFailedPayoutItems(ctx context.Context, claims auth.S
 			return err
 		}
 
-		for _, f := range failed {
-			newItemID := common.NewID("pit")
-			var bankPtr *string
-			if f.bankAccID != "" {
-				b := f.bankAccID
-				bankPtr = &b
-			}
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO ledger.payout_batch_items (
-					item_id, batch_id, tenant_id, fisherman_id, account_id, amount_paise,
-					beneficiary_type, beneficiary_entity_id, bank_account_id, item_status, created_at
-				) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,'PENDING',$10)
-			`, newItemID, newBatchID, claims.TenantID, f.fishermanID, f.accID, f.amountPaise, f.bType, f.bEntityID, bankPtr, now); err != nil {
-				return err
-			}
-			if _, err := tx.Exec(ctx, `
-				UPDATE ledger.payout_batch_items SET retried_in_batch_id = $1 WHERE tenant_id = $2 AND item_id = $3
-			`, newBatchID, claims.TenantID, f.itemID); err != nil {
-				return err
-			}
+		n := len(failed)
+		newItemIDs := make([]string, n)
+		oldItemIDs := make([]string, n)
+		fishermanIDs := make([]*string, n)
+		accountIDs := make([]string, n)
+		amounts := make([]int64, n)
+		bTypes := make([]string, n)
+		bEntityIDs := make([]string, n)
+		bankAccIDs := make([]string, n)
+		for i, f := range failed {
+			newItemIDs[i] = common.NewID("pit")
+			oldItemIDs[i] = f.itemID
+			fishermanIDs[i] = f.fishermanID
+			accountIDs[i] = f.accID
+			amounts[i] = f.amountPaise
+			bTypes[i] = f.bType
+			bEntityIDs[i] = f.bEntityID
+			bankAccIDs[i] = f.bankAccID
 		}
-		itemCount = len(failed)
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO ledger.payout_batch_items (
+				item_id, batch_id, tenant_id, fisherman_id, account_id, amount_paise,
+				beneficiary_type, beneficiary_entity_id, bank_account_id, item_status, created_at
+			)
+			SELECT u.item_id, $1, $2, u.fisherman_id, u.account_id, u.amount_paise,
+			       u.b_type, u.b_entity_id, NULLIF(u.bank_acc_id, ''), 'PENDING', $3
+			FROM unnest(
+				$4::text[], $5::text[], $6::text[], $7::bigint[],
+				$8::text[], $9::text[], $10::text[]
+			) AS u(item_id, fisherman_id, account_id, amount_paise, b_type, b_entity_id, bank_acc_id)
+		`, newBatchID, claims.TenantID, now, newItemIDs, fishermanIDs, accountIDs, amounts, bTypes, bEntityIDs, bankAccIDs); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `
+			UPDATE ledger.payout_batch_items
+			SET retried_in_batch_id = $1
+			WHERE tenant_id = $2 AND item_id = ANY($3::text[])
+		`, newBatchID, claims.TenantID, oldItemIDs); err != nil {
+			return err
+		}
+		itemCount = n
 		return common.WriteAudit(ctx, tx, claims.TenantID, claims.Sub, claims.Role, "PAYOUT_RETRY_BATCH_CREATED", "PAYOUT_BATCH", newBatchID, map[string]any{
 			"sourceBatchId": sourceBatchID, "itemCount": itemCount, "totalAmountPaise": totalAmt,
 		}, now)

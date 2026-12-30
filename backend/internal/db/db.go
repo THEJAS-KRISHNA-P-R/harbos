@@ -56,6 +56,7 @@ func configurePool(cfg *pgxpool.Config, defaultMaxConns int32, statementTimeoutM
 	// creating named prepared statements, so it is 100% PgBouncer pool_mode=transaction
 	// safe while avoiding text encoding/decoding overhead on bigint paise & timestamps.
 	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeExec
+	cfg.ConnConfig.ConnectTimeout = 5 * time.Second
 	if cfg.MaxConns == 0 || cfg.MaxConns == 4 {
 		// pgxpool defaults MaxConns to max(4, NumCPU); honor explicit URL pool_max_conns if set.
 		if !strings.Contains(cfg.ConnString(), "pool_max_conns=") {

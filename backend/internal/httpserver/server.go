@@ -302,7 +302,10 @@ func (s *Server) registerRoutes() {
 			writeRawJSON(w, http.StatusOK, snap.JSONBytes)
 			return
 		}
-		cacheKey := "tenant:" + claims.TenantID + ":boot:" + claims.Role + ":" + claims.EntityRefID
+		cacheKey := "tenant:" + claims.TenantID + ":boot:" + claims.Role
+		if claims.Role == string(rbac.RoleFishermanBoatOwner) {
+			cacheKey += ":" + claims.EntityRefID
+		}
 		val, err := s.cache.GetOrLoad(r.Context(), cacheKey, 2*time.Second, func(ctx context.Context) (any, error) {
 			return s.buildFullBootstrapCached(ctx, *claims)
 		})
@@ -1204,16 +1207,22 @@ func (s *Server) guarded(method, pattern string, next func(http.ResponseWriter, 
 			req = r.WithContext(common.WithGrantContext(r.Context(), gc))
 		}
 
-		next(w, req, claims)
-		// Airtight cache coherency: any mutating API call automatically invalidates tenant/platform read caches.
 		if method != http.MethodGet && method != http.MethodHead {
-			if claims != nil && claims.TenantID != "" {
-				s.invalidateTenantCache(claims.TenantID)
+			mutRec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+			next(mutRec, req, claims)
+			// Only invalidate caches when a mutation actually succeeded (< 400), avoiding
+			// cross-instance pg_notify cache-flush storms on 400/403/409 rejections.
+			if mutRec.status < 400 {
+				if claims != nil && claims.TenantID != "" {
+					s.invalidateTenantCache(claims.TenantID)
+				}
+				if strings.HasPrefix(pattern, "/api/v1/tenants") || strings.HasPrefix(pattern, "/api/v1/saas") || pattern == "/api/v1/setup/bootstrap" {
+					s.invalidatePlatformTenantsCache()
+				}
 			}
-			if strings.HasPrefix(pattern, "/api/v1/tenants") || strings.HasPrefix(pattern, "/api/v1/saas") || pattern == "/api/v1/setup/bootstrap" {
-				s.invalidatePlatformTenantsCache()
-			}
+			return
 		}
+		next(w, req, claims)
 	}
 }
 

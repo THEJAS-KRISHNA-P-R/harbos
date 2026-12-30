@@ -97,6 +97,7 @@ func main() {
 		ReadTimeout:       5 * time.Second,
 		WriteTimeout:      5 * time.Second,
 		IdleTimeout:       30 * time.Second,
+		MaxHeaderBytes:    64 << 10,
 	}
 	go func() {
 		logger.Info("health and metrics listener started", "addr", probeSrv.Addr)
@@ -108,6 +109,7 @@ func main() {
 
 	// Adaptive polling loop: fast 2s cadence when outbox/intents are active, backing off to 10s when idle.
 	var inFlight sync.WaitGroup
+	var lastExpirySweep time.Time
 	pollDelay := workerMinPollInterval
 	timer := time.NewTimer(pollDelay)
 	defer timer.Stop()
@@ -127,36 +129,47 @@ func main() {
 				inFlight.Add(1)
 				func() {
 					defer inFlight.Done()
-					tickCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
-					defer cancel()
-					if sum, err := notifSvc.DispatchPending(tickCtx, 50); err != nil {
-						reporter.CaptureException(tickCtx, err, map[string]string{"loop": "outbox"})
+					outboxCtx, outboxCancel := context.WithTimeout(ctx, 15*time.Second)
+					if sum, err := notifSvc.DispatchPending(outboxCtx, 50); err != nil {
+						reporter.CaptureException(ctx, err, map[string]string{"loop": "outbox"})
 					} else if sum.Sent+sum.DeadLetter+sum.Retried > 0 {
 						hadWork = true
 						logger.Info("dispatched outbox batch", "sent", sum.Sent, "retried", sum.Retried, "deadLetter", sum.DeadLetter)
 					}
-					if om, err := notifSvc.GetOutboxMetrics(tickCtx); err == nil {
+					if om, err := notifSvc.GetOutboxMetrics(outboxCtx); err == nil {
 						metrics.SetOutboxStats(om.PendingCount, om.OldestPendingAgeSec, om.DeadLetterCount)
 						if om.PendingCount > 0 {
 							hadWork = true
 						}
 					}
+					outboxCancel()
+
 					if pools != nil {
 						st := pools.Stats()
 						metrics.SetDBPool(st.TotalConns, st.IdleConns, st.AcquiredConns, st.MaxConns)
 					}
-					if expired, err := paySvc.ReconcileExpiredIntents(tickCtx); err != nil {
-						reporter.CaptureException(tickCtx, err, map[string]string{"loop": "payment_expiry"})
-					} else if expired > 0 {
-						hadWork = true
-						logger.Info("reconciled expired payment intents", "count", expired)
+
+					now := time.Now()
+					if lastExpirySweep.IsZero() || now.Sub(lastExpirySweep) >= 30*time.Second {
+						lastExpirySweep = now
+						expiryCtx, expiryCancel := context.WithTimeout(ctx, 10*time.Second)
+						if expired, err := paySvc.ReconcileExpiredIntents(expiryCtx); err != nil {
+							reporter.CaptureException(ctx, err, map[string]string{"loop": "payment_expiry"})
+						} else if expired > 0 {
+							hadWork = true
+							logger.Info("reconciled expired payment intents", "count", expired)
+						}
+						expiryCancel()
 					}
+
 					if scheduler != nil {
-						if ran, err := scheduler.RunDueJobs(tickCtx); err != nil {
-							reporter.CaptureException(tickCtx, err, map[string]string{"loop": "cron_scheduler"})
+						schedCtx, schedCancel := context.WithTimeout(ctx, 30*time.Second)
+						if ran, err := scheduler.RunDueJobs(schedCtx); err != nil {
+							reporter.CaptureException(ctx, err, map[string]string{"loop": "cron_scheduler"})
 						} else if ran {
 							hadWork = true
 						}
+						schedCancel()
 					}
 				}()
 			}

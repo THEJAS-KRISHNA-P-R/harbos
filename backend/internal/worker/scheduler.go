@@ -166,19 +166,48 @@ func (s *Scheduler) RunHousekeeping(ctx context.Context) (HousekeepingSummary, e
 	authCutoff := now.Add(-7 * 24 * time.Hour)
 
 	acquired, err := RunWithAdvisoryLock(ctx, s.Pools.Platform, lockKeyHousekeeping, func(lockCtx context.Context) error {
+		// Execute each bounded cleanup DELETE as its own autocommit statement outside the
+		// carry-over transaction so a transient failure/lock timeout on one table cannot
+		// abort the transaction (PostgreSQL 25P02) or accumulate locks across tables.
+		if tag, err := s.Pools.Platform.Exec(lockCtx, `DELETE FROM core.otp_challenges WHERE ctid IN (SELECT ctid FROM core.otp_challenges WHERE expires_at < $1 LIMIT 5000)`, authCutoff); err == nil {
+			out.ExpiredChallenges = tag.RowsAffected()
+		} else if s.Logger != nil {
+			s.Logger.Warn("worker_housekeeping_otp_challenges_failed", "error", err)
+		}
+		if tag, err := s.Pools.Platform.Exec(lockCtx, `DELETE FROM core.refresh_tokens WHERE ctid IN (SELECT ctid FROM core.refresh_tokens WHERE expires_at < $1 OR (revoked_at IS NOT NULL AND revoked_at < $1) LIMIT 5000)`, authCutoff); err == nil {
+			out.ExpiredRefreshTokens = tag.RowsAffected()
+		} else if s.Logger != nil {
+			s.Logger.Warn("worker_housekeeping_refresh_tokens_failed", "error", err)
+		}
+		if tag, err := s.Pools.Platform.Exec(lockCtx, `DELETE FROM core.idempotency_keys WHERE ctid IN (SELECT ctid FROM core.idempotency_keys WHERE expires_at < $1 LIMIT 5000)`, now); err == nil {
+			out.ExpiredIdempotency = tag.RowsAffected()
+		} else if s.Logger != nil {
+			s.Logger.Warn("worker_housekeeping_idempotency_keys_failed", "error", err)
+		}
+		if tag, err := s.Pools.Platform.Exec(lockCtx, `DELETE FROM core.auth_rate_limits WHERE ctid IN (SELECT ctid FROM core.auth_rate_limits WHERE expires_at < $1 LIMIT 5000)`, now); err == nil {
+			out.ExpiredRateLimits = tag.RowsAffected()
+		} else if s.Logger != nil {
+			s.Logger.Warn("worker_housekeeping_auth_rate_limits_failed", "error", err)
+		}
+		// Note: core.sessions is intentionally NOT deleted here because harbour_platform
+		// holds INSERT/UPDATE only (no DELETE grant or RLS policy in migration 023).
+		otpAuditCutoff := now.Add(-30 * 24 * time.Hour)
+		if tag, err := s.Pools.Platform.Exec(lockCtx, `DELETE FROM core.otp_send_events WHERE ctid IN (SELECT ctid FROM core.otp_send_events WHERE sent_at < $1 LIMIT 5000)`, otpAuditCutoff); err == nil {
+			if tag.RowsAffected() > 0 && s.Logger != nil {
+				s.Logger.Info("worker_housekeeping_otp_events_pruned", "count", tag.RowsAffected())
+			}
+		} else if s.Logger != nil {
+			s.Logger.Warn("worker_housekeeping_otp_events_failed", "error", err)
+		}
+		if tag, err := s.Pools.Platform.Exec(lockCtx, `DELETE FROM core.otp_verify_failures WHERE ctid IN (SELECT ctid FROM core.otp_verify_failures WHERE failed_at < $1 LIMIT 5000)`, otpAuditCutoff); err == nil {
+			if tag.RowsAffected() > 0 && s.Logger != nil {
+				s.Logger.Info("worker_housekeeping_otp_failures_pruned", "count", tag.RowsAffected())
+			}
+		} else if s.Logger != nil {
+			s.Logger.Warn("worker_housekeeping_otp_failures_failed", "error", err)
+		}
+
 		return s.Pools.WithPlatform(lockCtx, false, func(tx pgx.Tx) error {
-			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.otp_challenges WHERE ctid IN (SELECT ctid FROM core.otp_challenges WHERE expires_at < $1 LIMIT 5000)`, authCutoff); err == nil {
-				out.ExpiredChallenges = tag.RowsAffected()
-			}
-			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.refresh_tokens WHERE ctid IN (SELECT ctid FROM core.refresh_tokens WHERE expires_at < $1 OR (revoked_at IS NOT NULL AND revoked_at < $1) LIMIT 5000)`, authCutoff); err == nil {
-				out.ExpiredRefreshTokens = tag.RowsAffected()
-			}
-			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.idempotency_keys WHERE ctid IN (SELECT ctid FROM core.idempotency_keys WHERE expires_at < $1 LIMIT 5000)`, now); err == nil {
-				out.ExpiredIdempotency = tag.RowsAffected()
-			}
-			if tag, err := tx.Exec(lockCtx, `DELETE FROM core.auth_rate_limits WHERE ctid IN (SELECT ctid FROM core.auth_rate_limits WHERE expires_at < $1 LIMIT 5000)`, now); err == nil {
-				out.ExpiredRateLimits = tag.RowsAffected()
-			}
 
 			// Carry forward prior-business-day open unsold lots per active tenant timezone.
 			rows, err := tx.Query(lockCtx, `SELECT tenant_id, COALESCE(timezone, 'Asia/Kolkata') FROM core.tenants WHERE status = 'ACTIVE'`)

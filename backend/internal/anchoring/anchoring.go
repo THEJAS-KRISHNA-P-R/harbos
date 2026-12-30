@@ -153,6 +153,15 @@ func resolveFilePath(bucketURL, objKey string) (string, error) {
 	return full, nil
 }
 
+var defaultAnchorHTTPClient = &http.Client{
+	Timeout: 15 * time.Second,
+	Transport: &http.Transport{
+		MaxIdleConns:        16,
+		MaxIdleConnsPerHost: 8,
+		IdleConnTimeout:     90 * time.Second,
+	},
+}
+
 // PushToBucket writes the signed anchor once (write-once semantics) to a file:// directory
 // or an HTTPS object-lock-enabled bucket URL (GCS/S3 compatible PUT endpoint).
 func PushToBucket(ctx context.Context, client *http.Client, bucketURL, authToken string, s SignedAnchor) (string, error) {
@@ -186,7 +195,7 @@ func PushToBucket(ctx context.Context, client *http.Client, bucketURL, authToken
 	}
 
 	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+		client = defaultAnchorHTTPClient
 	}
 	targetURL := strings.TrimRight(bucketURL, "/") + "/" + key
 	req, err := http.NewRequestWithContext(ctx, http.MethodPut, targetURL, bytes.NewReader(body))
@@ -224,7 +233,7 @@ func FetchFromBucket(ctx context.Context, client *http.Client, bucketURL, authTo
 		}
 	} else {
 		if client == nil {
-			client = &http.Client{Timeout: 15 * time.Second}
+			client = defaultAnchorHTTPClient
 		}
 		targetURL := sinkURI
 		if targetURL == "" {
@@ -263,7 +272,7 @@ func PushToWebhook(ctx context.Context, client *http.Client, webhookURL, secret 
 		return nil
 	}
 	if client == nil {
-		client = &http.Client{Timeout: 15 * time.Second}
+		client = defaultAnchorHTTPClient
 	}
 	body, err := json.Marshal(s)
 	if err != nil {

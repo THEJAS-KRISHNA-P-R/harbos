@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"regexp"
 	"runtime/debug"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -40,6 +41,8 @@ type gzipResponseWriter struct {
 	bypass      bool
 }
 
+const minGzipBytes = 256
+
 func (g *gzipResponseWriter) initCompression() {
 	if g.wroteHeader {
 		return
@@ -52,6 +55,12 @@ func (g *gzipResponseWriter) initCompression() {
 		g.Header().Get("Content-Encoding") != "" {
 		g.bypass = true
 		return
+	}
+	if clRaw := g.Header().Get("Content-Length"); clRaw != "" {
+		if cl, err := strconv.Atoi(clRaw); err == nil && cl > 0 && cl < minGzipBytes {
+			g.bypass = true
+			return
+		}
 	}
 	g.Header().Del("Content-Length")
 	g.Header().Set("Content-Encoding", "gzip")
