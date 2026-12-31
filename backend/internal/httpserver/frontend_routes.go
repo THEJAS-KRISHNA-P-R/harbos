@@ -52,6 +52,7 @@ func (s *Server) clearRefreshCookie(w http.ResponseWriter) {
 		Path:     "/api/v1/auth",
 		HttpOnly: true,
 		SameSite: http.SameSiteLaxMode,
+		Secure:   s.Cfg.AppEnv == "production",
 		MaxAge:   -1,
 	})
 }
@@ -1053,7 +1054,6 @@ func (s *Server) registerFrontendRoutes() {
 			s.respond(w, r, http.StatusOK, nil, err)
 			return
 		}
-		s.invalidateTenantCache(claims.TenantID)
 		if live, lErr := s.buildLiveAuctionFloorView(r.Context(), claims.TenantID, res.FloorID); lErr == nil {
 			s.respond(w, r, http.StatusOK, live, nil)
 			return
@@ -1535,9 +1535,6 @@ func (s *Server) registerFrontendRoutes() {
 			return
 		}
 		res, err := s.Masterdata.CreateSpecies(r.Context(), claims.TenantID, claims.Sub, claims.Role, in)
-		if err == nil {
-			s.invalidateTenantCache(claims.TenantID)
-		}
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/masterdata/fishermen", s.guarded("POST", "/api/v1/masterdata/fishermen", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -1598,9 +1595,6 @@ func (s *Server) registerFrontendRoutes() {
 			return
 		}
 		res, err := s.Auction.CreateFloor(r.Context(), *claims, in)
-		if err == nil {
-			s.invalidateTenantCache(claims.TenantID)
-		}
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/masterdata/{entityType}/{entityId}/deactivate", s.guarded("POST", "/api/v1/masterdata/{entityType}/{entityId}/deactivate", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -2491,9 +2485,6 @@ func (s *Server) registerFrontendRoutes() {
 			}
 			return nil
 		})
-		if err == nil {
-			s.invalidateTenantCache(claims.TenantID)
-		}
 		s.respond(w, r, http.StatusOK, map[string]any{"updated": true}, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/trip-settlements", s.guarded("GET", "/api/v1/trip-settlements", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {

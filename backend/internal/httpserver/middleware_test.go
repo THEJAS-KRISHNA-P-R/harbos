@@ -292,10 +292,49 @@ func TestSecurityHeadersProdVsNonProd(t *testing.T) {
 			if rec.Header().Get("Referrer-Policy") == "" {
 				t.Fatalf("%s %s: expected Referrer-Policy header", env, path)
 			}
+			if rec.Header().Get("Cross-Origin-Opener-Policy") != "same-origin" {
+				t.Fatalf("%s %s: expected Cross-Origin-Opener-Policy: same-origin", env, path)
+			}
+			if env == "production" && !strings.Contains(csp, "upgrade-insecure-requests") {
+				t.Fatalf("production %s: expected upgrade-insecure-requests in CSP, got %q", path, csp)
+			}
 		}
 	}
 
 	checkHeaders(t, "development", false)
 	checkHeaders(t, "test", false)
 	checkHeaders(t, "production", true)
+}
+
+func TestTTLCachePreventsStaleWriteAfterInvalidation(t *testing.T) {
+	now := time.Date(2026, 12, 30, 10, 0, 0, 0, time.UTC)
+	cache := newTTLCache(func() time.Time { return now })
+
+	entered := make(chan struct{})
+	release := make(chan struct{})
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		_, _ = cache.GetOrLoad(context.Background(), "tenant:t1:species", 30*time.Second, func(context.Context) (any, error) {
+			close(entered)
+			<-release
+			return "stale", nil
+		})
+	}()
+
+	<-entered
+	cache.InvalidatePrefix("tenant:t1:")
+	close(release)
+	<-done
+
+	val, err := cache.GetOrLoad(context.Background(), "tenant:t1:species", 30*time.Second, func(context.Context) (any, error) {
+		return "fresh", nil
+	})
+	if err != nil || val != "fresh" {
+		t.Fatalf("expected fresh load after mid-flight invalidation, got %v err=%v", val, err)
+	}
+	stats := cache.Stats()
+	if stats.Misses != 2 || stats.Invalidations != 1 {
+		t.Fatalf("unexpected cache stats: %+v", stats)
+	}
 }

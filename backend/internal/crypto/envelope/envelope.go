@@ -3,9 +3,11 @@ package envelope
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"encoding/hex"
 	"errors"
 	"fmt"
@@ -14,9 +16,13 @@ import (
 )
 
 const (
-	versionPrefix = "v1"
-	ivBytes       = 12
-	tagBytes      = 16
+	versionPrefix    = "v1"
+	versionPrefixV2  = "v2"
+	ivBytes          = 12
+	tagBytes         = 16
+	saltBytesV2      = 32
+	hkdfInfoEncV2    = "harbouros-envelope-aes256gcm-v2"
+	hkdfInfoBlindV2  = "harbouros-blind-index-hmac-sha512-v2"
 )
 
 var (
@@ -72,27 +78,92 @@ func Encrypt(plaintext, masterKey, aad string) (string, error) {
 	), nil
 }
 
-// Decrypt verifies the AES-256-GCM authentication tag and tenant/row AAD binding.
+func deriveV2Subkey(masterKey string, salt []byte, info string, keyLen int) ([]byte, error) {
+	ikm, err := deriveAES256Key(masterKey)
+	if err != nil {
+		return nil, err
+	}
+	return hkdf.Key(sha512.New, ikm, salt, info, keyLen)
+}
+
+// EncryptV2 produces a domain-separated v2:<saltHex>:<ivHex>:<tagHex>:<ciphertextHex>
+// AES-256-GCM envelope using a unique per-message HKDF-SHA512 subkey (256-bit key,
+// CNSA 2.0 / post-quantum symmetric security margin).
+func EncryptV2(plaintext, masterKey, aad string) (string, error) {
+	salt := make([]byte, saltBytesV2)
+	if _, err := rand.Read(salt); err != nil {
+		return "", err
+	}
+	key, err := deriveV2Subkey(masterKey, salt, hkdfInfoEncV2, 32)
+	if err != nil {
+		return "", err
+	}
+	block, err := aes.NewCipher(key)
+	if err != nil {
+		return "", err
+	}
+	gcm, err := cipher.NewGCM(block)
+	if err != nil {
+		return "", err
+	}
+	iv := make([]byte, ivBytes)
+	if _, err := rand.Read(iv); err != nil {
+		return "", err
+	}
+	sealed := gcm.Seal(nil, iv, []byte(plaintext), []byte(aad))
+	if len(sealed) < tagBytes {
+		return "", errors.New("unexpected short GCM output")
+	}
+	ct := sealed[:len(sealed)-tagBytes]
+	tag := sealed[len(sealed)-tagBytes:]
+	return fmt.Sprintf("%s:%s:%s:%s:%s",
+		versionPrefixV2,
+		hex.EncodeToString(salt),
+		hex.EncodeToString(iv),
+		hex.EncodeToString(tag),
+		hex.EncodeToString(ct),
+	), nil
+}
+
+// Decrypt verifies the AES-256-GCM authentication tag and tenant/row AAD binding
+// for both v1 (legacy cross-language) and v2 (HKDF-SHA512 per-message key) envelopes.
 func Decrypt(ciphertext, masterKey, aad string) (string, error) {
 	parts := strings.Split(ciphertext, ":")
-	if len(parts) != 4 || parts[0] != versionPrefix {
+	var (
+		key   []byte
+		ivHex string
+		tagHex string
+		ctHex string
+		err   error
+	)
+	switch {
+	case len(parts) == 4 && parts[0] == versionPrefix:
+		key, err = deriveAES256Key(masterKey)
+		ivHex, tagHex, ctHex = parts[1], parts[2], parts[3]
+	case len(parts) == 5 && parts[0] == versionPrefixV2:
+		salt, sErr := hex.DecodeString(parts[1])
+		if sErr != nil || len(salt) != saltBytesV2 {
+			return "", errors.New("invalid v2 HKDF salt")
+		}
+		key, err = deriveV2Subkey(masterKey, salt, hkdfInfoEncV2, 32)
+		ivHex, tagHex, ctHex = parts[2], parts[3], parts[4]
+	default:
 		return "", errors.New("malformed encrypted envelope format")
 	}
-	iv, err := hex.DecodeString(parts[1])
+	if err != nil {
+		return "", err
+	}
+	iv, err := hex.DecodeString(ivHex)
 	if err != nil || len(iv) != ivBytes {
 		return "", errors.New("invalid AES-256-GCM IV")
 	}
-	tag, err := hex.DecodeString(parts[2])
+	tag, err := hex.DecodeString(tagHex)
 	if err != nil || len(tag) != tagBytes {
 		return "", errors.New("invalid AES-256-GCM auth tag")
 	}
-	ct, err := hex.DecodeString(parts[3])
+	ct, err := hex.DecodeString(ctHex)
 	if err != nil {
 		return "", errors.New("invalid AES-256-GCM ciphertext hex")
-	}
-	key, err := deriveAES256Key(masterKey)
-	if err != nil {
-		return "", err
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -120,6 +191,18 @@ func ComputeBlindIndex(normalizedValue, masterKey string) (string, error) {
 	}
 	mac := hmac.New(sha256.New, key)
 	mac.Write([]byte("blind-index:v1:" + normalizedValue))
+	return hex.EncodeToString(mac.Sum(nil)), nil
+}
+
+// ComputeBlindIndexV2 derives an isolated HMAC-SHA512 subkey via HKDF-SHA512 so blind
+// indexing never reuses the AES-256-GCM encryption key and provides full 512-bit MAC margin.
+func ComputeBlindIndexV2(normalizedValue, masterKey string) (string, error) {
+	subkey, err := deriveV2Subkey(masterKey, nil, hkdfInfoBlindV2, 64)
+	if err != nil {
+		return "", err
+	}
+	mac := hmac.New(sha512.New, subkey)
+	mac.Write([]byte("blind-index:v2:" + normalizedValue))
 	return hex.EncodeToString(mac.Sum(nil)), nil
 }
 

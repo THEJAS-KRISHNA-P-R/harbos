@@ -16,6 +16,7 @@ import (
 
 	"github.com/harbouros/backend/internal/auth"
 	"github.com/harbouros/backend/internal/config"
+	"github.com/harbouros/backend/internal/crypto/pqc"
 	"github.com/harbouros/backend/internal/db"
 	"github.com/harbouros/backend/internal/modules/common"
 )
@@ -47,6 +48,7 @@ func (ConsoleProvider) Send(_ context.Context, req DispatchRequest) (string, err
 var defaultMSG91HTTPClient = &http.Client{
 	Timeout: 8 * time.Second,
 	Transport: &http.Transport{
+		TLSClientConfig:     pqc.NewHybridTLSConfig(),
 		MaxIdleConns:        64,
 		MaxIdleConnsPerHost: 20,
 		IdleConnTimeout:     90 * time.Second,

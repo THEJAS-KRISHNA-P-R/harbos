@@ -74,4 +74,24 @@ func TestJWTVerifyUsesDecodedBytesAndRejectsTampering(t *testing.T) {
 	if _, err := VerifyAccessJWT(tok, secret, now.Add(time.Minute), &revoked); err == nil {
 		t.Fatal("expected revoked JWT to be rejected")
 	}
+
+	// New tokens must be signed with HS512
+	hdrBytes, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil || !strings.Contains(string(hdrBytes), `"alg":"HS512"`) {
+		t.Fatalf("expected HS512 header, got %q err=%v", string(hdrBytes), err)
+	}
+
+	// Legacy HS256 tokens remain accepted during rolling deploy
+	hs256Hdr := base64.RawURLEncoding.EncodeToString([]byte(`{"alg":"HS256","typ":"JWT"}`))
+	mac256 := hmac.New(sha256.New, []byte(secret))
+	mac256.Write([]byte(hs256Hdr + "." + parts[1]))
+	legacyTok := hs256Hdr + "." + parts[1] + "." + base64.RawURLEncoding.EncodeToString(mac256.Sum(nil))
+	if _, err := VerifyAccessJWT(legacyTok, secret, now.Add(time.Minute), nil); err != nil {
+		t.Fatalf("expected legacy HS256 JWT to verify: %v", err)
+	}
+
+	// Out-of-bounds scrypt params must fail cleanly without DoS allocation
+	if VerifySupervisorPIN("123456", "scrypt$1073741824$8$1$0011223344556677$00112233445566778899aabbccddeeff") {
+		t.Fatal("expected oversized scrypt N parameter to be rejected")
+	}
 }

@@ -4,13 +4,16 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"crypto/sha512"
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"hash"
 	"math/big"
+	"strconv"
 	"strings"
 	"time"
 
@@ -78,15 +81,27 @@ func VerifySupervisorPIN(pin, encoded string) bool {
 	if len(parts) != 6 || parts[0] != "scrypt" {
 		return false
 	}
+	nVal, err := strconv.Atoi(parts[1])
+	if err != nil || nVal < 1024 || nVal > 1<<20 || (nVal&(nVal-1)) != 0 {
+		return false
+	}
+	rVal, err := strconv.Atoi(parts[2])
+	if err != nil || rVal < 1 || rVal > 32 {
+		return false
+	}
+	pVal, err := strconv.Atoi(parts[3])
+	if err != nil || pVal < 1 || pVal > 16 {
+		return false
+	}
 	salt, err := hex.DecodeString(parts[4])
-	if err != nil {
+	if err != nil || len(salt) < 8 {
 		return false
 	}
 	expected, err := hex.DecodeString(parts[5])
-	if err != nil {
+	if err != nil || len(expected) < 16 || len(expected) > 64 {
 		return false
 	}
-	dk, err := scrypt.Key([]byte(pin), salt, 16384, 8, 1, len(expected))
+	dk, err := scrypt.Key([]byte(pin), salt, nVal, rVal, pVal, len(expected))
 	if err != nil {
 		return false
 	}
@@ -110,7 +125,7 @@ func SignAccessJWT(claims SessionClaims, secret string, now time.Time) (string, 
 	claims.IatMs = now.UnixMilli()
 	claims.Exp = now.Add(AccessTTL).Unix()
 
-	headerBytes, err := json.Marshal(map[string]string{"alg": "HS256", "typ": "JWT"})
+	headerBytes, err := json.Marshal(map[string]string{"alg": "HS512", "typ": "JWT"})
 	if err != nil {
 		return "", fmt.Errorf("marshal JWT header: %w", err)
 	}
@@ -120,7 +135,7 @@ func SignAccessJWT(claims SessionClaims, secret string, now time.Time) (string, 
 	}
 	enc := base64.RawURLEncoding
 	signingInput := enc.EncodeToString(headerBytes) + "." + enc.EncodeToString(payloadBytes)
-	mac := hmac.New(sha256.New, []byte(secret))
+	mac := hmac.New(sha512.New, []byte(secret))
 	mac.Write([]byte(signingInput))
 	sig := enc.EncodeToString(mac.Sum(nil))
 	return signingInput + "." + sig, nil
@@ -139,12 +154,22 @@ func VerifyAccessJWT(token, secret string, now time.Time, revokedBefore *time.Ti
 	var hdr struct {
 		Alg string `json:"alg"`
 	}
-	if err := json.Unmarshal(headerJSON, &hdr); err != nil || hdr.Alg != "HS256" {
+	if err := json.Unmarshal(headerJSON, &hdr); err != nil {
+		return SessionClaims{}, errors.New("unsupported JWT algorithm")
+	}
+	var hashFn func() hash.Hash
+	switch hdr.Alg {
+	case "HS512":
+		hashFn = sha512.New
+	case "HS256":
+		// Keep verifying HS256 during rolling upgrades from older replicas.
+		hashFn = sha256.New
+	default:
 		return SessionClaims{}, errors.New("unsupported JWT algorithm")
 	}
 
 	signingInput := parts[0] + "." + parts[1]
-	mac := hmac.New(sha256.New, []byte(secret))
+	mac := hmac.New(hashFn, []byte(secret))
 	mac.Write([]byte(signingInput))
 	expectedSig := mac.Sum(nil)
 	providedSig, err := enc.DecodeString(parts[2])

@@ -56,4 +56,30 @@ func TestEnvelopeCrossLanguageParityAndTamperResistance(t *testing.T) {
 	if _, err := ValidateUTR("FDRLR2026121200012345"); err != nil {
 		t.Fatalf("valid UTR rejected: %v", err)
 	}
+
+	// 6. V2 HKDF-SHA512 per-message key round-trip, uniqueness, and AAD tamper rejection
+	v2a, err := EncryptV2(wantPlain, masterKey, aad)
+	if err != nil {
+		t.Fatalf("EncryptV2 a: %v", err)
+	}
+	v2b, err := EncryptV2(wantPlain, masterKey, aad)
+	if err != nil {
+		t.Fatalf("EncryptV2 b: %v", err)
+	}
+	if v2a == v2b {
+		t.Fatal("expected distinct v2 ciphertexts (unique salt + IV per message)")
+	}
+	decV2, err := Decrypt(v2a, masterKey, aad)
+	if err != nil || decV2 != wantPlain {
+		t.Fatalf("Decrypt v2 failed: got %q err=%v", decV2, err)
+	}
+	if _, err := Decrypt(v2a, masterKey, "ten-other:BNK-01"); err == nil {
+		t.Fatal("expected v2 AAD mismatch rejection")
+	}
+
+	// 7. V2 HMAC-SHA512 blind index (domain-separated subkey, 128 hex chars)
+	biV2, err := ComputeBlindIndexV2("FDRL0001450:14500100998877", masterKey)
+	if err != nil || len(biV2) != 128 {
+		t.Fatalf("unexpected v2 blind index len=%d err=%v", len(biV2), err)
+	}
 }

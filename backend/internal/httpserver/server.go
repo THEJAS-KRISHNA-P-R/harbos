@@ -183,14 +183,47 @@ func (s *Server) applySecurityHeaders(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("X-Frame-Options", "DENY")
 	w.Header().Set("Referrer-Policy", "strict-origin-when-cross-origin")
 	w.Header().Set("Permissions-Policy", "camera=(), microphone=(), geolocation=(), payment=()")
+	w.Header().Set("Cross-Origin-Opener-Policy", "same-origin")
+	csp := "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'self';"
 	if s.Cfg.AppEnv == "production" {
 		w.Header().Set("Strict-Transport-Security", "max-age=63072000; includeSubDomains")
+		csp += " upgrade-insecure-requests;"
 	}
 	w.Header().Set("Cross-Origin-Resource-Policy", "same-origin")
-	w.Header().Set("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self'; object-src 'none'; form-action 'self'; frame-ancestors 'none'; base-uri 'self';")
+	w.Header().Set("Content-Security-Policy", csp)
 	if strings.HasPrefix(r.URL.Path, "/api/") {
 		w.Header().Set("Cache-Control", "no-store")
 	}
+}
+
+func (s *Server) serveCachedJSON(w http.ResponseWriter, r *http.Request, key string, ttl time.Duration, load func(context.Context) (any, error)) {
+	val, err := s.cache.GetOrLoad(r.Context(), key, ttl, func(ctx context.Context) (any, error) {
+		body, lErr := load(ctx)
+		if lErr != nil {
+			return nil, lErr
+		}
+		raw, mErr := json.Marshal(body)
+		if mErr != nil {
+			return nil, mErr
+		}
+		return bootstrapSnapshot{
+			JSONBytes: raw,
+			ETag:      `W/"` + common.SHA256Hex(string(raw))[:20] + `"`,
+		}, nil
+	})
+	if err != nil {
+		s.respond(w, r, http.StatusOK, nil, err)
+		return
+	}
+	snap := val.(bootstrapSnapshot)
+	w.Header().Set("Cache-Control", "private, no-cache")
+	w.Header().Set("Vary", "Authorization, Accept-Encoding")
+	w.Header().Set("ETag", snap.ETag)
+	if ifNoneMatchMatches(r.Header.Get("If-None-Match"), snap.ETag) {
+		w.WriteHeader(http.StatusNotModified)
+		return
+	}
+	writeRawJSON(w, http.StatusOK, snap.JSONBytes)
 }
 
 func (s *Server) registerRoutes() {
@@ -345,10 +378,13 @@ func (s *Server) registerRoutes() {
 
 	// --- Tenants & Operators ---
 	s.mux.HandleFunc("GET /api/v1/tenants", s.guarded("GET", "/api/v1/tenants", func(w http.ResponseWriter, r *http.Request, _ *auth.SessionClaims) {
-		val, err := s.cache.GetOrLoad(r.Context(), "platform:tenants", 15*time.Second, func(ctx context.Context) (any, error) {
-			return s.Tenancy.ListTenants(ctx)
+		s.serveCachedJSON(w, r, "platform:tenants", 15*time.Second, func(ctx context.Context) (any, error) {
+			tenants, err := s.Tenancy.ListTenants(ctx)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"tenants": tenants}, nil
 		})
-		s.respond(w, r, http.StatusOK, map[string]any{"tenants": val}, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/tenants", s.guarded("POST", "/api/v1/tenants", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var in tenancy.CreateTenantInput
@@ -465,10 +501,13 @@ func (s *Server) registerRoutes() {
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("GET /api/v1/species", s.guarded("GET", "/api/v1/species", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		val, err := s.cache.GetOrLoad(r.Context(), "tenant:"+claims.TenantID+":species", 5*time.Second, func(ctx context.Context) (any, error) {
-			return s.Masterdata.ListSpecies(ctx, claims.TenantID)
+		s.serveCachedJSON(w, r, "tenant:"+claims.TenantID+":species", 5*time.Second, func(ctx context.Context) (any, error) {
+			species, err := s.Masterdata.ListSpecies(ctx, claims.TenantID)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"species": species}, nil
 		})
-		s.respond(w, r, http.StatusOK, map[string]any{"species": val}, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/species", s.guarded("POST", "/api/v1/species", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var in masterdata.CreateSpeciesInput
@@ -476,9 +515,6 @@ func (s *Server) registerRoutes() {
 			return
 		}
 		res, err := s.Masterdata.CreateSpecies(r.Context(), claims.TenantID, claims.Sub, claims.Role, in)
-		if err == nil {
-			s.invalidateTenantCache(claims.TenantID)
-		}
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/fishermen", s.guarded("POST", "/api/v1/fishermen", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -580,10 +616,13 @@ func (s *Server) registerRoutes() {
 
 	// --- Multi-Floor Auction & Allocation ---
 	s.mux.HandleFunc("GET /api/v1/auction/floors", s.guarded("GET", "/api/v1/auction/floors", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		val, err := s.cache.GetOrLoad(r.Context(), "tenant:"+claims.TenantID+":floors", 3*time.Second, func(ctx context.Context) (any, error) {
-			return s.Auction.ListFloors(ctx, claims.TenantID)
+		s.serveCachedJSON(w, r, "tenant:"+claims.TenantID+":floors", 3*time.Second, func(ctx context.Context) (any, error) {
+			floors, err := s.Auction.ListFloors(ctx, claims.TenantID)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"floors": floors}, nil
 		})
-		s.respond(w, r, http.StatusOK, map[string]any{"floors": val}, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/auction/floors", s.guarded("POST", "/api/v1/auction/floors", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var in auction.CreateFloorInput
@@ -591,9 +630,6 @@ func (s *Server) registerRoutes() {
 			return
 		}
 		res, err := s.Auction.CreateFloor(r.Context(), *claims, in)
-		if err == nil {
-			s.invalidateTenantCache(claims.TenantID)
-		}
 		s.respond(w, r, http.StatusCreated, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/auction/floors/{floorId}/active-lot", s.guarded("POST", "/api/v1/auction/floors/{floorId}/active-lot", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -605,9 +641,6 @@ func (s *Server) registerRoutes() {
 			return
 		}
 		res, err := s.Auction.SetActiveLot(r.Context(), *claims, r.PathValue("floorId"), body.LotID, body.AuctionMode)
-		if err == nil {
-			s.invalidateTenantCache(claims.TenantID)
-		}
 		s.respond(w, r, http.StatusOK, res, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/auction/floor/bids", s.guarded("POST", "/api/v1/auction/floor/bids", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
@@ -633,7 +666,6 @@ func (s *Server) registerRoutes() {
 			s.respond(w, r, http.StatusOK, nil, err)
 			return
 		}
-		s.invalidateTenantCache(claims.TenantID)
 		if live, lErr := s.buildLiveAuctionFloorView(r.Context(), claims.TenantID, res.FloorID); lErr == nil {
 			s.respond(w, r, http.StatusOK, live, nil)
 			return
@@ -655,7 +687,6 @@ func (s *Server) registerRoutes() {
 			s.respond(w, r, http.StatusCreated, nil, err)
 			return
 		}
-		s.invalidateTenantCache(claims.TenantID)
 		enriched, eErr := s.enrichDutchStopResponse(r.Context(), claims.TenantID, res)
 		s.respond(w, r, http.StatusCreated, enriched, eErr)
 	}))
@@ -916,10 +947,13 @@ func (s *Server) registerRoutes() {
 
 	// --- DLT Notification Templates ---
 	s.mux.HandleFunc("GET /api/v1/notification-templates", s.guarded("GET", "/api/v1/notification-templates", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
-		val, err := s.cache.GetOrLoad(r.Context(), "tenant:"+claims.TenantID+":notif_templates", 30*time.Second, func(ctx context.Context) (any, error) {
-			return s.Notifications.ListTemplates(ctx, claims.TenantID)
+		s.serveCachedJSON(w, r, "tenant:"+claims.TenantID+":notif_templates", 30*time.Second, func(ctx context.Context) (any, error) {
+			templates, err := s.Notifications.ListTemplates(ctx, claims.TenantID)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]any{"templates": templates}, nil
 		})
-		s.respond(w, r, http.StatusOK, map[string]any{"templates": val}, err)
 	}))
 	s.mux.HandleFunc("POST /api/v1/notification-templates", s.guarded("POST", "/api/v1/notification-templates", func(w http.ResponseWriter, r *http.Request, claims *auth.SessionClaims) {
 		var in notifications.UpsertTemplateInput

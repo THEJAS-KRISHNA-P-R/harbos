@@ -14,6 +14,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/harbouros/backend/internal/crypto/pqc"
 )
 
 // ErrorReporter abstracts Sentry-compatible error reporting (off by default via NoopErrorReporter).
@@ -56,6 +58,7 @@ func NewErrorReporter(dsn, env, release string, client *http.Client) ErrorReport
 		client = &http.Client{
 			Timeout: 3 * time.Second,
 			Transport: &http.Transport{
+				TLSClientConfig:     pqc.NewHybridTLSConfig(),
 				MaxIdleConns:        16,
 				MaxIdleConnsPerHost: 8,
 				IdleConnTimeout:     90 * time.Second,

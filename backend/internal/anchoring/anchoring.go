@@ -19,6 +19,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/harbouros/backend/internal/crypto/pqc"
 )
 
 const SignatureAlgEd25519 = "ED25519"
@@ -156,6 +158,7 @@ func resolveFilePath(bucketURL, objKey string) (string, error) {
 var defaultAnchorHTTPClient = &http.Client{
 	Timeout: 15 * time.Second,
 	Transport: &http.Transport{
+		TLSClientConfig:     pqc.NewHybridTLSConfig(),
 		MaxIdleConns:        16,
 		MaxIdleConnsPerHost: 8,
 		IdleConnTimeout:     90 * time.Second,
