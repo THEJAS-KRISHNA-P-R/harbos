@@ -50,6 +50,8 @@ spec:
               value: "msg91"
             - name: MSG91_SENDER_ID
               value: "HARBOS"
+            - name: SMS_DAILY_CAP
+              value: "500"
             - name: PAYMENTS_PROVIDER
               value: "razorpay"
             - name: BANK_VERIFICATION_PROVIDER

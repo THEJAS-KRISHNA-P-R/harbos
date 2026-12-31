@@ -27,9 +27,9 @@ jobs:
           --health-timeout 5s
           --health-retries 5
     env:
-      OWNER_URL: postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_test
-      APP_URL: postgresql://harbour_app:zap_app_password_harbour_2026@127.0.0.1:5432/harbouros_test
-      PLATFORM_URL: postgresql://harbour_platform:zap_platform_password_harbour_2026@127.0.0.1:5432/harbouros_test
+      OWNER_URL: postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_test?sslmode=disable
+      APP_URL: postgresql://harbour_app:zap_app_password_harbour_2026@127.0.0.1:5432/harbouros_test?sslmode=disable
+      PLATFORM_URL: postgresql://harbour_platform:zap_platform_password_harbour_2026@127.0.0.1:5432/harbouros_test?sslmode=disable
     steps:
       - name: Checkout Repository
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -40,38 +40,58 @@ jobs:
           node-version-file: '.nvmrc'
           cache: npm
 
+      - name: Set up Go 1.24.4
+        uses: actions/setup-go@0aaccfd150d50ccaeb58ebd88d36e91967a5f35b # v5.4.0
+        with:
+          go-version: '1.24.4'
+          cache-dependency-path: backend/go.sum
+
       - name: Install dependencies
         run: npm ci
 
+      - name: Build frontend and Go binaries
+        run: npm run build
+
       - name: Migrate database (owner role)
         env:
+          APP_ENV: development
+          DATABASE_URL: ${{ env.OWNER_URL }}
           DATABASE_PLATFORM_URL: ${{ env.OWNER_URL }}
           HARBOUR_APP_PASSWORD: zap_app_password_harbour_2026
           HARBOUR_PLATFORM_PASSWORD: zap_platform_password_harbour_2026
-        run: npm run migrate
+        run: |
+          npm run migrate
+          psql "${{ env.OWNER_URL }}" -v ON_ERROR_STOP=1 \
+            -c "ALTER ROLE harbour_app WITH PASSWORD '${HARBOUR_APP_PASSWORD}';" \
+            -c "ALTER ROLE harbour_platform WITH PASSWORD '${HARBOUR_PLATFORM_PASSWORD}';"
 
-      - name: Build frontend
-        run: npm run build
-
-      - name: Start HarbourOS in Production Mode (port 8080)
+      - name: Start HarbourOS Go API in Production Mode (port 8080)
         env:
-          NODE_ENV: production
+          APP_ENV: production
           PORT: '8080'
+          STATIC_DIR: dist
+          TRUST_PROXY: '0'
           DATABASE_URL: ${{ env.APP_URL }}
           DATABASE_PLATFORM_URL: ${{ env.PLATFORM_URL }}
           DEMO_MODE: 'false'
           OTP_DEV_ECHO: 'false'
-          RUN_MIGRATIONS_ON_BOOT: 'false'
+          PAYMENTS_PROVIDER: razorpay
+          RAZORPAY_KEY_ID: rzp_live_ci_placeholder
           SMS_PROVIDER: msg91
           MSG91_SENDER_ID: HARBOS
-          MSG91_AUTH_KEY: ci_mock_auth_key_1234567890
-          MSG91_OTP_TEMPLATE_ID: ci_otp_template_id_1234
-          MSG91_LOT_SOLD_TEMPLATE_ID: ci_lot_sold_template_id_1234
-          MSG91_PAYOUT_READY_TEMPLATE_ID: ci_payout_ready_template_id_1234
+          SMS_DAILY_CAP: '500'
         run: |
           export JWT_ACCESS_SECRET="$(openssl rand -hex 32)"
           export QR_HMAC_SECRET="$(openssl rand -hex 32)"
-          nohup node --import tsx src/server/entry/web.ts > /tmp/harbouros.log 2>&1 &
+          export PAYMENTS_WEBHOOK_SECRET="$(openssl rand -hex 32)"
+          export BANK_NODAL_WEBHOOK_SECRET="$(openssl rand -hex 32)"
+          export APP_ENCRYPTION_KEY="$(openssl rand -hex 32)"
+          export RAZORPAY_KEY_SECRET="$(openssl rand -hex 16)"
+          export MSG91_AUTH_KEY="$(openssl rand -hex 16)"
+          export MSG91_OTP_TEMPLATE_ID="$(openssl rand -hex 8)"
+          export MSG91_LOT_SOLD_TEMPLATE_ID="$(openssl rand -hex 8)"
+          export MSG91_PAYOUT_READY_TEMPLATE_ID="$(openssl rand -hex 8)"
+          nohup backend/bin/harbouros-api > /tmp/harbouros.log 2>&1 &
           for i in $(seq 1 30); do
             curl -sf http://127.0.0.1:8080/readyz >/dev/null && exit 0
             sleep 1

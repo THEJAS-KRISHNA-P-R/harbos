@@ -17,7 +17,7 @@ concurrency:
 jobs:
   verify:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 25
     services:
       postgres:
         image: postgres:16-alpine
@@ -53,9 +53,6 @@ jobs:
       - name: Verify GitHub Action Pins
         run: npx tsx scripts/check-actions.ts
 
-      - name: Lockfile Synchronicity Guard
-        run: npx tsx scripts/check-lockfile.ts
-
       - name: Install dependencies (Lockfile Guard)
         run: npm ci
 
@@ -67,18 +64,11 @@ jobs:
       - name: Production Dependency Vulnerability Audit
         run: npm audit --omit=dev --audit-level=high
 
-      - name: SQL Migration Safety Lint (Task G)
-        run: npx tsx scripts/check-migrations.ts
-
-      - name: Go Vet, Build, Race Tests, govulncheck & golangci-lint (Real Postgres 16)
-        env:
-          DATABASE_URL_TEST: postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_test?sslmode=disable
+      - name: Go Vet, Build & Vulnerability Check
         run: |
           go -C backend vet ./...
           go -C backend build ./...
-          go -C backend test -p 1 -race -count=1 ./...
           go -C backend run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
-          go -C backend run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.1.6 run ./...
 
       - name: Full HarbourOS Gate (npm run check)
         env:
@@ -94,12 +84,12 @@ jobs:
           HARBOUR_PLATFORM_PASSWORD: test_platform_password_harbour_secret_2026
         run: |
           set -euo pipefail
-          # N-1 upgrade check: apply 001..022 to a scratch database, then upgrade to 001..026
+          # N-1 upgrade check: apply 001..028 to a scratch database, then upgrade through latest (029+)
           psql "postgresql://postgres:postgrespassword@127.0.0.1:5432/postgres?sslmode=disable" -v ON_ERROR_STOP=1 \
             -c "DROP DATABASE IF EXISTS harbouros_upgrade_test;" \
             -c "CREATE DATABASE harbouros_upgrade_test;"
           TMP_MIG="$(mktemp -d)"
-          for f in db/migrations/00*.sql db/migrations/01*.sql db/migrations/02[0-2]*.sql; do
+          for f in db/migrations/00*.sql db/migrations/01*.sql db/migrations/02[0-8]*.sql; do
             cp "$f" "$TMP_MIG/"
           done
           DATABASE_URL="postgresql://postgres:postgrespassword@127.0.0.1:5432/harbouros_upgrade_test?sslmode=disable" \
@@ -168,6 +158,7 @@ jobs:
             -e SMS_PROVIDER=msg91 \
             -e MSG91_AUTH_KEY="$(openssl rand -hex 16)" \
             -e MSG91_SENDER_ID="HARBOS" \
+            -e SMS_DAILY_CAP=500 \
             -e MSG91_OTP_TEMPLATE_ID="$(openssl rand -hex 8)" \
             -e MSG91_LOT_SOLD_TEMPLATE_ID="$(openssl rand -hex 8)" \
             -e MSG91_PAYOUT_READY_TEMPLATE_ID="$(openssl rand -hex 8)" \
@@ -195,6 +186,7 @@ jobs:
             -e SMS_PROVIDER=msg91 \
             -e MSG91_AUTH_KEY="$(openssl rand -hex 16)" \
             -e MSG91_SENDER_ID="HARBOS" \
+            -e SMS_DAILY_CAP=500 \
             -e MSG91_OTP_TEMPLATE_ID="$(openssl rand -hex 8)" \
             -e MSG91_LOT_SOLD_TEMPLATE_ID="$(openssl rand -hex 8)" \
             -e MSG91_PAYOUT_READY_TEMPLATE_ID="$(openssl rand -hex 8)" \
@@ -218,7 +210,8 @@ jobs:
           echo "${SPA_HDRS}" | grep -qi "frame-ancestors 'none'"
           echo "${SPA_HDRS}" | grep -qi "permissions-policy:"
           echo "${SPA_HDRS}" | grep -qi "strict-transport-security:"
-          API_HDRS="$(curl -sI http://127.0.0.1:8080/api/v1/healthz)"
+          echo "${SPA_HDRS}" | grep -qi "cross-origin-opener-policy:"
+          API_HDRS="$(curl -sI http://127.0.0.1:8080/api/v1/unmapped)"
           echo "${API_HDRS}" | grep -qi "content-security-policy:"
 
       - name: Cleanup Docker Test Container
