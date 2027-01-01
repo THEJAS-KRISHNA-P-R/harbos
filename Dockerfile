@@ -16,7 +16,7 @@ RUN npx vite build && find dist -name '*.map' -delete
 
 # Stage 2: Build static Go 1.24 binaries (harbouros-api, harbouros-worker, harbourctl)
 # Pinned to official Docker Hub multi-platform manifest index digest for golang:1.24.4-bookworm
-FROM golang:1.24.4-bookworm@sha256:10f549dc8489597aa7ed2b62008199bb96717f52a8e8434ea035d5b44368f8a6 AS go-builder
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS go-builder
 ARG TARGETOS=linux
 ARG TARGETARCH=amd64
 ARG GOARCH=${TARGETARCH}
